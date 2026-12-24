@@ -1,6 +1,7 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getSnapshot, sessionPath } from "./core/agents.js";
 import type { AgentFleet } from "./fleet/index.js";
+import { controllerTerminalId } from "./rex/env.js";
 import { spawnedChildren } from "./spawn-ownership.js";
 
 export async function closeIdleChildren(
@@ -45,7 +46,7 @@ export async function closeIdleChildren(
 				panel.agent !== "pi" ||
 				panel.terminal_id !== child.terminal ||
 				sessionPath(panel) !== child.sessionFile ||
-				(runtime.local && panel.pane_id === process.env["HC_TERMINAL_ID"]) ||
+				(runtime.local && panel.pane_id === controllerTerminalId()) ||
 				snapshot.agents.some(
 					(value) =>
 						value.pane_id !== child.pane &&

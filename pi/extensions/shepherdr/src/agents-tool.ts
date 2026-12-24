@@ -19,6 +19,15 @@ import {
 	readAgentTerminal,
 } from "./agents-discovery.js";
 import { focusAgent } from "./agents-focus.js";
+import { externalAssignments, setExternalWatch } from "./agy-board.js";
+import { sendExternalTask } from "./external-tasks.js";
+import {
+	latestExternalTurn,
+	readExternalProcessIdentity,
+	reconcileExternalTurns,
+	sendExternalNotice,
+	verifyExternalProcessIdentity,
+} from "./external-turns.js";
 import { spawnAgent } from "./agents-spawn.js";
 import {
 	dispatchAgentWork,
@@ -27,11 +36,12 @@ import {
 	toolResult,
 } from "./agents-work.js";
 import type { AgentBoard } from "./board/host.js";
-import { resolvePiAgent } from "./core/agents.js";
+import { getSnapshot, resolvePiAgent } from "./core/agents.js";
 import type { AgentFleet } from "./fleet/index.js";
 import { attributeAgentPrompt } from "./messages/attribution.js";
 import type { createPeerCommands } from "./peer-commands.js";
 import type { SharedAgentContext } from "./shared-context.js";
+import { controllerTerminalId, hasCoreEnv, isRexSelected } from "./rex/env.js";
 import { setChildSupervision } from "./spawn-ownership.js";
 import { WorkerResumer } from "./worker-resume.js";
 
@@ -46,10 +56,10 @@ export function createAgentsTool(
 	return defineTool({
 		name: "agents",
 		label: "Shepherdr",
-		description: "Delegate to persistent agents; {} lists action fields",
+		description: "Delegate to Pi and external workers; {} lists action fields",
 		promptGuidelines: [
 			"agents: MUST use for every local or remote agent it lists. Report its blockers instead of bypassing via hc or shell",
-			...(process.env["HC_TERMINAL_ID"] && process.env["HC_TERMINAL_SOCKET"]
+			...(hasCoreEnv()
 				? [
 						"agents: Agents it does not list (including messaging), other terminals and remote machine tools → hc --skill. Window layout → herdr-app --skill",
 					]
@@ -63,14 +73,35 @@ export function createAgentsTool(
 			const executionSignal = signal ?? new AbortController().signal;
 			const update = onUpdate ?? (() => undefined);
 			if (params.action === undefined && !params.commands) {
-				return toolResult(await describeAgentsActions(board.enabled(ctx)));
+				return toolResult(
+					await describeAgentsActions(
+						board.enabled(ctx),
+						board.serverEnabled(ctx),
+					),
+				);
 			}
 			if (params.commands && params.target === undefined)
 				return toolResult({ commands: commands.available("local") });
+			const foreignAddress =
+				params.target &&
+				(isRexSelected()
+					? /^t[1-9][0-9bcdfghjkmnpqrstvwxyz]*$/.test(params.target)
+					: params.target.startsWith("block:"));
 			const machine = await fleet.prepareSelectedMachine(
-				params.machine,
+				params.machine ??
+					(foreignAddress
+						? fleet
+								.statuses()
+								.find((entry) => entry.local && entry.id !== "local")?.id
+						: undefined),
 				executionSignal,
 			);
+			const assignments = () =>
+				externalAssignments(
+					ctx,
+					isRexSelected() ? "rex" : "core",
+					fleet.localMachine(),
+				);
 			if (params.action === "list" || params.action === "find") {
 				const discover =
 					params.action === "list" ? listFleetAgents : findFleetAgents;
@@ -78,12 +109,15 @@ export function createAgentsTool(
 					await discover(
 						fleet,
 						machine === undefined ? params : { ...params, machine },
+						assignments(),
 					),
 				);
 			}
 
 			let runtime = fleet.connected(machine);
 			if (params.action === "spawn") {
+				if (runtime.local && runtime.machine !== "local")
+					throw new Error("Spawn from a controller in the destination backend");
 				return spawnAgent(
 					pi,
 					fleet,
@@ -109,8 +143,273 @@ export function createAgentsTool(
 							wait: params.wait === true,
 						}
 					: undefined;
+			const parentSessionId = ctx.sessionManager.getSessionId();
+			const verifyLiveExternal = async (
+				terminal: string,
+				entry: NonNullable<ReturnType<ReturnType<typeof assignments>["get"]>>,
+				snapshot: Awaited<ReturnType<typeof getSnapshot>>,
+				localMachine: string,
+			) => {
+				const piTerminalIds = new Set(
+					snapshot.agents
+						.filter((agent) => agent.agent === "pi")
+						.map((agent) => agent.terminal_id),
+				);
+				const pane = snapshot.panes.find(
+					(item) => item.terminal_id === terminal,
+				);
+				if (
+					!pane ||
+					pane.agent === "pi" ||
+					(pane.agent != null && pane.agent !== entry.harness) ||
+					piTerminalIds.has(terminal) ||
+					terminal === controllerTerminalId()
+				)
+					return false;
+				return entry.pid !== undefined
+					? verifyExternalProcessIdentity(
+							runtime.client,
+							localMachine,
+							terminal,
+							entry,
+							executionSignal,
+						)
+					: readExternalProcessIdentity(
+							runtime.client,
+							terminal,
+							executionSignal,
+						).then(
+							() => true,
+							(error: unknown) => {
+								if (executionSignal.aborted) throw error;
+								return false;
+							},
+						);
+			};
+
+			let assignment =
+				runtime.machine === "local" ? assignments().get(target) : undefined;
+			if (
+				!assignment &&
+				runtime.machine === "local" &&
+				target !== "/root" &&
+				!target.startsWith("/")
+			) {
+				const localMachine = fleet.localMachine();
+				const nameMatches = [...assignments()].filter(
+					([, entry]) => entry.name === target,
+				);
+				if (nameMatches.length > 0) {
+					const snapshot = await getSnapshot(runtime.client);
+					if (ctx.sessionManager.getSessionId() !== parentSessionId)
+						throw new Error(
+							"Parent session branch changed; retry after it settles",
+						);
+					const piMatches = snapshot.agents.some(
+						(agent) =>
+							agent.agent === "pi" &&
+							(agent.name === target || agent.terminal_id === target),
+					);
+					const checked = await Promise.all(
+						nameMatches.map(async ([terminal, entry]) =>
+							(await verifyLiveExternal(
+								terminal,
+								entry,
+								snapshot,
+								localMachine,
+							))
+								? ([terminal, entry] as const)
+								: undefined,
+						),
+					);
+					const currentAssignments = assignments();
+					if (ctx.sessionManager.getSessionId() !== parentSessionId)
+						throw new Error(
+							"Parent session branch changed; retry after it settles",
+						);
+					const liveMatches = checked.filter(
+						(
+							match,
+						): match is readonly [string, NonNullable<typeof assignment>] => {
+							if (!match) return false;
+							const [terminal, entry] = match;
+							return (
+								currentAssignments.get(terminal)?.stopId === entry.stopId &&
+								currentAssignments.get(terminal)?.name === entry.name
+							);
+						},
+					);
+					if (piMatches && liveMatches.length > 0)
+						throw new Error(
+							`Agent name ${JSON.stringify(target)} is ambiguous between a live Pi session and an external worker; use an exact terminal target`,
+						);
+					if (!piMatches) {
+						if (liveMatches.length > 1)
+							throw new Error(
+								`External worker name ${JSON.stringify(target)} is ambiguous; use its terminal target`,
+							);
+						if (liveMatches.length === 1) {
+							[target, assignment] = liveMatches[0]!;
+						} else {
+							const allowDeadFallback =
+								(params.action === "read" &&
+									(!params.source || params.source === "latest")) ||
+								(params.action === "watch" && params.enabled !== true);
+							if (allowDeadFallback) {
+								const freshNameMatches = [...currentAssignments].filter(
+									([, entry]) => entry.name === target,
+								);
+								if (freshNameMatches.length > 1)
+									throw new Error(
+										`External worker name ${JSON.stringify(target)} is ambiguous; use its terminal target`,
+									);
+								if (freshNameMatches.length === 1)
+									[target, assignment] = freshNameMatches[0]!;
+							}
+						}
+					}
+				}
+			}
+			if (assignment) {
+				const { thread, name } = assignment;
+				if (params.action === "watch") {
+					if (!assignment.direct || !assignment.stopId)
+						throw new Error(
+							"Watch is supported for direct external workers only.",
+						);
+					const expectedStopId = assignment.stopId;
+					const enabled = params.enabled === true;
+					const backend = isRexSelected() ? "rex" : "core";
+					const localMachine = fleet.localMachine();
+					if (enabled) {
+						const snapshot = await getSnapshot(runtime.client);
+						const live = await verifyLiveExternal(
+							target,
+							assignment,
+							snapshot,
+							localMachine,
+						);
+						if (!live)
+							throw new Error(
+								`External worker ${target} is not live or failed identity verification`,
+							);
+					}
+					const current = assignments().get(target);
+					if (
+						ctx.sessionManager.getSessionId() !== parentSessionId ||
+						!current ||
+						!current.direct ||
+						current.stopId !== expectedStopId
+					)
+						throw new Error(
+							"External worker is no longer active on this session branch",
+						);
+					setExternalWatch(
+						pi,
+						ctx,
+						backend,
+						localMachine,
+						expectedStopId,
+						enabled,
+					);
+					if (enabled) reconcileExternalTurns(pi);
+					return toolResult({
+						watched: enabled,
+						machine: runtime.machine,
+						target,
+						name,
+						next: enabled
+							? "Automatic Stop reports enabled. No replay of suppressed turns."
+							: "Automatic Stop reports disabled. read latest, idle wake, and direct messages remain available.",
+					});
+				}
+				if (params.action !== "read" && !outgoing)
+					throw new Error(
+						"External workers support terminal reads, watch toggles, and linked messages only.",
+					);
+				if (
+					params.action === "read" &&
+					params.source &&
+					params.source !== "latest"
+				)
+					return toolResult(
+						await readAgentTerminal(
+							runtime,
+							{ terminal_id: target, pane_id: target, agent_status: "unknown" },
+							params.source,
+							params.lines ?? 40,
+						),
+					);
+				if (outgoing && outgoing.text.startsWith("/"))
+					throw new Error(
+						"Use message for an external update. No Pi commands.",
+					);
+				if (outgoing && outgoing.delegate) {
+					return toolResult(
+						await sendExternalTask(
+							pi,
+							ctx,
+							fleet,
+							target,
+							assignment,
+							outgoing.text,
+							outgoing.wait,
+							executionSignal,
+						),
+					);
+				}
+				if (outgoing && assignment.direct && assignment.stopId) {
+					const status = await sendExternalNotice(
+						ctx,
+						runtime.client,
+						target,
+						assignment.harness,
+						assignment.stopId,
+						outgoing.text,
+						executionSignal,
+					);
+					return toolResult({
+						target,
+						status,
+						next:
+							status === "wake_sent"
+								? "Idle worker prompted. Receipt unconfirmed."
+								: "Queued for the next worker hook. No terminal input sent.",
+					});
+				}
+				if (!outgoing && assignment.direct && assignment.stopId)
+					return toolResult({
+						target,
+						reply: latestExternalTurn(ctx, assignment.stopId) ?? null,
+						board_thread_id: thread,
+					});
+				if (!thread || !board.serverEnabled(ctx))
+					throw new Error(
+						"No active server Board link. Read the visible or recent terminal instead.",
+					);
+				const result = await board.execute(
+					ctx,
+					outgoing
+						? { action: "reply", thread, text: name + ": " + outgoing.text }
+						: { action: "read", thread },
+					crypto.randomUUID(),
+				);
+				return toolResult({
+					target,
+					board_thread_id: thread,
+					...(outgoing
+						? {
+								status: "posted",
+								next: "Posted to the shared thread. Receipt is unconfirmed. Idle workers do not wake.",
+							}
+						: {}),
+					result,
+				});
+			}
 			const owned =
-				outgoing && target !== "/root"
+				outgoing &&
+				target !== "/root" &&
+				!(runtime.local && runtime.machine !== "local")
 					? await resumer.resolve(
 							ctx,
 							target,
@@ -141,6 +440,14 @@ export function createAgentsTool(
 				runtime = native.runtime;
 				target = native.panel.pane_id;
 			}
+			if (
+				runtime.local &&
+				runtime.machine !== "local" &&
+				(params.action === "focus" || params.action === "sharing")
+			)
+				throw new Error(
+					"Focus and sharing require the controller's own local backend",
+				);
 			if (params.action === "focus") {
 				executionSignal.throwIfAborted();
 				return toolResult(
@@ -170,7 +477,7 @@ export function createAgentsTool(
 				setChildSupervision(
 					pi,
 					ctx,
-					runtime.local ? fleet.localMachine() : runtime.machine,
+					runtime.machine === "local" ? fleet.localMachine() : runtime.machine,
 					{ pane_id: record.paneId },
 					false,
 				);
@@ -184,7 +491,7 @@ export function createAgentsTool(
 			const panel =
 				owned?.panel ?? (await resolvePiAgent(runtime.client, target));
 			const current =
-				runtime.local && panel.terminal_id === process.env["HC_TERMINAL_ID"];
+				runtime.local && panel.terminal_id === controllerTerminalId();
 			if (current && !params.commands && params.action !== "read") {
 				if (!outgoing || outgoing.delegate || !outgoing.text.startsWith("/"))
 					throw new Error(
@@ -227,7 +534,7 @@ export function createAgentsTool(
 				setChildSupervision(
 					pi,
 					ctx,
-					runtime.local ? fleet.localMachine() : runtime.machine,
+					runtime.machine === "local" ? fleet.localMachine() : runtime.machine,
 					panel,
 					true,
 				);

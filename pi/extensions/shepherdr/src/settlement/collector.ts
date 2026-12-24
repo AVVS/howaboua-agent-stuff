@@ -1,8 +1,8 @@
 import { isSettledStatus } from "../activity.js";
-import { getSnapshot, sessionPath } from "../core/agents.js";
-import type { CoreConnection } from "../core/backend.js";
+import { getAgent, getSnapshot, sessionPath } from "../core/agents.js";
 import { object } from "../core/protocol.js";
 import { terminalPane } from "../core/terminal.js";
+import { type BackendConnection, isRexConnection } from "../rex/backend.js";
 import { type AssistantReader, SessionReader } from "../session-reader.js";
 import type {
 	ExtensionMessage,
@@ -51,11 +51,11 @@ export function blockedSettlement(
 }
 
 export class SettlementCollector {
-	private readonly client: CoreConnection;
+	private readonly client: BackendConnection;
 	private readonly reader: AssistantReader;
 
 	constructor(
-		client: CoreConnection,
+		client: BackendConnection,
 		reader: AssistantReader = new SessionReader(),
 	) {
 		this.client = client;
@@ -79,11 +79,21 @@ export class SettlementCollector {
 		record: MonitoredAgent,
 		reportedStatus?: "blocked",
 	): Promise<CollectedSettlementWithSession | "closed" | undefined> {
-		let terminal: unknown;
+		let current: PaneInfo;
 		try {
-			terminal = await this.client.core.request("terminal.get", {
-				terminal: record.terminalId,
-			});
+			if (isRexConnection(this.client)) {
+				current = await getAgent(this.client, record.terminalId);
+			} else {
+				const terminal = await this.client.core.request("terminal.get", {
+					terminal: record.terminalId,
+				});
+				current = terminalPane(terminal);
+				if (
+					current.terminal_id === record.terminalId &&
+					object(terminal)["state"] === "finished"
+				)
+					return "closed";
+			}
 		} catch (error) {
 			// Only this exact lookup proves closure; snapshot/read/transport failures do not.
 			if (
@@ -94,12 +104,6 @@ export class SettlementCollector {
 				return "closed";
 			throw error;
 		}
-		const current = terminalPane(terminal);
-		if (
-			current.terminal_id === record.terminalId &&
-			object(terminal)["state"] === "finished"
-		)
-			return "closed";
 		if (current.terminal_id !== record.terminalId || current.agent !== "pi") {
 			return reportedStatus === "blocked"
 				? blockedSettlement(record)

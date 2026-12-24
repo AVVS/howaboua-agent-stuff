@@ -1,5 +1,5 @@
 import { getCurrentPane } from "../core/agents.js";
-import type { CoreConnection } from "../core/backend.js";
+import type { BackendConnection } from "../rex/backend.js";
 import type { PaneInfo, PeerMessage } from "../types.js";
 
 const DELEGATED_WORKER_GUIDANCE =
@@ -48,7 +48,7 @@ export function sourceAttributes(
 }
 
 export async function attributeAgentPrompt(
-	client: CoreConnection,
+	client: BackendConnection,
 	sessionId: string,
 	message: string,
 	kind: "message" | "task",

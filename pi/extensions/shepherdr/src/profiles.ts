@@ -29,6 +29,7 @@ export interface AgentProfile {
 	accepts: string[];
 	blocking?: boolean;
 	description: string;
+	harness: "pi" | "agy" | "claude";
 	model: string;
 	name: string;
 	piArgs: string[];
@@ -50,6 +51,7 @@ interface ProfileFile {
 	accepts?: unknown;
 	blocking?: unknown;
 	description?: unknown;
+	harness?: unknown;
 	model?: unknown;
 	pi_args?: unknown;
 	prepare?: unknown;
@@ -119,6 +121,7 @@ function parseProfileJson(name: string, raw: string): ProfileFile {
 		"accepts",
 		"blocking",
 		"description",
+		"harness",
 		"model",
 		"pi_args",
 		"prepare",
@@ -294,7 +297,11 @@ async function readProfile(
 		profileCache.delete(directory);
 		throw new Error(`${name}.prepare is not a file`);
 	}
+	const harness = parsed.harness === undefined ? "pi" : parsed.harness;
+	if (harness !== "pi" && harness !== "agy" && harness !== "claude")
+		throw new Error(`${name}.harness must be pi, agy or claude`);
 	const profile: AgentProfile = {
+		harness,
 		name,
 		description,
 		model,
@@ -413,7 +420,20 @@ export async function loadAgentProfiles(
 	for (const entry of entries.sort((left, right) =>
 		left.name.localeCompare(right.name),
 	)) {
-		if (!entry.isDirectory()) continue;
+		if (
+			!entry.isDirectory() &&
+			!(
+				entry.isSymbolicLink() &&
+				(
+					await stat(join(PROFILES_DIRECTORY, entry.name)).catch(
+						(error: unknown) => {
+							if (!hasCode(error, "ENOENT")) throw error;
+						},
+					)
+				)?.isDirectory()
+			)
+		)
+			continue;
 		if (!PROFILE_NAME.test(entry.name)) {
 			throw new Error(`invalid agent profile directory: ${entry.name}`);
 		}

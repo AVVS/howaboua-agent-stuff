@@ -1,5 +1,5 @@
-import type { CoreConnection } from "../core/backend.js";
 import type { CoreMachine } from "../core/machines.js";
+import type { BackendConnection } from "../rex/backend.js";
 export const LOCAL_MACHINE = "local";
 
 import type { AgentMonitor } from "../monitor.js";
@@ -10,7 +10,7 @@ import type {
 } from "../types.js";
 
 export interface MachineRuntime {
-	client?: CoreConnection;
+	client?: BackendConnection;
 	connectionAttempt?: Promise<void>;
 	coreId: string;
 	coreMachine?: CoreMachine;
@@ -27,7 +27,7 @@ export interface MachineRuntime {
 
 export interface ConnectedMachine {
 	prepareSharing: () => Promise<void>;
-	client: CoreConnection;
+	client: BackendConnection;
 	fallbackCwd: string;
 	local: boolean;
 	machine: string;

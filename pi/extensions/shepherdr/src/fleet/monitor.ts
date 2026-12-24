@@ -2,8 +2,9 @@ import type {
 	ExtensionAPI,
 	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import type { CoreConnection } from "../core/backend.js";
 import { AgentMonitor } from "../monitor.js";
+import { type BackendConnection, isRexConnection } from "../rex/backend.js";
+import { controllerTerminalId } from "../rex/env.js";
 import { errorMessage, LOCAL_MACHINE, type MachineRuntime } from "./machine.js";
 import { PI_RECONNECT_HINT } from "./reconnect.js";
 
@@ -19,18 +20,20 @@ interface FleetMonitorEvents {
 export function createMachineMonitor(
 	machine: string,
 	runtime: MachineRuntime,
-	client: CoreConnection,
+	client: BackendConnection,
 	pi: ExtensionAPI,
 	events: FleetMonitorEvents,
 ): AgentMonitor {
-	const selfPaneId = runtime.local ? process.env["HC_TERMINAL_ID"] : undefined;
+	const rex = isRexConnection(client);
+	const selfPaneId = runtime.local ? controllerTerminalId() : undefined;
 	return new AgentMonitor(pi, {
 		client,
 		machine,
-		machineLabel: () => runtime.coreMachine?.name ?? LOCAL_MACHINE,
+		machineLabel: () =>
+			runtime.localName ?? runtime.coreMachine?.name ?? LOCAL_MACHINE,
 		onChange: () => events.changed(),
 		onRefresh: () => events.refresh(),
-		operatorPrefix: "hc",
+		operatorPrefix: rex ? "rex" : "hc",
 		onWarning: (issue) => {
 			if (!events.isAttached()) return;
 			if (!runtime.local && issue.state === "unavailable") {
@@ -56,7 +59,10 @@ export function createMachineMonitor(
 			if (runtime.monitor?.list().length)
 				events
 					.context()
-					?.ui.notify(`Core monitoring restored: ${machine}`, "info");
+					?.ui.notify(
+						`${rex ? "Rex" : "Core"} monitoring restored: ${machine}`,
+						"info",
+					);
 		},
 		reconnect: runtime.local,
 		...(client.reader ? { reader: client.reader } : {}),

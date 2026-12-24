@@ -18,6 +18,7 @@ import { RemoteCoreEndpoint } from "./core/remote-endpoint.js";
 import type { AgentFleet, ConnectedMachine } from "./fleet/index.js";
 import { focusArrivalContent } from "./messages/focus.js";
 import { isDispatchRejected } from "./remote/shepherdr-peer.mjs";
+import { isRexConnection } from "./rex/backend.js";
 import type { FocusRequest, PaneInfo } from "./types.js";
 import { activeVoiceService, observeVoiceTransfer } from "./voice-handoff.js";
 
@@ -41,6 +42,11 @@ export async function focusAgent(
 	const panel = await resolvePiAgent(runtime.client, target);
 	if (runtime.local && panel.terminal_id === source.terminal_id)
 		throw new Error("Already in this session");
+	if (
+		isRexConnection(local.client) &&
+		source.workspace_id !== panel.workspace_id
+	)
+		throw new Error("Rex focus requires both panes in the same session");
 	if (
 		!sessionPath(panel) ||
 		panel.launch_pending ||
@@ -190,15 +196,19 @@ export async function acceptFocus(
 		sessionPath(current) !== sessionPath(pane)
 	)
 		throw new Error("Destination session changed; resolve it again");
-	if (local.client.core instanceof RemoteCoreEndpoint)
-		throw Object.assign(
-			new Error("Focus requires the destination's local Core"),
-			{
-				code: "SHEPHERDR_DELIVERY_REJECTED",
-			},
-		);
 	try {
-		await focusCoreWindow(local.client.core, pane.terminal_id);
+		if (isRexConnection(local.client)) {
+			if (!current.workspace_id)
+				throw new Error("Missing Rex destination session");
+			await local.client.focusBlock(current.workspace_id, current.terminal_id);
+		} else {
+			if (local.client.core instanceof RemoteCoreEndpoint)
+				throw Object.assign(
+					new Error("Focus requires the destination's local Core"),
+					{ code: "SHEPHERDR_DELIVERY_REJECTED" },
+				);
+			await focusCoreWindow(local.client.core, pane.terminal_id);
+		}
 	} catch (error) {
 		if (isDispatchRejected(error)) throw error;
 		throw Object.assign(

@@ -106,6 +106,7 @@ export class WorkerResumer {
 				if (direct) throw error;
 				continue;
 			}
+			if (runtime.local && runtime.machine !== "local") continue;
 			if (selected !== undefined && runtime.machine !== selected) continue;
 			if (!direct) {
 				let header: { id: string; cwd: string };

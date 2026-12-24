@@ -6,7 +6,6 @@ import {
 	parseSpawnAncestry,
 	type SpawnAncestry,
 } from "./ancestry-record.js";
-import type { CoreConnection } from "./core/backend.js";
 import { startCoreAgent } from "./core/spawn.js";
 import {
 	requiredStartField,
@@ -15,6 +14,8 @@ import {
 	type StartedAgent,
 	UnstartedAgentLaunchError,
 } from "./launch-contract.js";
+import { type BackendConnection, isRexConnection } from "./rex/backend.js";
+import type { ResolvedHarness } from "./harness.js";
 import { WORKER_FLAG } from "./worker-role.js";
 
 export {
@@ -57,6 +58,7 @@ export interface StartAgentOptions {
 	agentArgs?: string[];
 	signal?: AbortSignal;
 	ancestry?: SpawnAncestry | undefined;
+	external?: ResolvedHarness;
 }
 
 // Pi restores these from the session. Initial profile defaults must not reset them.
@@ -82,7 +84,7 @@ export function resumeAgentArgs(args: readonly string[]): string[] {
 }
 
 export async function startAgent(
-	client: CoreConnection,
+	client: BackendConnection,
 	params: StartAgentParams,
 	fallbackCwd: string,
 	resolveDirectory: DirectoryResolver = directory,
@@ -132,7 +134,29 @@ export async function startAgent(
 			"launch",
 			() => {
 				entered = true;
-				return startCoreAgent(client, params, cwd, args, options.signal);
+				if (isRexConnection(client))
+					return client.startAgent(
+						params,
+						cwd,
+						args,
+						options.signal,
+						options.external,
+					);
+				if (
+					options.external &&
+					(client.remote || options.external.kind !== "agy")
+				)
+					throw new UnstartedAgentLaunchError(
+						"AGY requires local Core or Rex. Claude requires Rex.",
+					);
+				return startCoreAgent(
+					client,
+					params,
+					cwd,
+					args,
+					options.signal,
+					options.external,
+				);
 			},
 			options.signal,
 		);
@@ -143,7 +167,7 @@ export async function startAgent(
 }
 
 export async function rollbackStartedAgent(
-	client: CoreConnection,
+	client: BackendConnection,
 	started: StartedAgent,
 	cause: unknown,
 ): Promise<never> {

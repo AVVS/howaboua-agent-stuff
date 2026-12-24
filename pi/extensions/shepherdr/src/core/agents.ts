@@ -1,19 +1,21 @@
+import { type BackendConnection, isRexConnection } from "../rex/backend.js";
 import type { PaneInfo, SessionSnapshot } from "../types.js";
-import type { CoreConnection } from "./backend.js";
 import { object } from "./protocol.js";
 import { terminalPane, terminalSnapshot } from "./terminal.js";
 import { terminalPeer } from "./terminal-peer.mjs";
 
 export async function getSnapshot(
-	client: CoreConnection,
+	client: BackendConnection,
 ): Promise<SessionSnapshot> {
+	if (isRexConnection(client)) return client.snapshot();
 	return terminalSnapshot(await client.core.localSnapshot());
 }
 
 export async function getAgent(
-	client: CoreConnection,
+	client: BackendConnection,
 	target: string,
 ): Promise<PaneInfo> {
+	if (isRexConnection(client)) return client.getAgent(target);
 	if (/^t[1-9][0-9bcdfghjkmnpqrstvwxyz]*$/.test(target)) {
 		try {
 			return terminalPane(
@@ -48,8 +50,9 @@ export async function getAgent(
 }
 
 export async function getCurrentPane(
-	client: CoreConnection,
+	client: BackendConnection,
 ): Promise<PaneInfo> {
+	if (isRexConnection(client)) return client.currentPane();
 	const terminal = process.env["HC_TERMINAL_ID"];
 	if (!terminal || client.remote)
 		throw new Error(
@@ -59,13 +62,13 @@ export async function getCurrentPane(
 }
 
 export async function resolvePiAgent(
-	client: CoreConnection,
+	client: BackendConnection,
 	target: string,
 ): Promise<PaneInfo> {
 	const agent = await getAgent(client, target);
 	if (agent.agent !== "pi")
 		throw new Error(
-			`No supported agent session at ${target}. For any other agent, use hc --skill.`,
+			`No supported agent session at ${target}. For any other agent, use ${isRexConnection(client) ? "rex --help" : "hc --skill"}.`,
 		);
 	return agent;
 }
@@ -79,19 +82,24 @@ export function sessionPath(
 }
 
 export async function closeTerminal(
-	client: CoreConnection,
+	client: BackendConnection,
 	terminal: string,
 ): Promise<void> {
+	if (isRexConnection(client)) {
+		await client.closeTerminal(terminal);
+		return;
+	}
 	await terminalPeer((method, params) =>
 		client.core.request(method, params),
 	).closeTerminal(terminal);
 }
 
 export async function readTerminal(
-	client: CoreConnection,
+	client: BackendConnection,
 	terminal: string,
 	lines: number,
 ): Promise<{ text: string; truncated: boolean }> {
+	if (isRexConnection(client)) return client.readTerminal(terminal, lines);
 	const result = object(
 		await client.core.request("terminal.read", { terminal, lines }),
 	);

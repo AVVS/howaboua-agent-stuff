@@ -1,8 +1,18 @@
+import { fileURLToPath } from "node:url";
 import type {
 	AgentToolUpdateCallback,
 	ExtensionAPI,
 	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import { prepareAgyPrompt } from "./agy-ready.js";
+import { resolveHarness } from "./harness.js";
+import {
+	readExternalProcessIdentity,
+	reconcileExternalTurns,
+	stopPrefix,
+	writeExternalPeerDescriptor,
+} from "./external-turns.js";
+import { prepareExternalAssignment } from "./agy-board.js";
 import { nativeAgentName } from "./agent-identity.js";
 import {
 	type AgentsParams,
@@ -31,6 +41,8 @@ import {
 	profileAgentArgs,
 } from "./profiles.js";
 import { isDispatchRejected } from "./remote/shepherdr-peer.mjs";
+import { sessionContextPath } from "./remote/shepherdr-context.mjs";
+import { isRexConnection } from "./rex/backend.js";
 import type { SharedAgentContext } from "./shared-context.js";
 import { prepareLaunchAncestry } from "./spawn-ancestry.js";
 import { prepareSpawnOwnership } from "./spawn-ownership.js";
@@ -125,6 +137,145 @@ export async function spawnAgent(
 			status: "starting",
 		});
 		const agentArgs = profileAgentArgs(profile);
+		const blocking = shouldBlockAgentSpawn(profile.blocking, params.blocking);
+		if (profile.harness !== "pi") {
+			if (!runtime.local || blocking || input.startsWith("/"))
+				throw new Error(
+					"External workers require a local, non-blocking task without Pi commands",
+				);
+			const backend = isRexConnection(runtime.client) ? "rex" : "core";
+			if (profile.harness === "claude" && backend !== "rex")
+				throw new Error("Claude requires Rex.");
+			const stopId = crypto.randomUUID();
+			const prefix = stopPrefix(ctx, stopId);
+			const sessionFile = ctx.sessionManager.getSessionFile();
+			const peerCliPath = sessionFile
+				? fileURLToPath(new URL("./external-peer-cli.mjs", import.meta.url))
+				: undefined;
+			const harness = await resolveHarness(profile, cwd, prefix, peerCliPath);
+			const assignment = await prepareExternalAssignment(
+				pi,
+				ctx,
+				board,
+				name,
+				profile.harness,
+				backend,
+				fleet.localMachine(),
+				boardThreadId,
+				peerCliPath,
+			);
+			const linked = assignment.thread !== undefined;
+			const prompt = [
+				profile.prompt &&
+					"<initial_worker_profile>\n" +
+						profile.prompt +
+						"\n</initial_worker_profile>",
+				attributedMessage.sender,
+				"<herdr_coordination>\n" +
+					assignment.instructions +
+					"\n</herdr_coordination>",
+				"<herdr_agent_task>\n" + message + "\n</herdr_agent_task>",
+			]
+				.filter(Boolean)
+				.join("\n\n");
+			if (harness.kind === "agy" && prompt.includes("\x1b"))
+				throw new Error(
+					"AGY terminal prompts cannot contain escape characters",
+				);
+			let cleanupPeerDescriptor: (() => Promise<void>) | undefined;
+			if (sessionFile) {
+				cleanupPeerDescriptor = await writeExternalPeerDescriptor(
+					prefix,
+					stopId,
+					sessionContextPath(sessionFile),
+				);
+			}
+			const started = await startAgent(
+				runtime.client,
+				startParams,
+				runtime.fallbackCwd,
+				runtime.resolveDirectory,
+				{
+					signal,
+					external:
+						harness.kind === "agy"
+							? harness
+							: { ...harness, command: [...harness.command, prompt] },
+				},
+			).catch(async (error: unknown) => {
+				await cleanupPeerDescriptor?.().catch(() => undefined);
+				throw error;
+			});
+			let recorded: boolean;
+			if (harness.kind === "agy") {
+				reportProgress(
+					onUpdate,
+					linked
+						? "Waiting for AGY model and Agent Comms"
+						: "Waiting for AGY model",
+					{ machine: runtime.machine, target: started.id, status: "starting" },
+				);
+				const submit = await prepareAgyPrompt(
+					runtime.client,
+					started,
+					harness.model,
+					linked,
+					signal,
+				).catch(async (error: unknown) => {
+					await cleanupPeerDescriptor?.().catch(() => undefined);
+					return rollbackStartedAgent(runtime.client, started, error);
+				});
+				const identity = await readExternalProcessIdentity(
+					runtime.client,
+					started.id,
+					signal,
+				).catch(async (error: unknown) => {
+					if (!sessionFile) return undefined;
+					await cleanupPeerDescriptor?.().catch(() => undefined);
+					return rollbackStartedAgent(runtime.client, started, error);
+				});
+				recorded = assignment.record(started.id, stopId, identity);
+				if (!recorded) await cleanupPeerDescriptor?.().catch(() => undefined);
+				// After submission begins a transport failure cannot prove the task was rejected.
+				await submit(prompt).catch((error: unknown) => {
+					const threadNote =
+						assignment.thread !== undefined
+							? ` (Board thread: ${assignment.thread})`
+							: "";
+					const recordNote = recorded
+						? ""
+						: " (parent changed; assignment not recorded)";
+					throw new Error(
+						`AGY submission unconfirmed. Inspect ${started.id}${threadNote} before retrying${recordNote}: ${String(error)}`,
+						{ cause: error },
+					);
+				});
+			} else {
+				const identity = await readExternalProcessIdentity(
+					runtime.client,
+					started.id,
+					signal,
+				).catch(() => undefined);
+				if (!identity) await cleanupPeerDescriptor?.().catch(() => undefined);
+				recorded = assignment.record(started.id, stopId, identity);
+				if (!recorded) await cleanupPeerDescriptor?.().catch(() => undefined);
+				if (recorded) reconcileExternalTurns(pi);
+			}
+			return toolResult({
+				spawned: true,
+				machine: runtime.machine,
+				target: started.id,
+				name,
+				harness: profile.harness,
+				status: "launched",
+				...(assignment.thread !== undefined
+					? { board_thread_id: assignment.thread }
+					: {}),
+				next: recorded
+					? "Acceptance unconfirmed. Hooks deliver final replies. Send message for direct updates or Board for shared discussion."
+					: "Parent changed. No assignment recorded. Inspect the terminal.",
+			});
+		}
 		const relationship = sharedContext.spawns.prepareRelationship(
 			ctx,
 			runtime,
@@ -156,7 +307,6 @@ export async function spawnAgent(
 		let agentName: string | undefined;
 		let relationshipWarning: string | undefined;
 		let ownershipWarning: string | undefined;
-		const blocking = shouldBlockAgentSpawn(profile.blocking, params.blocking);
 		try {
 			agentName = await nativeAgentName(runtime.client, started.agent, signal);
 			relationshipWarning = (await relationship?.accept(started.agent))

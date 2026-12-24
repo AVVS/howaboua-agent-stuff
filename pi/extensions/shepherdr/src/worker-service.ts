@@ -194,6 +194,8 @@ export function registerWorkerService(
 						const profile = (await loadAgentProfiles()).get("general");
 						if (!profile)
 							throw new Error("General worker profile is unavailable");
+						if (!worker && profile.harness !== "pi")
+							throw new Error("Managed workers require a Pi general profile");
 						const profileArgs = profileAgentArgs(profile);
 						if (
 							profileArgs.some((arg) =>

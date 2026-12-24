@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { ResolvedHarness } from "../harness.js";
 import {
 	rollbackCreatedLocation,
 	type StartAgentParams,
@@ -17,6 +18,7 @@ export async function startCoreAgent(
 	cwd: string,
 	args: string[],
 	signal?: AbortSignal,
+	agy?: ResolvedHarness,
 ): Promise<StartedAgent> {
 	signal?.throwIfAborted();
 	const labels: Record<string, string> = {};
@@ -43,19 +45,11 @@ export async function startCoreAgent(
 			"Choose terminal, new_tab or new_workspace placement for Core",
 		);
 	}
-	const executable =
-		client.core instanceof RemoteCoreEndpoint
-			? await client.core.call({
-					op: "pi-executable",
-					cwd,
-				})
-			: await piExecutable(cwd);
-	if (typeof executable !== "string" || !executable)
-		throw new Error("Could not find the agent program on the target machine");
+	const command = agy?.command ?? (await piCommand(client, cwd, args));
 	signal?.throwIfAborted();
 	const result = object(
 		await client.core.request("terminal.run", {
-			argv: [executable, ...args],
+			argv: command,
 			name: params.name,
 			cwd,
 			caller: process.env["HC_TERMINAL_ID"],
@@ -63,7 +57,9 @@ export async function startCoreAgent(
 			no_notify: true,
 			// Labels request adoption only by a window connected to this Core.
 			labels,
-			env: process.env,
+			env: agy
+				? { PATH: process.env["PATH"], SHEPHERDR_STOP_PREFIX: agy.stopPrefix }
+				: process.env,
 		}),
 	);
 	const terminal = result["address"];
@@ -74,6 +70,19 @@ export async function startCoreAgent(
 	const cleanup = { id: terminal };
 	try {
 		signal?.throwIfAborted();
+		if (agy)
+			return {
+				id: terminal,
+				cleanup,
+				agent: {
+					pane_id: terminal,
+					terminal_id: terminal,
+					agent: "agy",
+					agent_status: "unknown",
+					worker: true,
+					cwd,
+				},
+			};
 		await client.core.request("terminal.label", {
 			terminal,
 			labels: { "pi.shepherdr.name": params.name },
@@ -84,6 +93,16 @@ export async function startCoreAgent(
 	} catch (error) {
 		return rollbackCreatedLocation(client, cleanup, error);
 	}
+}
+
+async function piCommand(client: CoreConnection, cwd: string, args: string[]) {
+	const executable =
+		client.core instanceof RemoteCoreEndpoint
+			? await client.core.call({ op: "pi-executable", cwd })
+			: await piExecutable(cwd);
+	if (typeof executable !== "string" || !executable)
+		throw new Error("Could not find the agent program on the target machine");
+	return [executable, ...args];
 }
 
 async function waitReady(

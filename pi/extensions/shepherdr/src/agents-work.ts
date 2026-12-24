@@ -2,11 +2,11 @@ import type { AgentToolUpdateCallback } from "@earendil-works/pi-coding-agent";
 import { activityTask } from "./activity.js";
 import type { AgentsParams } from "./agents-contract.js";
 import { getSnapshot } from "./core/agents.js";
-import type { CoreConnection } from "./core/backend.js";
 import type { ConnectedMachine } from "./fleet/index.js";
 import { agentSource } from "./messages/attribution.js";
 import type { WorkAttempt } from "./monitor-state.js";
 import { isDispatchRejected } from "./remote/shepherdr-peer.mjs";
+import type { BackendConnection } from "./rex/backend.js";
 import type { ClaimedSettlement } from "./settlement/index.js";
 import type { ExtensionReply, PaneInfo, PeerDelivery } from "./types.js";
 
@@ -40,7 +40,7 @@ function slugify(value: string): string {
 	return named.slice(0, 32).replace(/-+$/u, "") || "agent";
 }
 
-const startingNames = new WeakMap<CoreConnection, Set<string>>();
+const startingNames = new WeakMap<BackendConnection, Set<string>>();
 
 export async function reserveAgentName(
 	runtime: ConnectedMachine,

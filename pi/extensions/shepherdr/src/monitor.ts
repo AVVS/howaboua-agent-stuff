@@ -4,12 +4,12 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { isSettledStatus } from "./activity.js";
 import { getSnapshot } from "./core/agents.js";
-import type { CoreConnection } from "./core/backend.js";
 import { injectAgentEvent } from "./messages/events.js";
 import { MonitorEvents } from "./monitor-events.js";
 import { MonitorExtensionMessages } from "./monitor-extension-messages.js";
 import { MonitorState, type WorkAttempt } from "./monitor-state.js";
 import { isDispatchRejected } from "./remote/shepherdr-peer.mjs";
+import { isRexConnection, type BackendConnection } from "./rex/backend.js";
 import { type AssistantReader, SessionReader } from "./session-reader.js";
 import {
 	type ClaimedSettlement,
@@ -25,7 +25,7 @@ import type {
 } from "./types.js";
 
 interface AgentMonitorOptions {
-	client: CoreConnection;
+	client: BackendConnection;
 	machine: string;
 	machineLabel: () => string;
 	onChange: () => void;
@@ -39,7 +39,7 @@ interface AgentMonitorOptions {
 }
 
 export class AgentMonitor {
-	readonly client: CoreConnection;
+	readonly client: BackendConnection;
 	readonly machine: string;
 	private readonly onChange: () => void;
 	private readonly onRefresh: () => void;
@@ -280,7 +280,12 @@ export class AgentMonitor {
 			else this.onRefresh();
 			return;
 		}
-		const snapshot = await getSnapshot(this.client);
+		const snapshot = isRexConnection(this.client)
+			? await this.client.snapshot(
+					undefined,
+					new Set(this.state.list().map((record) => record.terminalId)),
+				)
+			: await getSnapshot(this.client);
 		if (generation !== this.activationGeneration || context !== this.context)
 			return;
 		const { changed, completions, removed } = this.state.reconcile(

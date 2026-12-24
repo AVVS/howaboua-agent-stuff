@@ -1,14 +1,14 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { sameAgentIdentity } from "./agent-identity.js";
 import { getAgent, sessionPath } from "./core/agents.js";
-import type { CoreConnection } from "./core/backend.js";
 import type { MonitorState } from "./monitor-state.js";
 import { extensionMessageKey } from "./remote/shepherdr-session.mjs";
+import type { BackendConnection } from "./rex/backend.js";
 import type { AssistantReader } from "./session-reader.js";
 import type { ExtensionMessage, MonitoredAgent, PaneInfo } from "./types.js";
 
 interface MonitorExtensionMessagesOptions {
-	client: CoreConnection;
+	client: BackendConnection;
 	machine: string;
 	machineLabel: () => string;
 	reader: AssistantReader;

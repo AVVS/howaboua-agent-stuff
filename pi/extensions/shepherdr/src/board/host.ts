@@ -131,6 +131,9 @@ export class AgentBoard {
 	enabled(ctx: ExtensionContext | undefined) {
 		return this.runtime?.enabled(ctx) ?? false;
 	}
+	serverEnabled(ctx: ExtensionContext) {
+		return this.runtime?.mode(ctx) === "server";
+	}
 	binding(ctx: ExtensionContext) {
 		const own = binding(ctx);
 		// Configuration/defaults belong to the loaded owner, not this protocol reader.

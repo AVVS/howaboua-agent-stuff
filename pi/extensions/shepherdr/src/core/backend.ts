@@ -34,6 +34,13 @@ export const CORE_REQUIRED =
 	"Agent operations require Herdr Core 0.1.18+. Legacy Herdr TUI is unsupported. Ask the user to start this session in a fresh Core terminal. Call agents with {} to list actions or { commands: true } to list this session's slash commands. /herdr settings remain available. Last legacy Shepherdr: 0.2.27, unmaintained source for forks: https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/5ede06bdc32da2b513f0709966af1f32908f243c/packages/pi-shepherdr";
 
 const IGNORED_CORE_EVENTS = new Set(["doc", "title", "size", "foreground"]);
+const EXIT_CORE_EVENTS = new Set([
+	"finished",
+	"lost",
+	"removed",
+	"created",
+	"restarted",
+]);
 
 export class CoreConnection {
 	private readonly peer = terminalPeer((method, params) =>
@@ -300,9 +307,11 @@ export class CoreConnection {
 		onChange: () => void,
 		onDisconnect: (error?: Error) => void,
 		signal?: AbortSignal,
+		options?: { exitOnly?: boolean },
 	): Promise<() => void> {
 		let closed = false;
 		const watched = targets instanceof Set ? targets : new Set(targets);
+		const exitOnly = options?.exitOnly === true;
 		const subscription = await this.core.subscribe(
 			{},
 			(notification) => {
@@ -310,7 +319,9 @@ export class CoreConnection {
 					notification.method === "snapshot" ||
 					notification.method === "missed" ||
 					(notification.method === "event" &&
-						!IGNORED_CORE_EVENTS.has(notification.event.type) &&
+						(exitOnly
+							? EXIT_CORE_EVENTS.has(notification.event.type)
+							: !IGNORED_CORE_EVENTS.has(notification.event.type)) &&
 						notification.event.terminal &&
 						watched.has(notification.event.terminal))
 				)
