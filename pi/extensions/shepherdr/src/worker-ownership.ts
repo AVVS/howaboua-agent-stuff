@@ -7,7 +7,7 @@ import {
 	str,
 	union,
 } from "@earendil-works/pi-schema";
-import { getSnapshot, sessionPath } from "./core/agents.js";
+import { sessionPath } from "./core/agents.js";
 import type { AgentFleet } from "./fleet/index.js";
 import { controllerTerminalId } from "./rex/env.js";
 import type { PaneInfo } from "./types.js";
@@ -62,7 +62,7 @@ export async function panelFor(
 	fleet: AgentFleet,
 	worker: OwnedWorker,
 ): Promise<PaneInfo | undefined> {
-	const snapshot = await getSnapshot(fleet.connected().client);
+	const snapshot = await fleet.connected().client.snapshot();
 	if (
 		snapshot.agents.some(
 			(value) =>

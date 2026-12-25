@@ -5,7 +5,7 @@ import type {
 	ExtensionAPI,
 	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { getAgent, sessionPath } from "./core/agents.js";
+import { sessionPath } from "./core/agents.js";
 import {
 	type CoreIdentity,
 	coreIdentity,
@@ -300,10 +300,9 @@ async function openInbox(
 					return;
 				}
 				try {
-					const livePane = await getAgent(
-						fleet.connected().client,
-						pane.pane_id,
-					);
+					const livePane = await fleet
+						.connected()
+						.client.getAgent(pane.pane_id);
 					if (
 						request["text"] !== "/quit" ||
 						!idle(ctx) ||

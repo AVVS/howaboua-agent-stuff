@@ -5,16 +5,12 @@ import type {
 	ExtensionAPI,
 	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import { type BackendConnection, requirePiPeer } from "../backend.js";
 import { CORE_REQUIRED, CoreConnection } from "../core/backend.js";
 import type { CoreMachine } from "../core/machines.js";
 import { AgentMonitor } from "../monitor.js";
 import { compactMonitoredAgent } from "../monitor-record.js";
-import {
-	type BackendConnection,
-	closeParentLifetimeBlocks,
-	isRexConnection,
-	RexConnection,
-} from "../rex/backend.js";
+import { closeParentLifetimeBlocks, RexConnection } from "../rex/backend.js";
 import { hasCoreEnv, isRexSelected } from "../rex/env.js";
 import type {
 	MachineStatus,
@@ -352,7 +348,7 @@ export class AgentFleet {
 					throw new Error(
 						"Session changed; retry sharing from the current session",
 					);
-				client.contextRelayPath();
+				requirePiPeer(client).contextRelayPath();
 			},
 			machine,
 		);
@@ -393,7 +389,7 @@ export class AgentFleet {
 		client: BackendConnection,
 		ctx: ExtensionContext,
 	): Promise<void> {
-		if (isRexConnection(client)) return;
+		if (!client.piPeer?.supportsContextRelay) return;
 		return this.setup.prepareContextRelay(
 			name,
 			runtime,

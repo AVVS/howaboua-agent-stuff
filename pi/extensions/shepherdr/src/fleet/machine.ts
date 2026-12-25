@@ -1,5 +1,5 @@
+import type { BackendConnection } from "../backend.js";
 import type { CoreMachine } from "../core/machines.js";
-import type { BackendConnection } from "../rex/backend.js";
 export const LOCAL_MACHINE = "local";
 
 import type { AgentMonitor } from "../monitor.js";

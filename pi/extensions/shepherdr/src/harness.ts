@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { AgentProfile } from "./profiles.js";
 
 export type HarnessKind = AgentProfile["harness"];
+export type ExternalHarnessKind = Exclude<HarnessKind, "pi">;
 
 export type ResolvedHarness = { stopPrefix: string } & (
 	| { kind: "agy"; command: string[]; model: string }
@@ -13,6 +14,40 @@ export type ResolvedHarness = { stopPrefix: string } & (
 );
 
 const THINKING = new Set(["low", "medium", "high", "xhigh"]);
+const AGY_MODEL_PATTERN =
+	/^gemini-(4-(neon|hydrogen)|helium)-(low|medium|high|xhigh)$|^gemini-4-carbon-(low|medium|high)$/;
+const AGY_EFFORT_SUFFIX = /-(low|medium|high|xhigh)$/;
+
+export function resolveAgyModel(model: string, thinking: string): string {
+	const suffix = model.match(AGY_EFFORT_SUFFIX)?.[1];
+	if (suffix && suffix !== thinking) {
+		throw new Error(
+			`Conflicting Antigravity effort: ${model} specifies ${suffix}, not ${thinking}`,
+		);
+	}
+	const named = suffix ? model : model + "-" + thinking;
+	if (!AGY_MODEL_PATTERN.test(named)) {
+		throw new Error("Unsupported Antigravity model or effort: " + named);
+	}
+	return named;
+}
+
+export function validateExternalHarnessTarget(
+	harness: ExternalHarnessKind,
+	model: string,
+	thinking: string,
+): void {
+	if (harness === "agy") {
+		resolveAgyModel(model, thinking);
+		return;
+	}
+	if (!model.trim()) {
+		throw new Error("Unsupported Claude model: empty model");
+	}
+	if (!THINKING.has(thinking) && thinking !== "max") {
+		throw new Error("Unsupported Claude effort: " + thinking);
+	}
+}
 
 export async function resolveHarness(
 	profile: AgentProfile,
@@ -23,13 +58,7 @@ export async function resolveHarness(
 	if (profile.harness === "pi") throw new Error("Expected an external profile");
 	const { model: id, thinking: level } = profile;
 	if (profile.harness === "agy") {
-		const named = /-(low|medium|high|xhigh)$/.test(id) ? id : id + "-" + level;
-		if (
-			!/^gemini-(4-(neon|hydrogen)|helium)-(low|medium|high|xhigh)$|^gemini-4-carbon-(low|medium|high)$/.test(
-				named,
-			)
-		)
-			throw new Error("Unsupported Antigravity model or effort: " + named);
+		const named = resolveAgyModel(id, level);
 		const command = [
 			await commandOnPath("agy", cwd),
 			"--model",
@@ -39,8 +68,7 @@ export async function resolveHarness(
 		];
 		return { kind: "agy", command, model: named, stopPrefix };
 	}
-	if (!THINKING.has(level) && level !== "max")
-		throw new Error("Unsupported Claude effort: " + level);
+	validateExternalHarnessTarget("claude", id, level);
 	const script = fileURLToPath(
 		new URL("./antigravity/turn.mjs", import.meta.url),
 	);

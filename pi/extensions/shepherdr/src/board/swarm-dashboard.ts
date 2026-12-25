@@ -5,7 +5,8 @@ import type {
 import type { BoardRuntime } from "@howaboua/pi-agent-comms/runtime";
 import { activityStatus } from "../activity.js";
 import { nativeAgentName } from "../agent-identity.js";
-import { readTerminal, resolvePiAgent, sessionPath } from "../core/agents.js";
+import { requirePiPeer } from "../backend.js";
+import { resolvePiAgent, sessionPath } from "../core/agents.js";
 import { coreIdentity } from "../core/registration.js";
 import type { AgentFleet } from "../fleet/index.js";
 import { attributeAgentPrompt } from "../messages/attribution.js";
@@ -76,7 +77,7 @@ export function registerSwarmDashboard(
 		const { client, monitor, liveWorker } = workerConnection(member);
 		const panel = await liveWorker();
 		const [recent, view] = await Promise.allSettled([
-			readTerminal(client, panel.terminal_id, 40),
+			client.readTerminal(panel.terminal_id, 40),
 			monitor.view(panel),
 		]);
 		// Core reads by terminal, not session. Discard the snapshot on a switch.
@@ -152,7 +153,7 @@ export function registerSwarmDashboard(
 					const panel = await liveWorker();
 					if (current !== run || ctx.sessionManager.getSessionId() !== session)
 						throw new Error("The coordinator session changed.");
-					await client.sendMessage(panel, message);
+					await requirePiPeer(client).sendMessage(panel, message);
 					monitor.noteMessage(panel.pane_id, text);
 				},
 				workerPeek(ctx, fleet, current.members[0].terminal, async (member) => {

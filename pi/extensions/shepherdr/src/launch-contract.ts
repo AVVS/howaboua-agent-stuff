@@ -1,5 +1,4 @@
-import { closeTerminal } from "./core/agents.js";
-import { type BackendConnection, isRexConnection } from "./rex/backend.js";
+import type { ProcessIdentity, TerminalBackend } from "./backend.js";
 import type { PaneInfo } from "./types.js";
 
 export const START_PLACEMENTS = [
@@ -20,13 +19,13 @@ export interface StartAgentParams {
 export interface CreatedLocationCleanup {
 	id: string;
 	sessionId?: string;
-	createdSession?: boolean;
 }
 
 export interface StartedAgent {
 	agent: PaneInfo;
 	cleanup?: CreatedLocationCleanup;
 	id: string;
+	processIdentity?: ProcessIdentity;
 }
 
 export class RolledBackAgentLaunchError extends Error {
@@ -50,15 +49,13 @@ export function requiredStartField(
 }
 
 export async function rollbackCreatedLocation(
-	client: BackendConnection,
+	client: TerminalBackend,
 	cleanup: CreatedLocationCleanup | undefined,
 	cause: unknown,
 ): Promise<never> {
 	if (!cleanup) throw cause;
 	try {
-		if (cleanup.createdSession && cleanup.sessionId && isRexConnection(client))
-			await client.destroySession(cleanup.sessionId, cleanup.id);
-		else await closeTerminal(client, cleanup.id);
+		await client.closeTerminal(cleanup.id);
 	} catch (cleanupError) {
 		throw new Error(
 			`${cause instanceof Error ? cause.message : String(cause)}; rollback also failed: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`,

@@ -1,12 +1,11 @@
 import type { AgentToolUpdateCallback } from "@earendil-works/pi-coding-agent";
 import { activityTask } from "./activity.js";
 import type { AgentsParams } from "./agents-contract.js";
-import { getSnapshot } from "./core/agents.js";
+import { type BackendConnection, requirePiPeer } from "./backend.js";
 import type { ConnectedMachine } from "./fleet/index.js";
 import { agentSource } from "./messages/attribution.js";
 import type { WorkAttempt } from "./monitor-state.js";
 import { isDispatchRejected } from "./remote/shepherdr-peer.mjs";
-import type { BackendConnection } from "./rex/backend.js";
 import type { ClaimedSettlement } from "./settlement/index.js";
 import type { ExtensionReply, PaneInfo, PeerDelivery } from "./types.js";
 
@@ -47,7 +46,7 @@ export async function reserveAgentName(
 	label: string,
 	requested?: string,
 ): Promise<{ name: string; release(): void }> {
-	const snapshot = await getSnapshot(runtime.client);
+	const snapshot = await runtime.client.snapshot();
 	let reserved = startingNames.get(runtime.client);
 	if (!reserved) {
 		reserved = new Set<string>();
@@ -254,7 +253,7 @@ export async function replyAgent(
 	signal.throwIfAborted();
 	let result: string | undefined;
 	const send = async () => {
-		result = await runtime.client.replyExtension(panel, reply);
+		result = await requirePiPeer(runtime.client).replyExtension(panel, reply);
 	};
 	if (!pending?.blocking) {
 		await send();

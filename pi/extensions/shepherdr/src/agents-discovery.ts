@@ -1,7 +1,7 @@
 import { nativeAgentName } from "./agent-identity.js";
 import type { ExternalAssignment as ExternalAgentAssignment } from "./agy-board.js";
 import type { AgentsParams, READ_SOURCES } from "./agents-contract.js";
-import { readTerminal } from "./core/agents.js";
+import { checkProcessState } from "./backend.js";
 import type { AgentFleet, ConnectedMachine } from "./fleet/index.js";
 import { type AgentProfile, loadAgentProfiles } from "./profiles.js";
 import { controllerTerminalId, isRexSelected } from "./rex/env.js";
@@ -83,7 +83,7 @@ export async function describeAgentsActions(
 				: {}),
 			send: "message → blocker, ownership conflict or actionable handoff. No new supervision. Act first → report outcomes that affect peer work. Plans only for advance coordination. Skip acknowledgements, status-only updates, standby reminders. task → delegate and supervise. Active task → keep existing wait. Idle target → wake",
 			external:
-				"Local AGY or Rex Claude. Direct workers report Stop turns by default; watch enabled:true|false toggles automatic Stop steering without affecting read latest, idle wake, direct messages, or explicit task completion (no replay on re-enable). Send task with optional wait:true requires explicit external-peer-cli.mjs complete --task <uuid> --status done|blocked (Stop never settles tasks); single active generation per worker, no blind resend. No resume. Read visible/recent for terminal output.",
+				"Local AGY or Claude (Core or Rex). Direct workers report Stop turns by default; watch enabled:true|false toggles automatic Stop steering without affecting read latest, idle wake, direct messages, or explicit task completion (no replay on re-enable). Send task with optional wait:true requires explicit external-peer-cli.mjs complete --task <uuid> --status done|blocked (Stop never settles tasks); single active generation per worker, no blind resend. No resume. Read visible/recent for terminal output.",
 			external_board: serverEnabled
 				? "Read latest gets the last turn. Use Board for shared discussion. Legacy Board routes post and read the thread."
 				: "Server Board disabled: direct hooks and terminal reads only.",
@@ -168,6 +168,7 @@ function compactExternalAgent(
 	assignment: ExternalAgentAssignment,
 	snapshot: SessionSnapshot,
 	machine: string,
+	hasRequiredIdentity: boolean,
 ): Record<string, unknown> {
 	const monitored = Boolean(
 		assignment.direct && assignment.stopId && assignment.watched !== false,
@@ -203,11 +204,13 @@ function compactExternalAgent(
 					? ["visible", "recent", "latest"]
 					: ["visible", "recent"],
 			send:
-				assignment.direct && assignment.stopId
+				assignment.direct && assignment.stopId && hasRequiredIdentity
 					? ["message", "task"]
-					: assignment.thread
+					: assignment.direct && assignment.stopId
 						? "message"
-						: false,
+						: assignment.thread
+							? "message"
+							: false,
 			route: assignment.direct
 				? "direct"
 				: assignment.thread
@@ -215,7 +218,27 @@ function compactExternalAgent(
 					: undefined,
 			turn_notification: assignment.stopId ? "stop_hook" : false,
 			completion:
-				assignment.direct && assignment.stopId ? "external_complete" : false,
+				assignment.direct && assignment.stopId && hasRequiredIdentity
+					? "external_complete"
+					: false,
+		},
+	};
+}
+
+function compactUnassignedExternalAgent(
+	pane: PaneInfo,
+	harness: "agy" | "claude",
+	snapshot: SessionSnapshot,
+	machine: string,
+): Record<string, unknown> {
+	return {
+		...compactAgent(pane, snapshot, machine, false),
+		harness,
+		capabilities: {
+			read: ["visible", "recent"],
+			send: false,
+			turn_notification: false,
+			completion: false,
 		},
 	};
 }
@@ -277,31 +300,91 @@ export async function listFleetAgents(
 					}),
 				);
 				const externalResults: Record<string, unknown>[] = [];
-				if (machine.id === "local" && assignments.size > 0) {
+				if (machine.local) {
+					const localClient = fleet.connected(machine.id).client;
+					const isPrimaryLocal = machine.id === "local";
+					const hostId = isPrimaryLocal ? fleet.localMachine() : machine.id;
 					const piTerminalIds = new Set(
 						machine.snapshot.agents
 							.filter((agent) => agent.agent === "pi")
 							.map((agent) => agent.terminal_id),
 					);
 					const controllerId = controllerTerminalId();
+					const externalCandidates: Array<{
+						pane: PaneInfo;
+						assignment?: ExternalAgentAssignment;
+						harness: "agy" | "claude";
+					}> = [];
 					for (const pane of machine.snapshot.panes) {
-						const assignment = assignments.get(pane.terminal_id);
 						if (
-							!assignment ||
 							pane.agent === "pi" ||
-							(pane.agent != null && pane.agent !== assignment.harness) ||
 							piTerminalIds.has(pane.terminal_id) ||
 							pane.terminal_id === controllerId
 						) {
 							continue;
 						}
-						externalResults.push(
-							compactExternalAgent(
+						const assignment = isPrimaryLocal
+							? assignments.get(pane.terminal_id)
+							: undefined;
+						const durableHarness =
+							pane.agent === "agy" || pane.agent === "claude"
+								? pane.agent
+								: undefined;
+						if (assignment) {
+							if (durableHarness && durableHarness !== assignment.harness)
+								continue;
+							externalCandidates.push({
 								pane,
 								assignment,
-								machine.snapshot,
-								machine.id,
-							),
+								harness: assignment.harness,
+							});
+						} else if (durableHarness) {
+							externalCandidates.push({ pane, harness: durableHarness });
+						}
+					}
+					const verified = await Promise.all(
+						externalCandidates.map(async (candidate) => {
+							const live =
+								candidate.assignment?.pid !== undefined
+									? (await checkProcessState(
+											localClient,
+											candidate.pane.terminal_id,
+											{
+												pid: candidate.assignment.pid,
+												...(candidate.assignment.createdMs !== undefined
+													? { createdMs: candidate.assignment.createdMs }
+													: {}),
+											},
+											undefined,
+											hostId,
+										)) !== "exited"
+									: (
+											await localClient.probeProcess(
+												candidate.pane.terminal_id,
+												undefined,
+												hostId,
+											)
+										).status !== "exited";
+							return live ? candidate : undefined;
+						}),
+					);
+					for (const item of verified) {
+						if (!item) continue;
+						externalResults.push(
+							item.assignment
+								? compactExternalAgent(
+										item.pane,
+										item.assignment,
+										machine.snapshot,
+										machine.id,
+										localClient.hasRequiredProcessIdentity(item.assignment),
+									)
+								: compactUnassignedExternalAgent(
+										item.pane,
+										item.harness,
+										machine.snapshot,
+										machine.id,
+									),
 						);
 					}
 				}
@@ -360,8 +443,7 @@ export async function readAgentTerminal(
 	source: Exclude<(typeof READ_SOURCES)[number], "latest">,
 	lines: number,
 ): Promise<Record<string, unknown>> {
-	const value = await readTerminal(
-		runtime.client,
+	const value = await runtime.client.readTerminal(
 		panel.terminal_id,
 		source === "visible" ? 0 : lines,
 	);
@@ -371,7 +453,7 @@ export async function readAgentTerminal(
 		target: panel.pane_id,
 		status: panel.agent_status,
 		text: truncated
-			? `${value.text.slice(0, MAX_TERMINAL_READ_CHARS)}\n…`
+			? `…\n${value.text.slice(-MAX_TERMINAL_READ_CHARS)}`
 			: value.text,
 		...(truncated || value.truncated ? { truncated: true } : {}),
 	};

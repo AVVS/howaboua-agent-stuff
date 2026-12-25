@@ -516,22 +516,6 @@ export async function rexCloseBlock(
 	}
 }
 
-export async function rexDestroySession(
-	sessionId: string,
-	signal?: AbortSignal,
-): Promise<void> {
-	try {
-		await rexApiCall(
-			"session.destroy",
-			{ session_id: sessionId },
-			{ sessionId, timeoutMs: 5_000, ...(signal ? { signal } : {}) },
-		);
-	} catch (error) {
-		if (error instanceof RexError && error.kind === "session_not_found") return;
-		throw error;
-	}
-}
-
 export function parseRexEventLine(line: string): RexEventEnvelope | undefined {
 	const trimmed = line.trim();
 	if (!trimmed) return undefined;

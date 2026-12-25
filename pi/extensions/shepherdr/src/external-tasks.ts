@@ -12,11 +12,9 @@ import {
 	type ExternalHarness,
 } from "./agy-board.js";
 import { sendPolicyMessage } from "./delivery.js";
-import { checkExternalProcessState } from "./external-exit.js";
 import {
 	authenticateDirectCaller,
 	findDirectAssignment,
-	isPositiveSafeInt,
 	sameAssignment,
 	sendExternalNotice,
 	UUID_RE,
@@ -26,8 +24,11 @@ import type { AgentFleet } from "./fleet/index.js";
 import { sourceAttributes, xml } from "./messages/attribution.js";
 import { MonitorEvents } from "./monitor-events.js";
 import { MAX_PEER_FRAME_BYTES } from "./remote/shepherdr-peer.mjs";
-import type { BackendConnection } from "./rex/backend.js";
-import { isRexSelected } from "./rex/env.js";
+import {
+	checkProcessState,
+	isPositiveSafeInt,
+	type TerminalBackend,
+} from "./backend.js";
 
 const TASK_RESULT_TYPE = "shepherdr-external-task-result";
 const DEFAULT_EXTERNAL_WAIT_TIMEOUT_MS = 10 * 60_000;
@@ -229,9 +230,9 @@ export async function sendExternalTask(
 			"External tasks require a saved parent Pi session for explicit completion.",
 		);
 	const stopId = assignment.stopId;
-	const backend: ExternalBackend = isRexSelected() ? "rex" : "core";
 	const machine = fleet.localMachine();
 	const client = fleet.connected().client;
+	const backend: ExternalBackend = client.kind;
 	const parentSessionId = ctx.sessionManager.getSessionId();
 	const runtime = getTaskRuntime(pi);
 	if (runtime.activeSubmissions.has(stopId))
@@ -471,7 +472,7 @@ export async function sendExternalTask(
 export function registerExternalTasks(pi: ExtensionAPI, fleet: AgentFleet) {
 	const taskRuntime = getTaskRuntime(pi);
 	let exitEvents: MonitorEvents | undefined;
-	let exitEventsClient: BackendConnection | undefined;
+	let exitEventsClient: TerminalBackend | undefined;
 	let unsubscribeFleet: (() => void) | undefined;
 	let activeCtx: ExtensionContext | undefined;
 	let running = false;
@@ -531,31 +532,36 @@ export function registerExternalTasks(pi: ExtensionAPI, fleet: AgentFleet) {
 				"External worker task monitoring: " + String(error),
 				"warning",
 			);
-		const backend = (): ExternalBackend => (isRexSelected() ? "rex" : "core");
 
 		const runExitCheckPass = async (): Promise<void> => {
 			if (activeCtx !== ctx) return;
-			const currentBackend = backend();
 			let machine: string;
-			let client: BackendConnection;
+			let client: TerminalBackend;
 			try {
 				machine = fleet.localMachine();
 				client = fleet.connected().client;
 			} catch {
 				return;
 			}
+			const currentBackend: ExternalBackend = client.kind;
 			const parentSessionId = ctx.sessionManager.getSessionId();
 			const active = activeExternalTasks(ctx, currentBackend, machine);
 			await Promise.all(
 				active.map(async ([terminal, assignment]) => {
 					const stopId = assignment.stopId!;
 					const taskId = assignment.task!.taskId;
-					const state = await checkExternalProcessState(client, terminal, {
-						pid: assignment.pid!,
-						...(assignment.createdMs !== undefined
-							? { createdMs: assignment.createdMs }
-							: {}),
-					});
+					const state = await checkProcessState(
+						client,
+						terminal,
+						{
+							pid: assignment.pid!,
+							...(assignment.createdMs !== undefined
+								? { createdMs: assignment.createdMs }
+								: {}),
+						},
+						undefined,
+						machine,
+					);
 					// Only settle on verified exit, never on transport failure or unknown state.
 					if (state !== "exited") return;
 					if (
@@ -620,8 +626,7 @@ export function registerExternalTasks(pi: ExtensionAPI, fleet: AgentFleet) {
 		};
 		taskRuntime.refreshExitWatch = () => {
 			if (activeCtx !== ctx) return;
-			const currentBackend = backend();
-			let client: BackendConnection;
+			let client: TerminalBackend;
 			let machine: string;
 			try {
 				machine = fleet.localMachine();
@@ -632,6 +637,7 @@ export function registerExternalTasks(pi: ExtensionAPI, fleet: AgentFleet) {
 				exitEventsClient = undefined;
 				return;
 			}
+			const currentBackend: ExternalBackend = client.kind;
 			if (!activeExternalTasks(ctx, currentBackend, machine).length) {
 				exitEvents?.stop();
 				exitEvents = undefined;
@@ -646,7 +652,7 @@ export function registerExternalTasks(pi: ExtensionAPI, fleet: AgentFleet) {
 					exitOnly: true,
 					targets: () =>
 						activeCtx === ctx
-							? activeExternalTasks(ctx, backend(), machine).map(
+							? activeExternalTasks(ctx, currentBackend, machine).map(
 									([terminal]) => terminal,
 								)
 							: [],

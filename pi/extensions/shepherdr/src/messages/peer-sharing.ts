@@ -9,6 +9,7 @@ import {
 	union,
 } from "@earendil-works/pi-schema";
 import type { ContextSharingService } from "@howaboua/pi-agent-comms/context-sharing";
+import { requirePiPeer } from "../backend.js";
 import {
 	attachmentOwner,
 	attachmentRoutes,
@@ -124,7 +125,7 @@ export async function peerReplyContext(
 		const file = sessionPath(panel);
 		if (!file) throw new Error("Target has no saved session");
 		const deadline = AbortSignal.timeout(2000);
-		const result = await runtime.client.requestContext(
+		const result = await requirePiPeer(runtime.client).requestContext(
 			sessionContextPath(file),
 			{ operation: "peer-sharing" },
 			signal ? AbortSignal.any([signal, deadline]) : deadline,

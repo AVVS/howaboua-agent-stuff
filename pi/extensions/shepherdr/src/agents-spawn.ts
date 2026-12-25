@@ -42,7 +42,7 @@ import {
 } from "./profiles.js";
 import { isDispatchRejected } from "./remote/shepherdr-peer.mjs";
 import { sessionContextPath } from "./remote/shepherdr-context.mjs";
-import { isRexConnection } from "./rex/backend.js";
+import { requirePiPeer } from "./backend.js";
 import type { SharedAgentContext } from "./shared-context.js";
 import { prepareLaunchAncestry } from "./spawn-ancestry.js";
 import { prepareSpawnOwnership } from "./spawn-ownership.js";
@@ -143,9 +143,7 @@ export async function spawnAgent(
 				throw new Error(
 					"External workers require a local, non-blocking task without Pi commands",
 				);
-			const backend = isRexConnection(runtime.client) ? "rex" : "core";
-			if (profile.harness === "claude" && backend !== "rex")
-				throw new Error("Claude requires Rex.");
+			const backend = runtime.client.kind;
 			const stopId = crypto.randomUUID();
 			const prefix = stopPrefix(ctx, stopId);
 			const sessionFile = ctx.sessionManager.getSessionFile();
@@ -251,12 +249,19 @@ export async function spawnAgent(
 					);
 				});
 			} else {
-				const identity = await readExternalProcessIdentity(
-					runtime.client,
-					started.id,
-					signal,
-				).catch(() => undefined);
-				if (!identity) await cleanupPeerDescriptor?.().catch(() => undefined);
+				const identity =
+					started.processIdentity ??
+					(await readExternalProcessIdentity(
+						runtime.client,
+						started.id,
+						signal,
+					).catch(() => undefined));
+				if (!identity) {
+					await cleanupPeerDescriptor?.().catch(() => undefined);
+					throw new Error(
+						`Claude launched in ${started.id}, but process identity is unavailable; inspect the terminal before retrying`,
+					);
+				}
 				recorded = assignment.record(started.id, stopId, identity);
 				if (!recorded) await cleanupPeerDescriptor?.().catch(() => undefined);
 				if (recorded) reconcileExternalTurns(pi);
@@ -327,7 +332,7 @@ export async function spawnAgent(
 				onUpdate,
 				async () => {
 					promptSubmissionStarted = true;
-					const receipt = await runtime.client.sendMessage(
+					const receipt = await requirePiPeer(runtime.client).sendMessage(
 						started.agent,
 						attributedMessage,
 					);

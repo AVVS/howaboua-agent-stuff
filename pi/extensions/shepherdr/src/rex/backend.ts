@@ -2,9 +2,17 @@ import { watch } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { hostname } from "node:os";
 import { basename } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import {
+	type BackendConnection,
+	isPositiveSafeInt,
+	type PiPeerTransport,
+	type ProcessIdentity,
+	type ProcessProbe,
+	type TerminalInput,
+} from "../backend.js";
 import { CoreAdmission } from "../core/admission.js";
-import type { CoreConnection } from "../core/backend.js";
 import type { CoreMachine } from "../core/machines.js";
 import { piExecutable } from "../core/pi-executable.mjs";
 import type { TerminalPeer } from "../core/terminal-peer.mjs";
@@ -37,9 +45,14 @@ import type {
 	SessionSnapshot,
 } from "../types.js";
 import {
+	publishRexExternalBinding,
+	readAllRexExternalBindings,
 	readAllRexBlockBindings,
+	readRexExternalBinding,
 	readRexBlockBinding,
+	removeRexExternalBinding,
 	type RexBlockBinding,
+	type RexExternalBinding,
 	rexBlockBindingDir,
 	rexBlockBindingPath,
 } from "./binding.js";
@@ -53,7 +66,6 @@ import {
 	rexBlockCall,
 	rexCapture,
 	rexCloseBlock,
-	rexDestroySession,
 	RexError,
 	rexResolveBlockSession,
 	rexServerStatus,
@@ -63,7 +75,7 @@ import {
 	spawnRexEvents,
 } from "./cli.js";
 import { rexBlockId } from "./env.js";
-import type { HarnessKind, ResolvedHarness } from "../harness.js";
+import type { ExternalHarnessKind, ResolvedHarness } from "../harness.js";
 
 const REX_SHELL_FLAVOR = "com.superlogical.terminal.shell";
 const RELEVANT_BLOCK_EVENTS = new Set([
@@ -114,6 +126,65 @@ function parsePwd(value: unknown): string | undefined {
 
 function isRexBlockId(value: string): boolean {
 	return value.startsWith("block:") && value.length > "block:".length;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isRexNotFound(error: unknown): boolean {
+	return (
+		error instanceof RexError &&
+		(error.kind === "not_found" || error.kind === "session_not_found")
+	);
+}
+
+async function resolveRexSessionForProbe(
+	target: string,
+	signal?: AbortSignal,
+): Promise<
+	| { status: "resolved"; sessionId: string }
+	| { status: "exited" }
+	| { status: "unknown"; error?: unknown }
+> {
+	let result: Record<string, unknown>;
+	try {
+		result = await rexApiCall(
+			"target.resolve",
+			{ kinds: ["session"], queries: [target] },
+			{ timeoutMs: 5_000, ...(signal ? { signal } : {}) },
+		);
+	} catch (error) {
+		if (signal?.aborted) throw signal.reason;
+		return { status: "unknown", error };
+	}
+	const results = result["results"];
+	if (!Array.isArray(results) || results.length !== 1)
+		return { status: "unknown" };
+	const first = results[0];
+	if (!isPlainObject(first)) return { status: "unknown" };
+	if (first["status"] === "not_found") return { status: "exited" };
+	if (first["status"] !== "resolved") return { status: "unknown" };
+	const resolved = first["target"];
+	if (!isPlainObject(resolved)) return { status: "unknown" };
+	const sessionId = resolved["session_id"];
+	if (typeof sessionId !== "string" || !sessionId) return { status: "unknown" };
+	return { status: "resolved", sessionId };
+}
+
+function interpretRexProcess(
+	processInfo: Record<string, unknown>,
+): ProcessProbe {
+	if (!("child" in processInfo) && !("last_exit" in processInfo))
+		return { status: "unknown" };
+	const child = processInfo["child"];
+	const hasExit = processInfo["last_exit"] != null;
+	if (child === null || child === undefined)
+		return { status: hasExit ? "exited" : "unknown" };
+	if (!isPlainObject(child) || hasExit) return { status: "unknown" };
+	const pid = child["pid"];
+	if (!isPositiveSafeInt(pid)) return { status: "unknown" };
+	return { status: "live", identity: { pid } };
 }
 
 function extractBlockIds(result: Record<string, unknown>): string[] {
@@ -184,15 +255,21 @@ export async function closeParentLifetimeBlocks(): Promise<void> {
 			const sessionId = await rexResolveBlockSession(blockId);
 			if (sessionId) await rexCloseBlock(sessionId, blockId);
 			owned.delete(blockId);
+			await removeRexExternalBinding(blockId).catch(() => undefined);
 		}),
 	);
 }
 
-export class RexConnection {
+export class RexConnection implements BackendConnection, PiPeerTransport {
+	readonly kind = "rex" as const;
+	readonly displayName = "Rex" as const;
+	readonly operatorPrefix = "rex" as const;
+	readonly helpCommand = "rex --help" as const;
+	readonly requiresSameWorkspaceForFocus = true;
+	readonly supportsContextRelay = false;
 	private readonly lifetime = new AbortController();
 	private readonly focusChannels = new Set<PeerChannel>();
 	private readonly eventStreams = new Set<RexEventStream>();
-	private readonly externalBlocks = new Map<string, HarnessKind>();
 	private readonly peer: TerminalPeer = {
 		terminal: (address) => this.getPeerTerminal(address),
 		closeTerminal: (address) => this.closeTerminal(address),
@@ -207,6 +284,7 @@ export class RexConnection {
 	readonly remote: CoreMachine | undefined = undefined;
 	readonly reader: undefined = undefined;
 	readonly admission: CoreAdmission;
+	readonly piPeer: PiPeerTransport = this;
 
 	constructor(blockId: string | null | undefined = rexBlockId()) {
 		if (blockId === undefined)
@@ -338,13 +416,6 @@ export class RexConnection {
 	}
 
 	sendMessage(agent: PaneInfo, message: PeerMessage) {
-		if (
-			this.externalBlocks.has(agent.pane_id) ||
-			this.externalBlocks.has(agent.terminal_id)
-		)
-			return Promise.reject(
-				new Error("External Rex terminals do not support Pi messages"),
-			);
 		return sendPeerMessage(this.peer, agent, message);
 	}
 
@@ -379,6 +450,7 @@ export class RexConnection {
 		sessionId: string,
 		block: RexBlockSummary,
 		binding: RexBlockBinding | undefined,
+		externalBinding: RexExternalBinding | undefined,
 		signal?: AbortSignal,
 		requireStatus = true,
 	): Promise<PaneInfo> {
@@ -402,15 +474,17 @@ export class RexConnection {
 				cwd = parsePwd(pwdResult.value["pwd"]);
 		}
 		const name =
-			block.label && block.label !== "shell" ? block.label : undefined;
+			block.label && block.label !== "shell"
+				? block.label
+				: externalBinding?.name;
 		return {
 			pane_id: block.block_id,
 			terminal_id: block.block_id,
 			workspace_id: sessionId,
 			...(block.window_id ? { tab_id: block.window_id } : {}),
-			agent: binding ? "pi" : (this.externalBlocks.get(block.block_id) ?? null),
+			agent: binding ? "pi" : (externalBinding?.harness ?? null),
 			agent_status: agentStatus,
-			...(binding?.worker ? { worker: true as const } : {}),
+			...(binding?.worker || externalBinding ? { worker: true as const } : {}),
 			interactive_ready: Boolean(binding),
 			launch_pending: false,
 			...(cwd ? { cwd } : {}),
@@ -434,8 +508,9 @@ export class RexConnection {
 		watched?: ReadonlySet<string>,
 	): Promise<SessionSnapshot> {
 		const hostId = await this.ensureHostId(signal);
-		const [bindings, sessions] = await Promise.all([
+		const [bindings, externalBindings, sessions] = await Promise.all([
 			readAllRexBlockBindings(hostId),
+			readAllRexExternalBindings(hostId),
 			rexSessionList(signal),
 		]);
 		const views = await Promise.all(
@@ -491,6 +566,7 @@ export class RexConnection {
 										view.session_id,
 										{ ...block, window_id: win.window_id },
 										undefined,
+										externalBindings.get(block.block_id),
 										signal,
 									);
 								})(),
@@ -502,6 +578,7 @@ export class RexConnection {
 								view.session_id,
 								{ ...block, window_id: win.window_id },
 								bindings.get(block.block_id),
+								externalBindings.get(block.block_id),
 								signal,
 								watched?.has(block.block_id) ?? false,
 							),
@@ -530,9 +607,10 @@ export class RexConnection {
 					`No live Rex block matches ${JSON.stringify(target)}`,
 					"not_found",
 				);
-			const [view, binding] = await Promise.all([
+			const [view, binding, externalBinding] = await Promise.all([
 				rexSessionView(sessionId, signal),
 				readRexBlockBinding(target, hostId),
+				readRexExternalBinding(target, hostId),
 			]);
 			const located = findBlockInView(view, target);
 			let block = located?.block;
@@ -550,7 +628,7 @@ export class RexConnection {
 					`Rex block ${JSON.stringify(target)} does not belong to the local host`,
 					"not_found",
 				);
-			return this.buildPane(sessionId, block, binding, signal);
+			return this.buildPane(sessionId, block, binding, externalBinding, signal);
 		}
 		const snapshot = await this.snapshot(signal);
 		const matches = snapshot.agents.filter((agent) => agent.name === target);
@@ -565,6 +643,23 @@ export class RexConnection {
 		return agent;
 	}
 
+	async getLiveTerminal(
+		target: string,
+		signal?: AbortSignal,
+	): Promise<PaneInfo | "closed"> {
+		try {
+			return await this.getAgent(target, signal);
+		} catch (error) {
+			if (
+				error instanceof Error &&
+				"kind" in error &&
+				error.kind === "not_found"
+			)
+				return "closed";
+			throw error;
+		}
+	}
+
 	private async getPeerTerminal(blockId: string) {
 		if (!isRexBlockId(blockId))
 			throw new Error("Use an exact Rex block ID from this machine");
@@ -575,11 +670,14 @@ export class RexConnection {
 				`No live Rex block matches ${JSON.stringify(blockId)}`,
 				"not_found",
 			);
-		const binding = await readRexBlockBinding(blockId, hostId);
+		const [binding, externalBinding] = await Promise.all([
+			readRexBlockBinding(blockId, hostId),
+			readRexExternalBinding(blockId, hostId),
+		]);
 		return {
 			pane_id: blockId,
 			terminal_id: blockId,
-			agent: binding ? "pi" : (this.externalBlocks.get(blockId) ?? null),
+			agent: binding ? "pi" : (externalBinding?.harness ?? null),
 			...(binding
 				? {
 						agent_session: {
@@ -601,8 +699,10 @@ export class RexConnection {
 		blockId: string,
 		lines: number,
 		signal?: AbortSignal,
+		sessionHint?: string,
 	): Promise<{ text: string; truncated: boolean }> {
-		const sessionId = await rexResolveBlockSession(blockId, signal);
+		const sessionId =
+			sessionHint ?? (await rexResolveBlockSession(blockId, signal));
 		if (!sessionId)
 			throw new RexError(
 				`No live Rex block matches ${JSON.stringify(blockId)}`,
@@ -613,7 +713,8 @@ export class RexConnection {
 			...(signal ? { signal } : {}),
 		});
 		if (lines <= 0) return { text: raw, truncated: false };
-		const allLines = raw.split(/\r?\n/);
+		const normalized = raw.replace(/\r?\n$/, "");
+		const allLines = normalized ? normalized.split(/\r?\n/) : [];
 		if (allLines.length <= lines) return { text: raw, truncated: false };
 		return {
 			text: allLines.slice(-lines).join("\n"),
@@ -629,23 +730,87 @@ export class RexConnection {
 		);
 	}
 
+	async sendTerminalInput(
+		blockId: string,
+		input: TerminalInput,
+		signal?: AbortSignal,
+		sessionHint?: string,
+	): Promise<void> {
+		const sessionId =
+			sessionHint ?? (await rexResolveBlockSession(blockId, signal));
+		if (!sessionId) throw new Error("Worker pane not found");
+		const data =
+			input.kind === "key"
+				? input.key === "enter"
+					? "\r"
+					: "\x1b"
+				: input.kind === "paste"
+					? "\x1b[200~" + input.text + "\x1b[201~\r"
+					: input.text + "\r";
+		await rexBlockCall(
+			sessionId,
+			blockId,
+			"write",
+			{ data },
+			{ ...(signal ? { signal } : {}) },
+		);
+	}
+
+	async focusTerminal(pane: PaneInfo): Promise<void> {
+		if (!pane.workspace_id) throw new Error("Missing Rex destination session");
+		await this.focusBlock(pane.workspace_id, pane.terminal_id);
+	}
+
 	async closeTerminal(blockId: string, signal?: AbortSignal): Promise<void> {
 		const sessionId = await rexResolveBlockSession(blockId, signal);
 		if (sessionId) await rexCloseBlock(sessionId, blockId, signal);
 		owned.delete(blockId);
-		this.externalBlocks.delete(blockId);
+		await removeRexExternalBinding(blockId).catch(() => undefined);
 	}
 
-	async destroySession(
-		sessionId: string,
-		blockId?: string,
+	async probeProcess(
+		target: string,
 		signal?: AbortSignal,
-	): Promise<void> {
-		await rexDestroySession(sessionId, signal);
-		if (blockId) {
-			owned.delete(blockId);
-			this.externalBlocks.delete(blockId);
+		hostId?: string,
+	): Promise<ProcessProbe> {
+		if (!target) return { status: "unknown" };
+		const initial = await resolveRexSessionForProbe(target, signal);
+		if (initial.status !== "resolved") return initial;
+		let sessionId = initial.sessionId;
+		for (let attempt = 0; attempt < 2; attempt += 1) {
+			try {
+				const [processInfo, blocks] = await Promise.all([
+					rexBlockCall(sessionId, target, "process", undefined, {
+						timeoutMs: 5_000,
+						...(signal ? { signal } : {}),
+					}),
+					hostId ? rexSessionListBlocks(sessionId, signal) : undefined,
+				]);
+				if (blocks) {
+					const block = blocks.find((entry) => entry.block_id === target);
+					if (!block || (block.host_id && block.host_id !== hostId))
+						return { status: "unknown" };
+				}
+				return interpretRexProcess(processInfo);
+			} catch (error) {
+				if (signal?.aborted) throw signal.reason;
+				if (!isRexNotFound(error) || attempt > 0)
+					return { status: "unknown", error };
+				// Stale session is not proof of exit after a block move; re-resolve the target.
+				const retry = await resolveRexSessionForProbe(target, signal);
+				if (retry.status === "exited") return { status: "exited" };
+				if (retry.status !== "resolved" || retry.sessionId === sessionId)
+					return retry.status === "unknown"
+						? retry
+						: { status: "unknown", error };
+				sessionId = retry.sessionId;
+			}
 		}
+		return { status: "unknown" };
+	}
+
+	hasRequiredProcessIdentity(identity: Partial<ProcessIdentity>): boolean {
+		return isPositiveSafeInt(identity.pid);
 	}
 
 	async startAgent(
@@ -699,14 +864,24 @@ export class RexConnection {
 		const cleanup = { id: blockId, sessionId };
 		try {
 			signal?.throwIfAborted();
-			if (harness.kind !== "pi") this.externalBlocks.set(blockId, harness.kind);
-			const agent = await this.waitReady(
-				blockId,
-				sessionId,
-				hostId,
-				signal,
-				harness.kind,
-			);
+			if (harness.kind !== "pi") {
+				const { agent, processIdentity } = await this.waitExternal(
+					blockId,
+					sessionId,
+					hostId,
+					harness.kind,
+					signal,
+					params.name,
+				);
+				signal?.throwIfAborted();
+				return {
+					agent: { ...agent, cwd },
+					id: blockId,
+					cleanup,
+					processIdentity,
+				};
+			}
+			const agent = await this.waitReady(blockId, sessionId, hostId, signal);
 			signal?.throwIfAborted();
 			return { agent: { ...agent, cwd }, id: blockId, cleanup };
 		} catch (error) {
@@ -815,37 +990,60 @@ export class RexConnection {
 	private async waitExternal(
 		blockId: string,
 		sessionId: string,
-		harness: HarnessKind,
+		hostId: string,
+		harness: ExternalHarnessKind,
 		signal?: AbortSignal,
-	): Promise<PaneInfo> {
+		name?: string,
+	): Promise<{ agent: PaneInfo; processIdentity: ProcessIdentity }> {
 		const deadline = Date.now() + 30_000;
 		while (Date.now() < deadline) {
 			signal?.throwIfAborted();
-			const process = await rexBlockCall(
+			const processInfo = await rexBlockCall(
 				sessionId,
 				blockId,
 				"process",
 				undefined,
 				{ timeoutMs: 5_000, ...(signal ? { signal } : {}) },
-			).catch(() => undefined);
-			if (process?.["last_exit"] != null) {
+			).catch((error) => {
+				if (signal?.aborted) throw signal.reason;
+				if (isRexNotFound(error)) {
+					throw new Error(
+						"Rex block " + blockId + " closed before " + harness + " was ready",
+					);
+				}
+				return undefined;
+			});
+			if (processInfo?.["last_exit"] != null) {
 				throw new Error(
 					"Rex block " + blockId + " exited before " + harness + " was ready",
 				);
 			}
-			if (process?.["child"]) {
+			const child = processInfo?.["child"];
+			if (isPlainObject(child) && isPositiveSafeInt(child["pid"])) {
+				const pid = child["pid"];
+				await publishRexExternalBinding({
+					blockId,
+					hostId,
+					harness,
+					...(name ? { name } : {}),
+					pid,
+				});
 				return {
-					pane_id: blockId,
-					terminal_id: blockId,
-					workspace_id: sessionId,
-					agent: harness,
-					agent_status: "unknown",
-					worker: true,
-					interactive_ready: false,
-					launch_pending: false,
+					agent: {
+						pane_id: blockId,
+						terminal_id: blockId,
+						workspace_id: sessionId,
+						agent: harness,
+						agent_status: "unknown",
+						worker: true,
+						...(name ? { name } : {}),
+						interactive_ready: false,
+						launch_pending: false,
+					},
+					processIdentity: { pid },
 				};
 			}
-			await new Promise((resolve) => setTimeout(resolve, 500));
+			await delay(500, undefined, { ...(signal ? { signal } : {}) });
 		}
 		throw new Error(
 			"Timed out waiting for " + harness + " in Rex block " + blockId,
@@ -857,10 +1055,7 @@ export class RexConnection {
 		sessionId: string,
 		hostId: string,
 		signal?: AbortSignal,
-		harness: HarnessKind = "pi",
 	): Promise<PaneInfo> {
-		if (harness !== "pi")
-			return this.waitExternal(blockId, sessionId, harness, signal);
 		const dir = rexBlockBindingDir();
 		await mkdir(dir, { recursive: true, mode: 0o700 });
 		const targetFile = basename(rexBlockBindingPath(blockId));
@@ -1063,14 +1258,6 @@ export class RexConnection {
 		});
 		return stop;
 	}
-}
-
-export type BackendConnection = CoreConnection | RexConnection;
-
-export function isRexConnection(
-	client: BackendConnection,
-): client is RexConnection {
-	return client instanceof RexConnection;
 }
 
 function largestBlock(

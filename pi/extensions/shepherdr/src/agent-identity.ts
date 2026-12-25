@@ -1,7 +1,7 @@
+import { type BackendConnection, requirePiPeer } from "./backend.js";
 import { sessionPath } from "./core/agents.js";
 import type { AgentFleet } from "./fleet/index.js";
 import { sessionContextPath } from "./remote/shepherdr-context.mjs";
-import type { BackendConnection } from "./rex/backend.js";
 import type { PaneInfo } from "./types.js";
 
 /** Read the live Pi owner, never infer identity from a filename or terminal ID. */
@@ -12,7 +12,7 @@ export async function nativeAgentName(
 ): Promise<string> {
 	const file = sessionPath(panel);
 	if (!file) throw new Error("Agent has no saved session");
-	const value = await client.requestContext(
+	const value = await requirePiPeer(client).requestContext(
 		sessionContextPath(file),
 		{ operation: "agent-identity" },
 		signal,

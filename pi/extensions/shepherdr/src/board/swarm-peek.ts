@@ -3,9 +3,9 @@ import {
 	type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { SelectList } from "@earendil-works/pi-tui";
+import { CoreConnection } from "../core/backend.js";
 import { object } from "../core/protocol.js";
 import type { AgentFleet } from "../fleet/index.js";
-import { isRexConnection } from "../rex/backend.js";
 import type { SwarmMember } from "./swarm-view.js";
 
 // Window addresses use the viewer's aliases, not the controller's.
@@ -43,7 +43,7 @@ export function workerPeek(
 		try {
 			const windowHost = fleet.connected(viewer);
 			const local = fleet.connected();
-			if (isRexConnection(local.client))
+			if (!(local.client instanceof CoreConnection))
 				throw new Error("Terminal peek requires a Herdr Core window.");
 			const core = local.client.core;
 			const windowId = windowHost.local

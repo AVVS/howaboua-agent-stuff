@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { requirePiPeer } from "./backend.js";
 import type {
 	ExtensionAPI,
 	ExtensionContext,
@@ -102,7 +103,7 @@ export class AgentAttachment {
 		await runtime.prepareSharing();
 		await check();
 		if (!route) {
-			const snapshot = await runtime.client.requestContext(
+			const snapshot = await requirePiPeer(runtime.client).requestContext(
 				sessionContextPath(sessionFile),
 				{ operation: "attach-inspect" },
 				signal,
@@ -124,7 +125,7 @@ export class AgentAttachment {
 			}
 			const upstream = runtime.local
 				? sessionContextPath(controllerFile)
-				: runtime.client.contextRelayPath();
+				: requirePiPeer(runtime.client).contextRelayPath();
 			const plan: AttachmentPlan = {
 				controllerSessionId,
 				targetSessionId: current.sessionId,
@@ -164,7 +165,7 @@ export class AgentAttachment {
 			this.pi.appendEntry(ROUTE, route);
 		}
 		try {
-			const accepted = await runtime.client.requestContext(
+			const accepted = await requirePiPeer(runtime.client).requestContext(
 				sessionContextPath(sessionFile),
 				{ operation: "attach-commit", plan: route.plan },
 				signal,
@@ -272,7 +273,7 @@ export class AgentAttachment {
 				context,
 				board: params.board,
 			});
-			const result = await runtime.client.requestContext(
+			const result = await requirePiPeer(runtime.client).requestContext(
 				sessionContextPath(route.sessionFile),
 				{
 					operation: "detach-commit",

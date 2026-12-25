@@ -1,5 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { getSnapshot, sessionPath } from "./core/agents.js";
+import { requirePiPeer } from "./backend.js";
+import { sessionPath } from "./core/agents.js";
 import type { AgentFleet } from "./fleet/index.js";
 import { controllerTerminalId } from "./rex/env.js";
 import { spawnedChildren } from "./spawn-ownership.js";
@@ -24,7 +25,7 @@ export async function closeIdleChildren(
 				continue;
 			}
 			const identity = await runtime.client.machineIdentity();
-			const snapshot = await getSnapshot(runtime.client);
+			const snapshot = await runtime.client.snapshot();
 			const panel = snapshot.agents.find(
 				(value) => value.pane_id === child.pane,
 			);
@@ -63,7 +64,7 @@ export async function closeIdleChildren(
 				skipped += 1;
 				continue;
 			}
-			await runtime.client.sendMessage(panel, {
+			await requirePiPeer(runtime.client).sendMessage(panel, {
 				text: "/quit",
 				sender: '<herdr_sender kind="idle-close" />',
 				closeIfIdle: true,

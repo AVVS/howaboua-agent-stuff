@@ -7,18 +7,11 @@ import {
 	recordContextBriefing,
 	registerContextBriefing,
 } from "./context-briefing.js";
-import {
-	getAgent,
-	getCurrentPane,
-	resolvePiAgent,
-	sessionPath,
-} from "./core/agents.js";
-import { focusCoreWindow } from "./core/focus-window.js";
-import { RemoteCoreEndpoint } from "./core/remote-endpoint.js";
+import { resolvePiAgent, sessionPath } from "./core/agents.js";
+import { requirePiPeer } from "./backend.js";
 import type { AgentFleet, ConnectedMachine } from "./fleet/index.js";
 import { focusArrivalContent } from "./messages/focus.js";
 import { isDispatchRejected } from "./remote/shepherdr-peer.mjs";
-import { isRexConnection } from "./rex/backend.js";
 import type { FocusRequest, PaneInfo } from "./types.js";
 import { activeVoiceService, observeVoiceTransfer } from "./voice-handoff.js";
 
@@ -35,7 +28,7 @@ export async function focusAgent(
 ) {
 	const service = voice ? activeVoiceService(pi) : undefined;
 	const local = fleet.connected();
-	const source = await getCurrentPane(local.client);
+	const source = await local.client.currentPane();
 	const sessionFile = sessionPath(source);
 	if (!sessionFile)
 		throw new Error("Focus return needs a saved source session");
@@ -43,7 +36,7 @@ export async function focusAgent(
 	if (runtime.local && panel.terminal_id === source.terminal_id)
 		throw new Error("Already in this session");
 	if (
-		isRexConnection(local.client) &&
+		local.client.requiresSameWorkspaceForFocus &&
 		source.workspace_id !== panel.workspace_id
 	)
 		throw new Error("Rex focus requires both panes in the same session");
@@ -68,7 +61,10 @@ export async function focusAgent(
 			: {}),
 	};
 	if (service) {
-		const channel = await runtime.client.openFocusChannel(panel, request);
+		const channel = await requirePiPeer(runtime.client).openFocusChannel(
+			panel,
+			request,
+		);
 		let completion: Promise<void>;
 		try {
 			completion = service.depart(channel);
@@ -91,7 +87,7 @@ export async function focusAgent(
 			...(runtime.local ? {} : { display: "target-machine-only" }),
 		};
 	}
-	await runtime.client.focus(panel, request);
+	await requirePiPeer(runtime.client).focus(panel, request);
 	return {
 		focused: true,
 		machine: runtime.machine,
@@ -160,7 +156,7 @@ export async function acceptFocus(
 			const identity = await runtime.client.machineIdentity();
 			// Host labels may differ from OS hostnames; the Core ID owns routing.
 			if (identity.session !== source.session) continue;
-			const agent = await getAgent(runtime.client, source.terminal);
+			const agent = await runtime.client.getAgent(source.terminal);
 			if (
 				agent.agent === "pi" &&
 				agent.terminal_id === source.terminal &&
@@ -190,25 +186,14 @@ export async function acceptFocus(
 	if (ctx.sessionManager.getSessionFile() !== sessionPath(pane))
 		throw new Error("Destination session changed; resolve it again");
 	const local = fleet.connected();
-	const current = await getAgent(local.client, pane.pane_id);
+	const current = await local.client.getAgent(pane.pane_id);
 	if (
 		current.terminal_id !== pane.terminal_id ||
 		sessionPath(current) !== sessionPath(pane)
 	)
 		throw new Error("Destination session changed; resolve it again");
 	try {
-		if (isRexConnection(local.client)) {
-			if (!current.workspace_id)
-				throw new Error("Missing Rex destination session");
-			await local.client.focusBlock(current.workspace_id, current.terminal_id);
-		} else {
-			if (local.client.core instanceof RemoteCoreEndpoint)
-				throw Object.assign(
-					new Error("Focus requires the destination's local Core"),
-					{ code: "SHEPHERDR_DELIVERY_REJECTED" },
-				);
-			await focusCoreWindow(local.client.core, pane.terminal_id);
-		}
+		await local.client.focusTerminal(current);
 	} catch (error) {
 		if (isDispatchRejected(error)) throw error;
 		throw Object.assign(

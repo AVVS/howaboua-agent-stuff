@@ -10,4 +10,6 @@ Address external workers by name and mute automatic turn reports without losing 
 
 Claude Code and Antigravity workers reuse MCP connections for direct coordination. Empty notice hooks skip Node startup. Run `node src/install-agy-plugin.mjs` from the Shepherdr package to enable Antigravity's conversation-bound MCP tools.
 
-Launch Claude Code on Rex or Antigravity on local Core and Rex. Send direct updates through worker hooks and use Board for shared discussions. Stop hooks return the final reply even when the parent is idle. Install or update the Shepherdr plugin in Antigravity to enable these hooks. Rex workers no longer copy the controller's environment into saved settings. Configure authentication in each CLI.
+Launch Claude Code and Antigravity on local Core or Rex. Send direct updates through worker hooks and use Board for shared discussions. Stop hooks return the final reply even when the parent is idle. Install or update the Shepherdr plugin in Antigravity to enable these hooks. Rex workers no longer copy the controller's environment into saved settings. Configure authentication in each CLI.
+
+`/mode` now supports external harness targets (`agy/<model>:<effort>`, `claude/<model>:<effort>`) and harness-scoped wildcards (`pi/*`, `agy/*`, `claude/*`) in `profiles` while keeping `main`, `all`, and `roles` Pi-only.

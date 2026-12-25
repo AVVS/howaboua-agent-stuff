@@ -6,7 +6,7 @@ import {
 	parseSpawnAncestry,
 	type SpawnAncestry,
 } from "./ancestry-record.js";
-import { startCoreAgent } from "./core/spawn.js";
+import type { TerminalBackend } from "./backend.js";
 import {
 	requiredStartField,
 	rollbackCreatedLocation,
@@ -14,7 +14,6 @@ import {
 	type StartedAgent,
 	UnstartedAgentLaunchError,
 } from "./launch-contract.js";
-import { type BackendConnection, isRexConnection } from "./rex/backend.js";
 import type { ResolvedHarness } from "./harness.js";
 import { WORKER_FLAG } from "./worker-role.js";
 
@@ -84,7 +83,7 @@ export function resumeAgentArgs(args: readonly string[]): string[] {
 }
 
 export async function startAgent(
-	client: BackendConnection,
+	client: TerminalBackend,
 	params: StartAgentParams,
 	fallbackCwd: string,
 	resolveDirectory: DirectoryResolver = directory,
@@ -134,23 +133,7 @@ export async function startAgent(
 			"launch",
 			() => {
 				entered = true;
-				if (isRexConnection(client))
-					return client.startAgent(
-						params,
-						cwd,
-						args,
-						options.signal,
-						options.external,
-					);
-				if (
-					options.external &&
-					(client.remote || options.external.kind !== "agy")
-				)
-					throw new UnstartedAgentLaunchError(
-						"AGY requires local Core or Rex. Claude requires Rex.",
-					);
-				return startCoreAgent(
-					client,
+				return client.startAgent(
 					params,
 					cwd,
 					args,
@@ -167,7 +150,7 @@ export async function startAgent(
 }
 
 export async function rollbackStartedAgent(
-	client: BackendConnection,
+	client: TerminalBackend,
 	started: StartedAgent,
 	cause: unknown,
 ): Promise<never> {

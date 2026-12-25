@@ -1,5 +1,20 @@
 import { hostname } from "node:os";
 import {
+	type BackendConnection,
+	isNonNegativeSafeInt,
+	isPositiveSafeInt,
+	type PiPeerTransport,
+	type ProcessIdentity,
+	type ProcessProbe,
+	type TerminalInput,
+} from "../backend.js";
+import type { ResolvedHarness } from "../harness.js";
+import {
+	type StartAgentParams,
+	type StartedAgent,
+	UnstartedAgentLaunchError,
+} from "../launch-contract.js";
+import {
 	findSavedNotesSessions,
 	readSavedNotesSession,
 } from "../remote/notes-reader.mjs";
@@ -25,9 +40,12 @@ import type { AssistantReader } from "../session-reader.js";
 import { CoreAdmission } from "./admission.js";
 import { CoreClient } from "./client.js";
 import { openCoreFocusChannel } from "./focus-channel.js";
+import { focusCoreWindow } from "./focus-window.js";
 import { type CoreMachine, coreMachines } from "./machines.js";
 import { object } from "./protocol.js";
 import { RemoteCoreEndpoint } from "./remote-endpoint.js";
+import { startCoreAgent } from "./spawn.js";
+import { terminalPane, terminalSnapshot } from "./terminal.js";
 import { terminalPeer } from "./terminal-peer.mjs";
 
 export const CORE_REQUIRED =
@@ -41,8 +59,20 @@ const EXIT_CORE_EVENTS = new Set([
 	"created",
 	"restarted",
 ]);
+const CORE_ENDED_REASONS = new Set([
+	"holder_lost",
+	"stopped_by_restart",
+	"server_stop",
+	"host_shutdown",
+	"signaled",
+]);
 
-export class CoreConnection {
+export class CoreConnection implements BackendConnection, PiPeerTransport {
+	readonly kind = "core" as const;
+	readonly displayName = "Core" as const;
+	readonly operatorPrefix = "hc" as const;
+	readonly helpCommand = "hc --skill" as const;
+	readonly requiresSameWorkspaceForFocus = false;
 	private readonly peer = terminalPeer((method, params) =>
 		this.core.request(method, params),
 	);
@@ -53,6 +83,8 @@ export class CoreConnection {
 	readonly remote: CoreMachine | undefined;
 	readonly reader: CoreRemoteReader | undefined;
 	readonly admission: CoreAdmission;
+	readonly supportsContextRelay: boolean;
+	readonly piPeer: PiPeerTransport = this;
 	constructor(
 		socketPath = process.env["HC_TERMINAL_SOCKET"],
 		remote?: CoreMachine,
@@ -76,6 +108,7 @@ export class CoreConnection {
 			this.core instanceof RemoteCoreEndpoint
 				? new CoreRemoteReader(this.core)
 				: undefined;
+		this.supportsContextRelay = this.core instanceof RemoteCoreEndpoint;
 	}
 	close(): void {
 		this.lifetime.abort();
@@ -206,6 +239,203 @@ export class CoreConnection {
 		if (typeof result !== "string")
 			throw new Error("Remote directory returned no path");
 		return result;
+	}
+	async snapshot(_signal?: AbortSignal, _watched?: ReadonlySet<string>) {
+		return terminalSnapshot(await this.core.localSnapshot());
+	}
+	async getAgent(target: string, signal?: AbortSignal): Promise<PaneInfo> {
+		if (/^t[1-9][0-9bcdfghjkmnpqrstvwxyz]*$/.test(target)) {
+			try {
+				return terminalPane(
+					await this.core.request(
+						"terminal.get",
+						{ terminal: target },
+						{ ...(signal ? { signal } : {}) },
+					),
+				);
+			} catch (error) {
+				if (
+					!(
+						error instanceof Error &&
+						"kind" in error &&
+						error.kind === "not_found"
+					)
+				)
+					throw error;
+			}
+		}
+		const snapshot = await this.snapshot(signal);
+		const matches = snapshot.agents.filter((agent) => agent.name === target);
+		if (matches.length > 1)
+			throw new Error("Agent name is ambiguous; use its terminal address");
+		const agent = matches[0];
+		if (!agent)
+			throw Object.assign(
+				new Error(
+					`No agent matches ${JSON.stringify(target)}; use the exact target returned by spawn/find`,
+				),
+				{ kind: "not_found" },
+			);
+		return terminalPane(
+			await this.core.request(
+				"terminal.get",
+				{ terminal: agent.terminal_id },
+				{ ...(signal ? { signal } : {}) },
+			),
+		);
+	}
+	async getLiveTerminal(
+		target: string,
+		signal?: AbortSignal,
+	): Promise<PaneInfo | "closed"> {
+		try {
+			const terminal = await this.core.request(
+				"terminal.get",
+				{ terminal: target },
+				{ ...(signal ? { signal } : {}) },
+			);
+			const pane = terminalPane(terminal);
+			if (
+				pane.terminal_id === target &&
+				object(terminal)["state"] === "finished"
+			)
+				return "closed";
+			return pane;
+		} catch (error) {
+			if (
+				error instanceof Error &&
+				"kind" in error &&
+				error.kind === "not_found"
+			)
+				return "closed";
+			throw error;
+		}
+	}
+	async currentPane(signal?: AbortSignal): Promise<PaneInfo> {
+		const terminal = process.env["HC_TERMINAL_ID"];
+		if (!terminal || this.remote)
+			throw new Error(
+				"Cannot identify this terminal; start this session inside a local Core terminal",
+			);
+		return terminalPane(
+			await this.core.request(
+				"terminal.get",
+				{ terminal },
+				{ ...(signal ? { signal } : {}) },
+			),
+		);
+	}
+	async readTerminal(
+		terminal: string,
+		lines: number,
+		signal?: AbortSignal,
+	): Promise<{ text: string; truncated: boolean }> {
+		const result = object(
+			await this.core.request(
+				"terminal.read",
+				{ terminal, lines },
+				{ ...(signal ? { signal } : {}) },
+			),
+		);
+		if (
+			typeof result["text"] !== "string" ||
+			typeof result["complete"] !== "boolean"
+		)
+			throw new Error("Core returned no terminal text");
+		return { text: result["text"], truncated: !result["complete"] };
+	}
+	async sendTerminalInput(
+		terminal: string,
+		input: TerminalInput,
+		signal?: AbortSignal,
+	): Promise<void> {
+		if (input.kind === "key") {
+			await this.core.request(
+				"terminal.keys",
+				{ terminal, keys: [input.key] },
+				{ ...(signal ? { signal } : {}) },
+			);
+			return;
+		}
+		await this.core.request(
+			"terminal.send",
+			{ terminal, text: input.text },
+			{ ...(signal ? { signal } : {}) },
+		);
+	}
+	async focusTerminal(pane: PaneInfo): Promise<void> {
+		if (this.core instanceof RemoteCoreEndpoint)
+			throw Object.assign(
+				new Error("Focus requires the destination's local Core"),
+				{ code: "SHEPHERDR_DELIVERY_REJECTED" },
+			);
+		await focusCoreWindow(this.core, pane.terminal_id);
+	}
+	async closeTerminal(terminal: string): Promise<void> {
+		await this.peer.closeTerminal(terminal);
+	}
+	startAgent(
+		params: StartAgentParams,
+		cwd: string,
+		args: string[],
+		signal?: AbortSignal,
+		external?: ResolvedHarness,
+	): Promise<StartedAgent> {
+		if (external && this.remote)
+			throw new UnstartedAgentLaunchError(
+				"External workers require a local Core or Rex backend.",
+			);
+		return startCoreAgent(this, params, cwd, args, signal, external);
+	}
+	async probeProcess(
+		target: string,
+		signal?: AbortSignal,
+	): Promise<ProcessProbe> {
+		if (!target) return { status: "unknown" };
+		let raw: unknown;
+		try {
+			raw = await this.core.request(
+				"terminal.get",
+				{ terminal: target },
+				{ ...(signal ? { signal } : {}) },
+			);
+		} catch (error) {
+			if (signal?.aborted) throw signal.reason;
+			return error instanceof Error &&
+				"kind" in error &&
+				error.kind === "not_found"
+				? { status: "exited" }
+				: { status: "unknown", error };
+		}
+		let terminal: Record<string, unknown>;
+		try {
+			terminal = object(raw);
+		} catch (error) {
+			return { status: "unknown", error };
+		}
+		if (terminal["address"] !== target) return { status: "unknown" };
+		const state = terminal["state"];
+		if (state === "finished") return { status: "exited" };
+		if (state !== "live") return { status: "unknown" };
+		const pid = terminal["pid"];
+		if (
+			pid === null &&
+			typeof terminal["reason"] === "string" &&
+			CORE_ENDED_REASONS.has(terminal["reason"])
+		)
+			return { status: "exited" };
+		if (!isPositiveSafeInt(pid)) return { status: "unknown" };
+		const createdMs = terminal["created_ms"];
+		return {
+			status: "live",
+			identity: isNonNegativeSafeInt(createdMs) ? { pid, createdMs } : { pid },
+		};
+	}
+	hasRequiredProcessIdentity(identity: Partial<ProcessIdentity>): boolean {
+		return (
+			isPositiveSafeInt(identity.pid) &&
+			isNonNegativeSafeInt(identity.createdMs)
+		);
 	}
 	async sendMessage(agent: PaneInfo, message: PeerMessage) {
 		if (this.core instanceof RemoteCoreEndpoint) {

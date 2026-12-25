@@ -9,9 +9,20 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import type { ExternalHarnessKind } from "../harness.js";
 import { rexServerStatus } from "./cli.js";
 
 export const REX_BLOCK_BINDING_PROTOCOL = 1;
+export const REX_EXTERNAL_BINDING_PROTOCOL = 1;
+
+export interface RexExternalBinding {
+	protocol: typeof REX_EXTERNAL_BINDING_PROTOCOL;
+	blockId: string;
+	hostId: string;
+	harness: ExternalHarnessKind;
+	name?: string;
+	pid: number;
+}
 
 export interface RexBlockBinding {
 	protocol: typeof REX_BLOCK_BINDING_PROTOCOL;
@@ -34,6 +45,14 @@ export function rexBlockBindingDir(): string {
 
 export function rexBlockBindingPath(blockId: string): string {
 	return join(rexBlockBindingDir(), `${rexBlockHash(blockId)}.json`);
+}
+
+export function rexExternalBindingDir(): string {
+	return join(getAgentDir(), "shepherdr", "rex", "external");
+}
+
+export function rexExternalBindingPath(blockId: string): string {
+	return join(rexExternalBindingDir(), `${rexBlockHash(blockId)}.json`);
 }
 
 function isPidAlive(pid: number): boolean {
@@ -195,4 +214,157 @@ export async function publishRexBlockBinding(input: {
 			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 		}
 	};
+}
+
+export function parseRexExternalBinding(
+	value: unknown,
+): RexExternalBinding | undefined {
+	if (!value || typeof value !== "object" || Array.isArray(value))
+		return undefined;
+	const record = value as Record<string, unknown>;
+	const harness = record["harness"];
+	if (
+		record["protocol"] !== REX_EXTERNAL_BINDING_PROTOCOL ||
+		typeof record["blockId"] !== "string" ||
+		!record["blockId"] ||
+		typeof record["hostId"] !== "string" ||
+		!record["hostId"] ||
+		(harness !== "agy" && harness !== "claude") ||
+		typeof record["pid"] !== "number" ||
+		!Number.isInteger(record["pid"]) ||
+		record["pid"] <= 0
+	)
+		return undefined;
+	if (record["name"] !== undefined && typeof record["name"] !== "string")
+		return undefined;
+	return {
+		protocol: REX_EXTERNAL_BINDING_PROTOCOL,
+		blockId: record["blockId"],
+		hostId: record["hostId"],
+		harness,
+		...(typeof record["name"] === "string" ? { name: record["name"] } : {}),
+		pid: record["pid"],
+	};
+}
+
+export async function readRexExternalBinding(
+	blockId: string,
+	hostId: string,
+): Promise<RexExternalBinding | undefined> {
+	let raw: string;
+	try {
+		raw = await readFile(rexExternalBindingPath(blockId), "utf8");
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw error;
+	}
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(raw);
+	} catch {
+		return undefined;
+	}
+	const binding = parseRexExternalBinding(parsed);
+	if (!binding || binding.blockId !== blockId || binding.hostId !== hostId)
+		return undefined;
+	if (!isPidAlive(binding.pid)) {
+		await pruneDeadExternalBinding(blockId, binding.pid).catch(() => undefined);
+		return undefined;
+	}
+	return binding;
+}
+
+export async function readAllRexExternalBindings(
+	hostId: string,
+): Promise<Map<string, RexExternalBinding>> {
+	const result = new Map<string, RexExternalBinding>();
+	let entries: string[];
+	try {
+		entries = await readdir(rexExternalBindingDir());
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return result;
+		throw error;
+	}
+	const dir = rexExternalBindingDir();
+	await Promise.all(
+		entries.map(async (entry) => {
+			if (!/^[a-f0-9]{16}\.json$/.test(entry)) return;
+			try {
+				const parsed: unknown = JSON.parse(
+					await readFile(join(dir, entry), "utf8"),
+				);
+				const binding = parseRexExternalBinding(parsed);
+				if (
+					binding &&
+					binding.hostId === hostId &&
+					`${rexBlockHash(binding.blockId)}.json` === entry
+				) {
+					if (isPidAlive(binding.pid)) result.set(binding.blockId, binding);
+					else
+						await pruneDeadExternalBinding(binding.blockId, binding.pid).catch(
+							() => undefined,
+						);
+				}
+			} catch {
+				// Ignore unreadable or racing binding files.
+			}
+		}),
+	);
+	return result;
+}
+
+export async function publishRexExternalBinding(input: {
+	blockId: string;
+	hostId: string;
+	harness: ExternalHarnessKind;
+	name?: string;
+	pid: number;
+}): Promise<void> {
+	const dir = rexExternalBindingDir();
+	await mkdir(dir, { recursive: true, mode: 0o700 });
+	const path = rexExternalBindingPath(input.blockId);
+	const temporary = `${path}.${randomBytes(8).toString("hex")}.tmp`;
+	const binding: RexExternalBinding = {
+		protocol: REX_EXTERNAL_BINDING_PROTOCOL,
+		blockId: input.blockId,
+		hostId: input.hostId,
+		harness: input.harness,
+		...(input.name ? { name: input.name } : {}),
+		pid: input.pid,
+	};
+	await writeFile(temporary, JSON.stringify(binding), {
+		mode: 0o600,
+		flag: "wx",
+	});
+	try {
+		await rename(temporary, path);
+	} catch (error) {
+		await unlink(temporary).catch(() => undefined);
+		throw error;
+	}
+}
+
+async function pruneDeadExternalBinding(
+	blockId: string,
+	expectedPid: number,
+): Promise<void> {
+	const path = rexExternalBindingPath(blockId);
+	try {
+		const current = parseRexExternalBinding(
+			JSON.parse(await readFile(path, "utf8")),
+		);
+		if (!current || current.pid !== expectedPid) return;
+		await unlink(path);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+	}
+}
+
+export async function removeRexExternalBinding(blockId: string): Promise<void> {
+	const path = rexExternalBindingPath(blockId);
+	try {
+		await unlink(path);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+	}
 }

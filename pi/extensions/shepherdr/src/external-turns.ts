@@ -22,15 +22,15 @@ import {
 	type ExternalProcessIdentity,
 } from "./agy-board.js";
 import { emptyAgyPrompt } from "./agy-ready.js";
-import { readTerminal } from "./core/agents.js";
-import { object } from "./core/protocol.js";
+import {
+	type BackendConnection,
+	compareProcessIdentity,
+	type TerminalBackend,
+} from "./backend.js";
 import { sendPolicyMessage } from "./delivery.js";
-import { probeExternalProcess } from "./external-exit.js";
 import type { AgentFleet } from "./fleet/index.js";
 import { sourceAttributes, xml } from "./messages/attribution.js";
 import { MAX_PEER_FRAME_BYTES } from "./remote/shepherdr-peer.mjs";
-import { isRexConnection, type BackendConnection } from "./rex/backend.js";
-import { rexBlockCall, rexResolveBlockSession } from "./rex/cli.js";
 import { controllerTerminalId, isRexSelected } from "./rex/env.js";
 
 const TYPE = "shepherdr-external-turn";
@@ -50,46 +50,42 @@ export function stopPrefix(ctx: ExtensionContext, id: string) {
 	return join(directory(ctx), id);
 }
 
-export function isPositiveSafeInt(value: unknown): value is number {
-	return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-}
-
-function isNonNegativeSafeInt(value: unknown): value is number {
-	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
 export async function readExternalProcessIdentity(
-	client: BackendConnection,
+	client: TerminalBackend,
 	target: string,
 	signal?: AbortSignal,
 ): Promise<ExternalProcessIdentity> {
-	const probe = await probeExternalProcess(client, target, signal);
+	const probe = await client.probeProcess(target, signal);
 	if (probe.status === "unknown" && probe.error) throw probe.error;
 	if (
 		probe.status !== "live" ||
-		(!isRexConnection(client) && probe.identity.createdMs === undefined)
+		!client.hasRequiredProcessIdentity(probe.identity)
 	)
 		throw new Error("Worker launch identity unavailable");
 	return probe.identity;
 }
 
 export async function verifyExternalProcessIdentity(
-	client: BackendConnection,
+	client: TerminalBackend,
 	hostId: string,
 	target: string,
 	assignment: ExternalAssignment,
 	signal?: AbortSignal,
 ): Promise<boolean> {
-	if (!isPositiveSafeInt(assignment.pid)) return false;
-	if (!isRexConnection(client) && !isNonNegativeSafeInt(assignment.createdMs))
-		return false;
+	if (!client.hasRequiredProcessIdentity(assignment)) return false;
 	try {
-		const probe = await probeExternalProcess(client, target, signal, hostId);
-		if (probe.status !== "live" || probe.identity.pid !== assignment.pid)
-			return false;
+		const probe = await client.probeProcess(target, signal, hostId);
+		if (probe.status !== "live") return false;
 		return (
-			isRexConnection(client) ||
-			probe.identity.createdMs === assignment.createdMs
+			compareProcessIdentity(
+				{
+					pid: assignment.pid!,
+					...(assignment.createdMs !== undefined
+						? { createdMs: assignment.createdMs }
+						: {}),
+				},
+				probe.identity,
+			) === "live"
 		);
 	} catch {
 		if (signal?.aborted) throw signal.reason;
@@ -179,9 +175,9 @@ export async function authenticateDirectCaller(
 	caller: { terminal: string; assignment: ExternalAssignment };
 	assertCaller: () => void;
 }> {
-	const backend: ExternalBackend = isRexSelected() ? "rex" : "core";
 	const machine = fleet.localMachine();
 	const client = fleet.connected().client;
+	const backend: ExternalBackend = client.kind;
 	const parentSessionId = ctx.sessionManager.getSessionId();
 	const caller = findDirectAssignment(ctx, backend, machine, stopId);
 	if (!caller)
@@ -425,7 +421,7 @@ const waking = new Set<string>();
 
 export async function sendExternalNotice(
 	ctx: ExtensionContext,
-	client: BackendConnection,
+	client: TerminalBackend,
 	target: string,
 	harness: ExternalHarness,
 	id: string,
@@ -437,26 +433,12 @@ export async function sendExternalNotice(
 		onPublished?: () => void;
 	},
 ) {
-	const session = isRexConnection(client)
-		? await rexResolveBlockSession(target, signal)
-		: undefined;
-	if (isRexConnection(client)) {
-		if (!session) throw new Error("Worker pane not found");
-		const process = await rexBlockCall(session, target, "process", undefined, {
-			signal,
-		});
-		if (!process["child"] || process["last_exit"] != null)
-			throw new Error("Worker process is not running");
-	} else {
-		const terminal = object(
-			await client.core.request(
-				"terminal.get",
-				{ terminal: target },
-				{ signal },
-			),
-		);
-		if (terminal["state"] !== "live")
-			throw new Error("Worker terminal is not live");
+	const probed = await client.probeProcess(target, signal);
+	if (probed.status === "exited")
+		throw new Error("Worker process is not running");
+	if (probed.status !== "live") {
+		if (probed.error instanceof Error) throw probed.error;
+		throw new Error("Worker terminal is not live");
 	}
 	options?.beforePublish?.();
 	const file =
@@ -488,7 +470,7 @@ export async function sendExternalNotice(
 	waking.add(id);
 	try {
 		// Only a known empty composer may receive a kickoff. The update itself stays in the hook inbox.
-		const { text: screen } = await readTerminal(client, target, 0);
+		const { text: screen } = await client.readTerminal(target, 0, signal);
 		const idle =
 			harness === "agy"
 				? emptyAgyPrompt(screen.trimEnd())
@@ -502,20 +484,11 @@ export async function sendExternalNotice(
 			return "queued";
 		}
 		const kickoff = "Process the pending Shepherdr update.";
-		if (session)
-			await rexBlockCall(
-				session,
-				target,
-				"write",
-				{ data: kickoff + "\r" },
-				{ signal },
-			);
-		else if (!isRexConnection(client))
-			await client.core.request(
-				"terminal.send",
-				{ terminal: target, text: kickoff },
-				{ signal },
-			);
+		await client.sendTerminalInput(
+			target,
+			{ kind: "line", text: kickoff },
+			signal,
+		);
 		return "wake_sent";
 	} catch (error) {
 		throw new Error(
@@ -627,7 +600,11 @@ export function registerExternalTurns(pi: ExtensionAPI, fleet: AgentFleet) {
 				return;
 			const assignments = externalAssignments(
 				ctx,
-				isRexSelected() ? "rex" : "core",
+				fleet.isActive()
+					? fleet.connected().client.kind
+					: isRexSelected()
+						? "rex"
+						: "core",
 				fleet.localMachine(),
 			);
 			const seen = seenExternalFiles(ctx);
@@ -649,7 +626,11 @@ export function registerExternalTurns(pi: ExtensionAPI, fleet: AgentFleet) {
 				);
 				const current = externalAssignments(
 					ctx,
-					isRexSelected() ? "rex" : "core",
+					fleet.isActive()
+						? fleet.connected().client.kind
+						: isRexSelected()
+							? "rex"
+							: "core",
 					fleet.localMachine(),
 				).get(target);
 				if (

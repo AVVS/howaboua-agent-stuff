@@ -11,6 +11,7 @@ import {
 } from "../worker-api.js";
 import { activityTask } from "./activity.js";
 import { dispatchAgentWork, reserveAgentName } from "./agents-work.js";
+import { requirePiPeer } from "./backend.js";
 import type { AgentBoard } from "./board/host.js";
 import { sessionPath } from "./core/agents.js";
 import type { AgentFleet } from "./fleet/index.js";
@@ -306,7 +307,10 @@ export function registerWorkerService(
 						() => {
 							assertBranch();
 							stage = "dispatch";
-							return runtime.client.sendMessage(panel!, attributed);
+							return requirePiPeer(runtime.client).sendMessage(
+								panel!,
+								attributed,
+							);
 						},
 						{ expectUserMessage: true },
 					);

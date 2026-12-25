@@ -1,5 +1,5 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { type BackendConnection, isRexConnection } from "../rex/backend.js";
+import { type BackendConnection, requirePiPeer } from "../backend.js";
 import { errorMessage, type MachineRuntime } from "./machine.js";
 import { PI_RECONNECT_HINT } from "./reconnect.js";
 
@@ -76,7 +76,7 @@ export class FleetSetup {
 				(request: unknown, signal: AbortSignal) =>
 					this.contextRelay!(ctx, request, signal),
 			] as const;
-			await client.startContextRelay(...args, failed);
+			await requirePiPeer(client).startContextRelay(...args, failed);
 			if (!isSelected()) return;
 			delete runtime.contextRelayError;
 		} catch (error) {
@@ -98,7 +98,7 @@ export class FleetSetup {
 		this.refresh();
 		try {
 			const client = runtime.client;
-			if (runtime.contextRelayError && client && !isRexConnection(client))
+			if (runtime.contextRelayError && client?.piPeer?.supportsContextRelay)
 				await this.prepareContextRelay(
 					name,
 					runtime,

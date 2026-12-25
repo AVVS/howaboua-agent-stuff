@@ -2,6 +2,7 @@ import type {
 	ExtensionAPI,
 	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import type { ProcessIdentity } from "./backend.js";
 import type { AgentBoard } from "./board/host.js";
 
 export type ExternalHarness = "agy" | "claude";
@@ -33,10 +34,7 @@ export interface ExternalAssignment {
 	createdMs?: number;
 }
 
-export interface ExternalProcessIdentity {
-	pid: number;
-	createdMs?: number;
-}
+export type ExternalProcessIdentity = ProcessIdentity;
 
 const ENTRY = "shepherdr-external-assignment";
 const LEGACY_ENTRY = "shepherdr-agy-assignment";

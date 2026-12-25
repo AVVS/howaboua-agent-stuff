@@ -1,8 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { object } from "./core/protocol.js";
+import type { TerminalBackend } from "./backend.js";
 import type { StartedAgent } from "./launch-contract.js";
-import { type BackendConnection, isRexConnection } from "./rex/backend.js";
-import { rexBlockCall, rexCapture } from "./rex/cli.js";
 
 export function emptyAgyPrompt(screen: string) {
 	return /(?:^|\n)> *(?:Auto mode: [^\n]*)?\n─+\n\? for shortcuts[^\n]*$/.test(
@@ -11,7 +9,7 @@ export function emptyAgyPrompt(screen: string) {
 }
 
 export async function prepareAgyPrompt(
-	client: BackendConnection,
+	client: TerminalBackend,
 	started: StartedAgent,
 	model: string,
 	linked: boolean,
@@ -22,50 +20,16 @@ export async function prepareAgyPrompt(
 	const timeout = AbortSignal.timeout(90_000);
 	const ready = AbortSignal.any([signal, timeout]);
 	const read = async () => {
-		if (isRexConnection(client)) {
-			if (!session) throw new Error("Missing AGY Rex session");
-			return rexCapture(session, terminal, { signal: ready });
-		}
-		const { text } = object(
-			await client.core.request(
-				"terminal.read",
-				{ terminal, lines: 0 },
-				{ signal: ready },
-			),
-		);
-		if (typeof text !== "string") throw new Error("Missing AGY screen");
+		const { text } = await client.readTerminal(terminal, 0, ready, session);
 		return text;
 	};
 	async function input(text: string, key?: "enter" | "esc") {
-		if (isRexConnection(client)) {
-			if (!session) throw new Error("Missing AGY Rex session");
-			const data =
-				key === "enter"
-					? "\r"
-					: key === "esc"
-						? "\x1b"
-						: "\x1b[200~" + text + "\x1b[201~\r";
-			await rexBlockCall(
-				session,
-				terminal,
-				"write",
-				{ data },
-				{ signal: ready },
-			);
-			return;
-		}
-		if (key)
-			await client.core.request(
-				"terminal.keys",
-				{ terminal, keys: [key] },
-				{ signal: ready },
-			);
-		else
-			await client.core.request(
-				"terminal.send",
-				{ terminal, text },
-				{ signal: ready },
-			);
+		await client.sendTerminalInput(
+			terminal,
+			key ? { kind: "key", key } : { kind: "paste", text },
+			ready,
+			session,
+		);
 	}
 	async function waitFor(stage: string, matches: (screen: string) => boolean) {
 		try {

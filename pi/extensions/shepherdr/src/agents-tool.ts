@@ -20,6 +20,7 @@ import {
 } from "./agents-discovery.js";
 import { focusAgent } from "./agents-focus.js";
 import { externalAssignments, setExternalWatch } from "./agy-board.js";
+import { requirePiPeer } from "./backend.js";
 import { sendExternalTask } from "./external-tasks.js";
 import {
 	latestExternalTurn,
@@ -36,13 +37,14 @@ import {
 	toolResult,
 } from "./agents-work.js";
 import type { AgentBoard } from "./board/host.js";
-import { getSnapshot, resolvePiAgent } from "./core/agents.js";
+import { resolvePiAgent } from "./core/agents.js";
 import type { AgentFleet } from "./fleet/index.js";
 import { attributeAgentPrompt } from "./messages/attribution.js";
 import type { createPeerCommands } from "./peer-commands.js";
 import type { SharedAgentContext } from "./shared-context.js";
 import { controllerTerminalId, hasCoreEnv, isRexSelected } from "./rex/env.js";
 import { setChildSupervision } from "./spawn-ownership.js";
+import type { SessionSnapshot } from "./types.js";
 import { WorkerResumer } from "./worker-resume.js";
 
 export function createAgentsTool(
@@ -99,7 +101,7 @@ export function createAgentsTool(
 			const assignments = () =>
 				externalAssignments(
 					ctx,
-					isRexSelected() ? "rex" : "core",
+					fleet.connected().client.kind,
 					fleet.localMachine(),
 				);
 			if (params.action === "list" || params.action === "find") {
@@ -147,7 +149,7 @@ export function createAgentsTool(
 			const verifyLiveExternal = async (
 				terminal: string,
 				entry: NonNullable<ReturnType<ReturnType<typeof assignments>["get"]>>,
-				snapshot: Awaited<ReturnType<typeof getSnapshot>>,
+				snapshot: SessionSnapshot,
 				localMachine: string,
 			) => {
 				const piTerminalIds = new Set(
@@ -200,7 +202,7 @@ export function createAgentsTool(
 					([, entry]) => entry.name === target,
 				);
 				if (nameMatches.length > 0) {
-					const snapshot = await getSnapshot(runtime.client);
+					const snapshot = await runtime.client.snapshot();
 					if (ctx.sessionManager.getSessionId() !== parentSessionId)
 						throw new Error(
 							"Parent session branch changed; retry after it settles",
@@ -279,10 +281,10 @@ export function createAgentsTool(
 						);
 					const expectedStopId = assignment.stopId;
 					const enabled = params.enabled === true;
-					const backend = isRexSelected() ? "rex" : "core";
+					const backend = runtime.client.kind;
 					const localMachine = fleet.localMachine();
 					if (enabled) {
-						const snapshot = await getSnapshot(runtime.client);
+						const snapshot = await runtime.client.snapshot();
 						const live = await verifyLiveExternal(
 							target,
 							assignment,
@@ -406,6 +408,86 @@ export function createAgentsTool(
 					result,
 				});
 			}
+			if (
+				params.action === "read" &&
+				params.source &&
+				params.source !== "latest" &&
+				runtime.local &&
+				!target.startsWith("/")
+			) {
+				const snapshot = await runtime.client.snapshot();
+				const hostId =
+					runtime.machine === "local" ? fleet.localMachine() : runtime.machine;
+				const exactExternal = snapshot.panes.find(
+					(pane) =>
+						(pane.agent === "agy" || pane.agent === "claude") &&
+						pane.terminal_id === target,
+				);
+				let externalPane =
+					exactExternal &&
+					(
+						await runtime.client.probeProcess(
+							exactExternal.terminal_id,
+							executionSignal,
+							hostId,
+						)
+					).status !== "exited"
+						? exactExternal
+						: undefined;
+				if (!externalPane) {
+					const piMatches = snapshot.agents.some(
+						(agent) =>
+							agent.agent === "pi" &&
+							(agent.name === target || agent.terminal_id === target),
+					);
+					const piExact = snapshot.agents.some(
+						(agent) => agent.agent === "pi" && agent.terminal_id === target,
+					);
+					const nameExternal = snapshot.panes.filter(
+						(pane) =>
+							(pane.agent === "agy" || pane.agent === "claude") &&
+							pane.name === target,
+					);
+					if (!piExact && nameExternal.length > 0) {
+						const liveNameExternal = (
+							await Promise.all(
+								nameExternal.map(async (pane) =>
+									(
+										await runtime.client.probeProcess(
+											pane.terminal_id,
+											executionSignal,
+											hostId,
+										)
+									).status !== "exited"
+										? pane
+										: undefined,
+								),
+							)
+						).filter(
+							(pane): pane is NonNullable<typeof pane> => pane !== undefined,
+						);
+						if (piMatches && liveNameExternal.length > 0)
+							throw new Error(
+								`Agent name ${JSON.stringify(target)} is ambiguous between a live Pi session and an external worker; use an exact terminal target`,
+							);
+						if (liveNameExternal.length > 1)
+							throw new Error(
+								`External worker name ${JSON.stringify(target)} is ambiguous; use its terminal target`,
+							);
+						externalPane = liveNameExternal[0];
+					}
+				}
+				if (externalPane) {
+					return toolResult(
+						await readAgentTerminal(
+							runtime,
+							externalPane,
+							params.source,
+							params.lines ?? 40,
+						),
+					);
+				}
+			}
 			const owned =
 				outgoing &&
 				target !== "/root" &&
@@ -512,7 +594,7 @@ export function createAgentsTool(
 					target: panel.pane_id,
 					commands: current
 						? commands.available("local")
-						: await runtime.client.commands(panel),
+						: await requirePiPeer(runtime.client).commands(panel),
 				});
 			}
 			if (params.action === "sharing") {
@@ -586,7 +668,7 @@ export function createAgentsTool(
 					.join("\n");
 				if (!delegate && !owned?.restoreSupervision) {
 					executionSignal.throwIfAborted();
-					const receipt = await runtime.client.sendMessage(
+					const receipt = await requirePiPeer(runtime.client).sendMessage(
 						panel,
 						attributedMessage,
 					);
@@ -607,7 +689,8 @@ export function createAgentsTool(
 					wait,
 					executionSignal,
 					update,
-					() => runtime.client.sendMessage(panel, attributedMessage),
+					() =>
+						requirePiPeer(runtime.client).sendMessage(panel, attributedMessage),
 					{
 						expectUserMessage: true,
 					},

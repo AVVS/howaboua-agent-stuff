@@ -1,4 +1,4 @@
-import type { BackendConnection } from "./rex/backend.js";
+import type { TerminalBackend } from "./backend.js";
 import type { MonitoringIssue } from "./types.js";
 
 interface SubscriptionAttempt {
@@ -12,7 +12,7 @@ interface Subscription {
 }
 
 interface MonitorEventsOptions {
-	client: BackendConnection;
+	client: TerminalBackend;
 	reconnect?: boolean;
 	exitOnly?: boolean;
 	onChange: () => void;

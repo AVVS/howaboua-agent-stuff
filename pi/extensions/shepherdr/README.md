@@ -68,7 +68,7 @@ Define global model presets in `~/.pi/agent/shepherdr/modes.json` and switch wit
 }
 ```
 
-Targets accept `"provider/model:reasoning"` strings or `{ provider, model, reasoning, contextWindow? }` objects, with optional `$alias` provider variables (overridable per switch via `/mode <name> alias=provider`) and `"*"` wildcards. Active selection is stored in `~/.pi/agent/shepherdr/active-mode.json` and overlays profiles and Agent Comms roles (when loaded) at runtime without mutating `profile.json` or `model-roles.json`.
+Targets accept `"provider/model:reasoning"` strings or `{ provider, model, reasoning, contextWindow? }` objects, with optional `$alias` provider variables (overridable per switch via `/mode <name> alias=provider`) and `"*"` wildcards. Profile targets also accept external harness prefixes (`agy/<model>:<effort>`, `claude/<model>:<effort>`) and harness-scoped wildcards (`"pi/*"`, `"agy/*"`, `"claude/*"`). Active selection is stored in `~/.pi/agent/shepherdr/active-mode.json` and overlays profiles and Agent Comms roles (when loaded) at runtime without mutating `profile.json` or `model-roles.json`.
 
 
 ## Notes and Board

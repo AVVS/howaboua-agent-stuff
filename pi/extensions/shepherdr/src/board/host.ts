@@ -4,6 +4,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import type { BoardRuntime } from "@howaboua/pi-agent-comms/runtime";
 import { sessionPath } from "../core/agents.js";
+import { requirePiPeer } from "../backend.js";
 import type { AgentFleet, ConnectedMachine } from "../fleet/index.js";
 import { boardMigrationWarning } from "../messages/guidance.js";
 import {
@@ -71,7 +72,9 @@ export class AgentBoard {
 							(entry) => entry.binding.sessionId === next,
 						);
 						if (!child) return false;
-						return fleet.connected(child.machine).client.requestContext(
+						return requirePiPeer(
+							fleet.connected(child.machine).client,
+						).requestContext(
 							sessionContextPath(child.sessionFile),
 							{
 								...request,
@@ -85,7 +88,9 @@ export class AgentBoard {
 						await Promise.all(
 							children(ctx).map(async (child) => {
 								try {
-									await fleet.connected(child.machine).client.requestContext(
+									await requirePiPeer(
+										fleet.connected(child.machine).client,
+									).requestContext(
 										sessionContextPath(child.sessionFile),
 										{
 											operation: "board-enabled",
@@ -190,7 +195,7 @@ export class AgentBoard {
 		await runtime.prepareSharing();
 		const upstream = runtime.local
 			? sessionContextPath(file)
-			: runtime.client.contextRelayPath();
+			: requirePiPeer(runtime.client).contextRelayPath();
 		// Persist only session identity/routes, never an empty archive or board.
 		saveBinding(this.pi, own);
 		return {
@@ -198,7 +203,7 @@ export class AgentBoard {
 				const sessionFile = sessionPath(agent);
 				if (!sessionFile) throw new Error("Spawned agent has no session path");
 				const prepared = { ...own, upstream };
-				const result = await runtime.client.requestContext(
+				const result = await requirePiPeer(runtime.client).requestContext(
 					sessionContextPath(sessionFile),
 					{ operation: "board-bind", binding: prepared },
 				);

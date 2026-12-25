@@ -1,5 +1,4 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { getSnapshot } from "../core/agents.js";
 import { parseMonitoredAgent } from "../monitor-record.js";
 import type {
 	MachineStatus,
@@ -85,7 +84,7 @@ export async function machineSnapshots(
 			const client = runtime.client;
 			const monitor = runtime.monitor;
 			try {
-				const snapshot = await getSnapshot(client);
+				const snapshot = await client.snapshot();
 				if (
 					runtime.status !== "connected" ||
 					runtime.client !== client ||
