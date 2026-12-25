@@ -11,6 +11,7 @@ import {
 	openBoardArchive,
 	readBoardSettings,
 	readCommsServerConfig,
+	resolveCommsArchiveEnv,
 	resolveCommsClientConnection,
 	serializeBoardResult,
 	serializeNotesToolResult,
@@ -188,8 +189,22 @@ async function main() {
 		...(values.board === undefined ? {} : { boardId: values.board }),
 		...(values.author === undefined ? {} : { author: values.author }),
 	};
+	const explicitRemoteUrl =
+		values.url ?? (process.env["AGENT_COMMS_URL"]?.trim() || undefined);
+	const effectiveArchive =
+		values.archive ??
+		(!explicitRemoteUrl ? resolveCommsArchiveEnv() : undefined);
+	const effectiveNotes =
+		values.notes ??
+		(effectiveArchive
+			? process.env["AGENT_COMMS_NOTES"] || undefined
+			: undefined);
+	const effectiveBoard =
+		values.board ?? (process.env["AGENT_COMMS_BOARD_ID"] || undefined);
+	const effectiveAuthor =
+		values.author ?? (process.env["AGENT_COMMS_AUTHOR"]?.trim() || undefined);
 	const remoteConnection =
-		!values.archive && !values.notes && !values.local
+		!effectiveArchive && !effectiveNotes && !values.local
 			? resolveCommsClientConnection(remoteOverrides)
 			: undefined;
 
@@ -235,7 +250,7 @@ async function main() {
 				console.log(JSON.stringify(await remote.listBoards()));
 				return;
 			}
-			const archive = values.archive ?? readCommsServerConfig()?.archivePath;
+			const archive = effectiveArchive ?? readCommsServerConfig()?.archivePath;
 			if (!archive)
 				throw new Error("Pass --archive PATH or configure a Comms server.");
 			const reader = openBoardArchive(archive);
@@ -252,7 +267,7 @@ async function main() {
 				console.log(JSON.stringify(await remote.createBoard(third)));
 				return;
 			}
-			const archive = values.archive ?? readCommsServerConfig()?.archivePath;
+			const archive = effectiveArchive ?? readCommsServerConfig()?.archivePath;
 			if (!archive)
 				throw new Error("Pass --archive PATH or configure a Comms server.");
 			console.log(JSON.stringify(ensureArchiveBoard(archive, third)));
@@ -266,7 +281,7 @@ async function main() {
 			throw new Error("Usage: agent-comms notes '<JSON action>'|-");
 		const rawInput = second === "-" ? await readJsonInput(Infinity) : second!;
 		const request: unknown = JSON.parse(rawInput);
-		if (!values.archive && !values.notes) {
+		if (!effectiveArchive && !effectiveNotes) {
 			const remote = RemoteCommsClient.fromEnvironment({
 				...remoteOverrides,
 				...(values.session === undefined ? {} : { sessionRef: values.session }),
@@ -275,10 +290,10 @@ async function main() {
 			return;
 		}
 		const client = createCommsClient({
-			archivePath: values.archive ?? defaultBoardArchivePath(),
-			...(values.notes ? { notesPath: values.notes } : {}),
-			...(values.board === undefined ? {} : { boardId: values.board }),
-			...(values.author === undefined ? {} : { author: values.author }),
+			archivePath: effectiveArchive ?? defaultBoardArchivePath(),
+			...(effectiveNotes ? { notesPath: effectiveNotes } : {}),
+			...(effectiveBoard === undefined ? {} : { boardId: effectiveBoard }),
+			...(effectiveAuthor === undefined ? {} : { author: effectiveAuthor }),
 			...(values.session === undefined ? {} : { sessionRef: values.session }),
 		});
 		console.log(serializeNotesToolResult(await client.callNotes(request)));
@@ -309,7 +324,7 @@ async function main() {
 						text,
 						...(notify ? { notify } : {}),
 					};
-		if (!values.archive) {
+		if (!effectiveArchive) {
 			const remote = RemoteCommsClient.fromEnvironment({
 				...remoteOverrides,
 				...(values.session === undefined ? {} : { sessionRef: values.session }),
@@ -322,10 +337,10 @@ async function main() {
 			return;
 		}
 		const client = createCommsClient({
-			archivePath: values.archive,
-			...(values.notes ? { notesPath: values.notes } : {}),
-			...(values.board === undefined ? {} : { boardId: values.board }),
-			...(values.author === undefined ? {} : { author: values.author }),
+			archivePath: effectiveArchive,
+			...(effectiveNotes ? { notesPath: effectiveNotes } : {}),
+			...(effectiveBoard === undefined ? {} : { boardId: effectiveBoard }),
+			...(effectiveAuthor === undefined ? {} : { author: effectiveAuthor }),
 			...(values.session === undefined ? {} : { sessionRef: values.session }),
 			useSavedSettings: true,
 		});
@@ -338,15 +353,15 @@ async function main() {
 	if (positionals.length !== 1) throw new Error(usage);
 
 	if (argument === "session-delivery") {
-		if (!values.archive || !values.board)
+		if (!effectiveArchive || !effectiveBoard)
 			throw new Error(
 				"Usage: agent-comms --archive PATH --board ID session-delivery",
 			);
 		console.log(
 			serializeBoardResult(
 				boardSessionDelivery(
-					values.archive,
-					values.board,
+					effectiveArchive,
+					effectiveBoard,
 					JSON.parse(await readJsonInput()),
 				),
 			),
@@ -354,7 +369,7 @@ async function main() {
 		return;
 	}
 
-	if (!values.archive) {
+	if (!effectiveArchive) {
 		const remote = RemoteCommsClient.fromEnvironment({
 			...remoteOverrides,
 			...(values.session === undefined ? {} : { sessionRef: values.session }),
@@ -378,10 +393,10 @@ async function main() {
 	}
 
 	const clientOptions: CommsClientOptions = {
-		archivePath: values.archive,
-		...(values.notes ? { notesPath: values.notes } : {}),
-		...(values.board === undefined ? {} : { boardId: values.board }),
-		...(values.author === undefined ? {} : { author: values.author }),
+		archivePath: effectiveArchive,
+		...(effectiveNotes ? { notesPath: effectiveNotes } : {}),
+		...(effectiveBoard === undefined ? {} : { boardId: effectiveBoard }),
+		...(effectiveAuthor === undefined ? {} : { author: effectiveAuthor }),
 		...(values.session === undefined ? {} : { sessionRef: values.session }),
 		useSavedSettings: true,
 		summary: {

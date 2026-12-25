@@ -21,12 +21,12 @@ import {
 	type ExternalHarness,
 	type ExternalProcessIdentity,
 } from "./agy-board.js";
-import { emptyAgyPrompt } from "./agy-ready.js";
 import {
 	type BackendConnection,
 	compareProcessIdentity,
 	type TerminalBackend,
 } from "./backend.js";
+import { HubWakeAdapter } from "./hub-wake-adapter.js";
 import { sendPolicyMessage } from "./delivery.js";
 import type { AgentFleet } from "./fleet/index.js";
 import { sourceAttributes, xml } from "./messages/attribution.js";
@@ -417,7 +417,7 @@ export async function handleExternalPeerRequest(
 	};
 }
 
-const waking = new Set<string>();
+const noticeWakeAdapter = new HubWakeAdapter({ cooldownMs: 0 });
 
 export async function sendExternalNotice(
 	ctx: ExtensionContext,
@@ -466,37 +466,30 @@ export async function sendExternalNotice(
 		await unlink(tmp).catch(() => undefined);
 		throw error;
 	}
-	if (!latestExternalTurn(ctx, id) || waking.has(id)) return "queued";
-	waking.add(id);
+	if (!latestExternalTurn(ctx, id)) return "queued";
 	try {
-		// Only a known empty composer may receive a kickoff. The update itself stays in the hook inbox.
-		const { text: screen } = await client.readTerminal(target, 0, signal);
-		const idle =
-			harness === "agy"
-				? emptyAgyPrompt(screen.trimEnd())
-				: /\n─+\n❯[ \u00a0]*\n─+\n(?:[^\n]*\n)?(?:[ \t]*⏵⏵ auto mode on(?: \(shift\+tab to cycle\)(?: · ← for[^\n]*)?)?|[^\n]*(?:shift\+tab to cycle\)|\? for shortcuts))\s*$/.test(
-						screen,
-					);
-		if (!idle || !existsSync(file)) return "queued";
-		try {
-			options?.beforePublish?.();
-		} catch {
-			return "queued";
-		}
-		const kickoff = "Process the pending Shepherdr update.";
-		await client.sendTerminalInput(
-			target,
-			{ kind: "line", text: kickoff },
+		const outcome = await noticeWakeAdapter.wake(
+			{
+				hostId: client.remote?.id ?? "local",
+				backend: client,
+				terminalId: target,
+				harness,
+				identity: probed.identity,
+				kickoff: "Process the pending Shepherdr update.",
+				hasPendingWork: () => existsSync(file),
+				...(options?.beforePublish
+					? { beforeWake: options.beforePublish }
+					: {}),
+			},
 			signal,
+			{ waitIfBusy: false },
 		);
-		return "wake_sent";
+		return outcome.status === "wake_sent" ? "wake_sent" : "queued";
 	} catch (error) {
 		throw new Error(
 			"Notice queued; wake unconfirmed. Inspect the worker before retrying.",
 			{ cause: error },
 		);
-	} finally {
-		waking.delete(id);
 	}
 }
 

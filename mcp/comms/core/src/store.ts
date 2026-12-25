@@ -40,6 +40,7 @@ import {
 import type { SummaryModelSelection } from "./summary-model.ts";
 import { deleteThread, deletionReceipt } from "./thread-deletion.ts";
 import { minuteTimestamp } from "./shared/timestamps.ts";
+import { type HubWorkerFilter, WorkerHubStore } from "./worker-hub.ts";
 
 export type PostWithSeq = PostRecord & { seq: number };
 
@@ -101,6 +102,7 @@ export class BoardStore {
 	readonly queue: ClosureQueue;
 	readonly sessions: BoardSessionInbox;
 	readonly piDelivery: PiBoardDelivery;
+	readonly workers: WorkerHubStore;
 	private hasThreadStatuses: boolean;
 	private readonly aliases: Map<string, string>;
 	private readonly tables = new Map<string, boolean>();
@@ -206,6 +208,7 @@ export class BoardStore {
 			this.queue = new ClosureQueue(this.db);
 			this.sessions = new BoardSessionInbox(this.db);
 			this.piDelivery = new PiBoardDelivery(this.db);
+			this.workers = new WorkerHubStore(this.db, this.sessions);
 		} catch (error) {
 			if (this.db.isTransaction) {
 				try {
@@ -235,6 +238,13 @@ export class BoardStore {
 		this.queue.resetTableCache();
 		this.sessions.resetTableCache();
 		this.piDelivery.resetTableCache();
+		this.workers.resetTableCache();
+	}
+	dataVersion(): number {
+		return Number(
+			this.one<{ data_version: number }>("PRAGMA data_version")?.data_version ??
+				0,
+		);
 	}
 	hasTable(name: string): boolean {
 		const cached = this.tables.get(name);
@@ -502,6 +512,140 @@ export class BoardStore {
 			this.requireBoard(board);
 			return this.sessions.deregister(board, ref);
 		});
+	}
+	registerHubWorker(input: unknown) {
+		return this.transaction(true, () => this.workers.register(input));
+	}
+	bindHubWorker(input: unknown) {
+		const probe = this.transaction(false, () =>
+			this.workers.peekBindTarget(input),
+		);
+		if (!probe.found) return { found: false as const, bound: false };
+		if (!probe.needsWrite && probe.worker) {
+			return {
+				found: true as const,
+				worker: probe.worker,
+				bound: false,
+				event_seq: this.latestHubEventSeq(),
+			};
+		}
+		return this.transaction(true, () => this.workers.bindSession(input));
+	}
+	peekHubWorkerBind(input: unknown) {
+		return this.transaction(false, () => this.workers.peekBindTarget(input));
+	}
+	setHubWorkerWatch(input: unknown) {
+		return this.transaction(true, () => this.workers.setWatch(input));
+	}
+	markHubWorkerExited(input: unknown) {
+		return this.transaction(true, () => this.workers.markExited(input));
+	}
+	enqueueHubWorkerInbox(input: unknown) {
+		return this.transaction(true, () => this.workers.enqueueInbox(input));
+	}
+	peekHubWorkerInbox(input: unknown) {
+		return this.transaction(false, () => {
+			const state = this.workers.peekInboxState(input);
+			return {
+				found: state.found,
+				...(state.worker_id ? { worker_id: state.worker_id } : {}),
+				pending_inbox_count: state.pending_inbox_count,
+				pending_board_count: state.pending_board_count,
+			};
+		});
+	}
+	peekHubWorkerClaimEmpty(input: unknown) {
+		return this.transaction(false, () => {
+			const state = this.workers.peekInboxState(input);
+			if (!state.found)
+				return { found: false as const, items: [], has_more: false };
+			if (state.pending_inbox_count === 0 && state.worker) {
+				return {
+					found: true as const,
+					worker_id: state.worker.worker_id,
+					name: state.worker.name,
+					harness: state.worker.harness,
+					...(state.worker.board_id !== null
+						? { board_id: state.worker.board_id }
+						: {}),
+					...(state.worker.board_thread_id !== null
+						? { board_thread_id: state.worker.board_thread_id }
+						: {}),
+					...(state.worker.board_session_ref !== null
+						? { board_session_ref: state.worker.board_session_ref }
+						: {}),
+					items: [],
+					has_more: false,
+				};
+			}
+			return undefined;
+		});
+	}
+	claimHubWorkerInbox(input: unknown) {
+		const fast = this.peekHubWorkerClaimEmpty(input);
+		if (fast) return fast;
+		return this.transaction(true, () => this.workers.claimInbox(input));
+	}
+	hasHubStopTarget(input: unknown) {
+		return this.transaction(false, () => this.workers.hasStopTarget(input));
+	}
+	stopPeekHubWorker(input: unknown) {
+		const hasTarget = this.hasHubStopTarget(input);
+		if (!hasTarget) {
+			return {
+				found: false as const,
+				should_continue: false,
+				pending_inbox_count: 0,
+				pending_board_count: 0,
+				latest_reply_saved: false,
+			};
+		}
+		return this.transaction(true, () => this.workers.stopPeek(input));
+	}
+	createHubWorkerTask(input: unknown) {
+		return this.transaction(true, () => this.workers.createTask(input));
+	}
+	completeHubWorkerTask(input: unknown) {
+		return this.transaction(true, () => this.workers.completeTask(input));
+	}
+	getHubWorker(workerId: string) {
+		return this.transaction(false, () => this.workers.getWorker(workerId));
+	}
+	getHubWorkerTask(taskId: string) {
+		return this.transaction(false, () => this.workers.getTask(taskId));
+	}
+	listHubWorkers(filter?: HubWorkerFilter) {
+		return this.transaction(false, () => this.workers.listWorkers(filter));
+	}
+	snapshotHubWorkers(filter?: HubWorkerFilter) {
+		return this.transaction(false, () => ({
+			workers: this.workers.listWorkers(filter),
+			event_seq: this.workers.latestEventSeq(),
+			board_seq: this.workers.latestBoardPostSeq(),
+		}));
+	}
+	readHubEventsSince(options?: {
+		after_seq?: number;
+		controller_session_id?: string;
+		worker_id?: string;
+		board_id?: string;
+		limit?: number;
+	}) {
+		return this.transaction(false, () => this.workers.readEventsSince(options));
+	}
+	latestHubEventSeq() {
+		return this.transaction(false, () => this.workers.latestEventSeq());
+	}
+	latestBoardPostSeq(boardId?: string) {
+		return this.transaction(false, () =>
+			this.workers.latestBoardPostSeq(boardId),
+		);
+	}
+	snapshotHubCursors(boardId?: string) {
+		return this.transaction(false, () => ({
+			event_seq: this.workers.latestEventSeq(),
+			board_seq: this.workers.latestBoardPostSeq(boardId),
+		}));
 	}
 	ensureBoardRow(boardId: string, ownerFolder: string) {
 		return this.transaction(true, () => {

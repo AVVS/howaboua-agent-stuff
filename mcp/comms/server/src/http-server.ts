@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import {
 	createServer,
@@ -8,11 +9,19 @@ import {
 import {
 	type CommsServerConfig,
 	executeBoardSessionDelivery,
+	HUB_WORKER_BACKENDS,
+	HUB_WORKER_HARNESSES,
+	HUB_WORKER_STATES,
+	type HubWorkerBackend,
+	type HubWorkerFilter,
+	type HubWorkerHarness,
+	type HubWorkerState,
 	isLoopbackHost,
 } from "@howaboua/agent-comms-core";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { createCommsClient, listBoardSummaryModels } from "./api.ts";
 import { resolveCommsArchivePaths } from "./archive-paths.ts";
+import { HubEventBroadcaster } from "./hub-events.ts";
 import { createCommsMcpServer } from "./mcp.ts";
 import { ServerClosureRunner } from "./queue-worker.ts";
 import { CommsStorePool } from "./store-pool.ts";
@@ -108,6 +117,19 @@ function optionalString(value: unknown, field: string): string | undefined {
 	return value;
 }
 
+function parseOptionalNonNegInt(
+	value: string | null | undefined,
+	field: string,
+): number | undefined {
+	if (value === undefined || value === null || value === "") return undefined;
+	if (!/^\d+$/.test(value))
+		throw new HttpError(400, field + " must be a non-negative integer");
+	const parsed = Number.parseInt(value, 10);
+	if (!Number.isSafeInteger(parsed) || parsed < 0)
+		throw new HttpError(400, field + " must be a non-negative integer");
+	return parsed;
+}
+
 function checkRequestOrigin(
 	req: IncomingMessage,
 	requireLoopbackHost: boolean,
@@ -145,6 +167,7 @@ export async function startCommsHttpServer(config: CommsServerConfig) {
 	const pool = new CommsStorePool(archivePath, notesPath);
 	const runner = new ServerClosureRunner(archivePath);
 	const abortAll = new AbortController();
+	const hubEvents = new HubEventBroadcaster(archivePath, pool, abortAll.signal);
 
 	function clientFor(
 		boardId: string | undefined,
@@ -276,6 +299,7 @@ export async function startCommsHttpServer(config: CommsServerConfig) {
 			});
 			await mcpServer.connect(transport);
 			await transport.handleRequest(req, res, parsedBody);
+			if (req.method === "POST") hubEvents.notify();
 			return;
 		}
 
@@ -319,6 +343,7 @@ export async function startCommsHttpServer(config: CommsServerConfig) {
 				body,
 				requestSignal(res),
 			);
+			hubEvents.notify();
 			const status =
 				url.pathname === "/api/boards" &&
 				result &&
@@ -383,6 +408,216 @@ export async function startCommsHttpServer(config: CommsServerConfig) {
 			return;
 		}
 
+		if (req.method === "GET" && url.pathname === "/api/hub/workers") {
+			const filter: HubWorkerFilter = {};
+			const workerId = url.searchParams.get("worker_id");
+			if (workerId) filter.worker_id = workerId;
+			const controllerId = url.searchParams.get("controller_session_id");
+			if (controllerId) filter.controller_session_id = controllerId;
+			const hostId = url.searchParams.get("host_id");
+			if (hostId) filter.host_id = hostId;
+			const backendParam = url.searchParams.get("backend");
+			if (backendParam) {
+				if (!(HUB_WORKER_BACKENDS as readonly string[]).includes(backendParam))
+					throw new HttpError(400, "Invalid backend filter");
+				filter.backend = backendParam as HubWorkerBackend;
+			}
+			const harnessParam = url.searchParams.get("harness");
+			if (harnessParam) {
+				if (!(HUB_WORKER_HARNESSES as readonly string[]).includes(harnessParam))
+					throw new HttpError(400, "Invalid harness filter");
+				filter.harness = harnessParam as HubWorkerHarness;
+			}
+			const harnessSessionId = url.searchParams.get("harness_session_id");
+			if (harnessSessionId) filter.harness_session_id = harnessSessionId;
+			const stateParam = url.searchParams.get("state");
+			if (stateParam) {
+				if (
+					stateParam !== "all" &&
+					!(HUB_WORKER_STATES as readonly string[]).includes(stateParam)
+				)
+					throw new HttpError(400, "Invalid state filter");
+				filter.state = stateParam as HubWorkerState | "all";
+			}
+			if (!existsSync(archivePath)) {
+				writeJson(res, 200, { workers: [], event_seq: 0, board_seq: 0 });
+				return;
+			}
+			writeJson(res, 200, pool.getBoardReader().snapshotHubWorkers(filter));
+			return;
+		}
+
+		if (req.method === "GET" && url.pathname === "/api/hub/events") {
+			const headerLastId = req.headers["last-event-id"];
+			const rawAfterSeq =
+				url.searchParams.get("after_seq") ??
+				(typeof headerLastId === "string" ? headerLastId.trim() : undefined);
+			const afterSeq = parseOptionalNonNegInt(rawAfterSeq, "after_seq");
+			const afterBoardSeq = parseOptionalNonNegInt(
+				url.searchParams.get("after_board_seq"),
+				"after_board_seq",
+			);
+			const controllerSessionId =
+				url.searchParams.get("controller_session_id") ?? undefined;
+			const workerId = url.searchParams.get("worker_id") ?? undefined;
+			const boardId = url.searchParams.get("board_id") ?? undefined;
+			hubEvents.subscribe(req, res, {
+				...(afterSeq !== undefined ? { afterSeq } : {}),
+				...(afterBoardSeq !== undefined ? { afterBoardSeq } : {}),
+				...(controllerSessionId ? { controllerSessionId } : {}),
+				...(workerId ? { workerId } : {}),
+				...(boardId ? { boardId } : {}),
+			});
+			return;
+		}
+
+		if (req.method === "GET" && url.pathname === "/api/hub/events/catchup") {
+			const afterSeq =
+				parseOptionalNonNegInt(
+					url.searchParams.get("after_seq"),
+					"after_seq",
+				) ?? 0;
+			const limit = parseOptionalNonNegInt(
+				url.searchParams.get("limit"),
+				"limit",
+			);
+			const controllerSessionId =
+				url.searchParams.get("controller_session_id") ?? undefined;
+			const workerId = url.searchParams.get("worker_id") ?? undefined;
+			const boardId = url.searchParams.get("board_id") ?? undefined;
+			if (!existsSync(archivePath)) {
+				writeJson(res, 200, {
+					events: [],
+					latest_event_seq: 0,
+					latest_board_seq: 0,
+					resync_required: afterSeq > 0,
+				});
+				return;
+			}
+			const page = pool.getBoardReader().readHubEventsSince({
+				after_seq: afterSeq,
+				...(controllerSessionId
+					? { controller_session_id: controllerSessionId }
+					: {}),
+				...(workerId ? { worker_id: workerId } : {}),
+				...(boardId ? { board_id: boardId } : {}),
+				...(limit !== undefined ? { limit } : {}),
+			});
+			writeJson(res, 200, page);
+			return;
+		}
+
+		if (req.method === "POST" && url.pathname === "/api/hub/workers/register") {
+			const payload = parseObject(await readJsonBody(req));
+			const result = pool.getBoardWriter().registerHubWorker(payload);
+			hubEvents.notify();
+			writeJson(res, result.created ? 201 : 200, result);
+			return;
+		}
+
+		if (req.method === "POST" && url.pathname === "/api/hub/workers/bind") {
+			const payload = parseObject(await readJsonBody(req));
+			if (!existsSync(archivePath)) {
+				writeJson(res, 200, { found: false, bound: false });
+				return;
+			}
+			const probe = pool.getBoardReader().peekHubWorkerBind(payload);
+			if (!probe.found) {
+				writeJson(res, 200, { found: false, bound: false });
+				return;
+			}
+			if (!probe.needsWrite && probe.worker) {
+				writeJson(res, 200, {
+					found: true,
+					worker: probe.worker,
+					bound: false,
+					event_seq: pool.getBoardReader().latestHubEventSeq(),
+				});
+				return;
+			}
+			const result = pool.getBoardWriter().bindHubWorker(payload);
+			if (result.bound) hubEvents.notify();
+			writeJson(res, 200, result);
+			return;
+		}
+
+		if (req.method === "POST" && url.pathname === "/api/hub/workers/watch") {
+			const payload = parseObject(await readJsonBody(req));
+			const result = pool.getBoardWriter().setHubWorkerWatch(payload);
+			hubEvents.notify();
+			writeJson(res, 200, result);
+			return;
+		}
+
+		if (req.method === "POST" && url.pathname === "/api/hub/workers/exit") {
+			const payload = parseObject(await readJsonBody(req));
+			const result = pool.getBoardWriter().markHubWorkerExited(payload);
+			if (!result.already_exited) hubEvents.notify();
+			writeJson(res, 200, result);
+			return;
+		}
+
+		if (req.method === "POST" && url.pathname === "/api/hub/inbox/enqueue") {
+			const payload = parseObject(await readJsonBody(req));
+			const result = pool.getBoardWriter().enqueueHubWorkerInbox(payload);
+			hubEvents.notify();
+			writeJson(res, 200, result);
+			return;
+		}
+
+		if (req.method === "POST" && url.pathname === "/api/hub/inbox/claim") {
+			const payload = parseObject(await readJsonBody(req));
+			if (!existsSync(archivePath)) {
+				writeJson(res, 200, { found: false, items: [], has_more: false });
+				return;
+			}
+			const fast = pool.getBoardReader().peekHubWorkerClaimEmpty(payload);
+			if (fast) {
+				writeJson(res, 200, fast);
+				return;
+			}
+			const result = pool.getBoardWriter().claimHubWorkerInbox(payload);
+			writeJson(res, 200, result);
+			return;
+		}
+
+		if (req.method === "POST" && url.pathname === "/api/hub/stop-peek") {
+			const payload = parseObject(await readJsonBody(req));
+			if (
+				!existsSync(archivePath) ||
+				!pool.getBoardReader().hasHubStopTarget(payload)
+			) {
+				writeJson(res, 200, {
+					found: false,
+					should_continue: false,
+					pending_inbox_count: 0,
+					pending_board_count: 0,
+					latest_reply_saved: false,
+				});
+				return;
+			}
+			const result = pool.getBoardWriter().stopPeekHubWorker(payload);
+			if (result.found) hubEvents.notify();
+			writeJson(res, 200, result);
+			return;
+		}
+
+		if (req.method === "POST" && url.pathname === "/api/hub/tasks/create") {
+			const payload = parseObject(await readJsonBody(req));
+			const result = pool.getBoardWriter().createHubWorkerTask(payload);
+			hubEvents.notify();
+			writeJson(res, 201, result);
+			return;
+		}
+
+		if (req.method === "POST" && url.pathname === "/api/hub/tasks/complete") {
+			const payload = parseObject(await readJsonBody(req));
+			const result = pool.getBoardWriter().completeHubWorkerTask(payload);
+			if (!result.duplicate) hubEvents.notify();
+			writeJson(res, 200, result);
+			return;
+		}
+
 		if (req.method === "GET") {
 			const asset = WEB_ASSETS.get(url.pathname);
 			if (asset) {
@@ -409,6 +644,7 @@ export async function startCommsHttpServer(config: CommsServerConfig) {
 		address: server.address(),
 		async close() {
 			abortAll.abort();
+			hubEvents.close();
 			await runner.stop();
 			pool.close();
 			server.close();

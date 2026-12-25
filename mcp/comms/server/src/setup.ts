@@ -187,6 +187,13 @@ function antigravityHooksSpec(): Record<string, unknown> {
 					timeout: 5,
 				},
 			],
+			Stop: [
+				{
+					type: "command",
+					command: "agent-comms hook antigravity",
+					timeout: 5,
+				},
+			],
 		},
 	};
 }
@@ -608,6 +615,7 @@ async function setupClient(
 			{ event: "SubagentStop" },
 			{ event: "UserPromptSubmit" },
 			{ event: "PostToolBatch" },
+			{ event: "Stop" },
 		]);
 		mergeMcpServerConfig(claudeJson, mcpEntry);
 		console.log(

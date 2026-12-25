@@ -39,6 +39,16 @@ export function defaultNotesArchivePath(): string {
 	return join(defaultCommsHome(), "notes.sqlite");
 }
 
+function nonEmptyEnv(name: string): string | undefined {
+	const raw = process.env[name]?.trim();
+	return raw ? raw : undefined;
+}
+
+export function resolveCommsArchiveEnv(): string | undefined {
+	const raw = nonEmptyEnv("AGENT_COMMS_ARCHIVE");
+	return raw ? resolve(raw) : undefined;
+}
+
 export function writeAtomicJsonFile(path: string, value: unknown): void {
 	mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 	const temp = `${path}.${randomUUID()}.tmp`;
@@ -183,15 +193,18 @@ export function resolveCommsClientConnection(overrides?: {
 	boardId?: string;
 	author?: string;
 }): CommsClientConfig | undefined {
+	const explicitUrl = overrides?.url ?? nonEmptyEnv("AGENT_COMMS_URL");
+	// Explicit local-archive env overrides saved client.json unless a remote URL is explicitly set.
+	if (!explicitUrl && nonEmptyEnv("AGENT_COMMS_ARCHIVE")) return undefined;
 	const saved = readCommsClientConfig();
-	const url = overrides?.url ?? process.env["AGENT_COMMS_URL"] ?? saved?.url;
+	const url = explicitUrl ?? saved?.url;
 	if (!url) return undefined;
 	const token =
-		overrides?.token ?? process.env["AGENT_COMMS_TOKEN"] ?? saved?.token;
+		overrides?.token ?? nonEmptyEnv("AGENT_COMMS_TOKEN") ?? saved?.token;
 	const boardId =
-		overrides?.boardId ?? process.env["AGENT_COMMS_BOARD_ID"] ?? saved?.boardId;
+		overrides?.boardId ?? nonEmptyEnv("AGENT_COMMS_BOARD_ID") ?? saved?.boardId;
 	const author =
-		overrides?.author ?? process.env["AGENT_COMMS_AUTHOR"] ?? saved?.author;
+		overrides?.author ?? nonEmptyEnv("AGENT_COMMS_AUTHOR") ?? saved?.author;
 	if (boardId !== undefined && !BOARD_ID_PATTERN.test(boardId))
 		throw new Error("Invalid Board ID");
 	if (author !== undefined && !AUTHOR_LABEL_PATTERN.test(author))
