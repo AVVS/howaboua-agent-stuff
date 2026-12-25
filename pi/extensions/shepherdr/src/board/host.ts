@@ -1,7 +1,11 @@
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
 import type {
 	ExtensionAPI,
 	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { BoardRuntime } from "@howaboua/pi-agent-comms/runtime";
 import { sessionPath } from "../core/agents.js";
 import { requirePiPeer } from "../backend.js";
@@ -139,6 +143,22 @@ export class AgentBoard {
 	serverEnabled(ctx: ExtensionContext) {
 		return this.runtime?.mode(ctx) === "server";
 	}
+	serverConfig(
+		ctx: ExtensionContext,
+	): { url: string; boardId?: string } | undefined {
+		if (!this.serverEnabled(ctx)) return undefined;
+		const runtimeWithConfig = this.runtime as
+			| (BoardRuntime & {
+					serverConfig?: (
+						ctx: ExtensionContext,
+					) => { url: string; boardId?: string } | undefined;
+			  })
+			| undefined;
+		if (typeof runtimeWithConfig?.serverConfig === "function") {
+			return runtimeWithConfig.serverConfig(ctx);
+		}
+		return readFallbackHubConfig(ctx.sessionManager.getCwd());
+	}
 	binding(ctx: ExtensionContext) {
 		const own = binding(ctx);
 		// Configuration/defaults belong to the loaded owner, not this protocol reader.
@@ -240,4 +260,96 @@ export class AgentBoard {
 			},
 		};
 	}
+}
+
+function readJsonObject(path: string): Record<string, unknown> | undefined {
+	let raw: string;
+	try {
+		raw = readFileSync(path, "utf8");
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw error;
+	}
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(raw);
+	} catch (error) {
+		throw new Error(
+			`Malformed Agent Comms config at ${path}: ${error instanceof Error ? error.message : String(error)}`,
+			{ cause: error },
+		);
+	}
+	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+		throw new Error(
+			`Invalid Agent Comms config at ${path}: expected a JSON object`,
+		);
+	}
+	return parsed as Record<string, unknown>;
+}
+
+function readPiCommsServerConfig(
+	path: string,
+): { url: string; boardId?: string } | undefined {
+	const doc = readJsonObject(path);
+	const board = doc?.["board"];
+	if (!board || typeof board !== "object" || Array.isArray(board))
+		return undefined;
+	const server = (board as Record<string, unknown>)["server"];
+	if (!server || typeof server !== "object" || Array.isArray(server))
+		return undefined;
+	const record = server as Record<string, unknown>;
+	const url = record["url"];
+	if (typeof url !== "string" || !url.trim()) return undefined;
+	const boardId = record["boardId"];
+	return {
+		url: url.trim(),
+		...(typeof boardId === "string" && boardId.trim()
+			? { boardId: boardId.trim() }
+			: {}),
+	};
+}
+
+function readFallbackHubConfig(
+	folder: string,
+): { url: string; boardId?: string } | undefined {
+	const folderConfig = readPiCommsServerConfig(
+		resolve(folder, ".pi", "pi-agent-comms.json"),
+	);
+	if (folderConfig) return folderConfig;
+	const globalConfig = readPiCommsServerConfig(
+		join(getAgentDir(), "pi-agent-comms.json"),
+	);
+	if (globalConfig) return globalConfig;
+	const envUrl = process.env["AGENT_COMMS_URL"]?.trim();
+	if (!envUrl && process.env["AGENT_COMMS_ARCHIVE"]?.trim()) return undefined;
+	const commsHome = process.env["AGENT_COMMS_HOME"];
+	const baseDir =
+		commsHome && isAbsolute(commsHome)
+			? commsHome
+			: join(homedir(), ".agents", "howaboua-agent-comms");
+	const clientDoc = readJsonObject(join(baseDir, "client.json"));
+	const savedUrl =
+		typeof clientDoc?.["url"] === "string" ? clientDoc["url"].trim() : "";
+	const url = envUrl || savedUrl;
+	if (!url) return undefined;
+	const normalize = (value: string) => {
+		try {
+			return new URL(value).toString().replace(/\/$/, "");
+		} catch {
+			return value.replace(/\/$/, "");
+		}
+	};
+	const savedMatchesUrl =
+		Boolean(savedUrl) && (!envUrl || normalize(savedUrl) === normalize(envUrl));
+	const envBoardId = process.env["AGENT_COMMS_BOARD_ID"];
+	const boardId =
+		envBoardId !== undefined
+			? envBoardId.trim() || undefined
+			: savedMatchesUrl && typeof clientDoc?.["boardId"] === "string"
+				? clientDoc["boardId"].trim() || undefined
+				: undefined;
+	return {
+		url,
+		...(boardId ? { boardId } : {}),
+	};
 }

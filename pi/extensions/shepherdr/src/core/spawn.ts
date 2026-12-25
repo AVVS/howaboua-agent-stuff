@@ -67,7 +67,9 @@ export async function startCoreAgent(
 			env: external
 				? {
 						PATH: process.env["PATH"],
-						SHEPHERDR_STOP_PREFIX: external.stopPrefix,
+						...(external.stopPrefix
+							? { SHEPHERDR_STOP_PREFIX: external.stopPrefix }
+							: {}),
 					}
 				: process.env,
 		}),

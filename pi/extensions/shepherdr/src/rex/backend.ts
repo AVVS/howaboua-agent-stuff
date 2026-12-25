@@ -37,11 +37,8 @@ import {
 import { readSessionHeader } from "../remote/shepherdr-session.mjs";
 import type {
 	AgentStatus,
-	ExtensionReply,
-	FocusRequest,
 	PaneInfo,
 	PeerChannel,
-	PeerMessage,
 	SessionSnapshot,
 } from "../types.js";
 import {
@@ -75,6 +72,11 @@ import {
 	spawnRexEvents,
 } from "./cli.js";
 import { rexBlockId } from "./env.js";
+import {
+	discoverRexMachines,
+	isProvisionalRexCatalogId,
+	type KnownRexCatalogHost,
+} from "./hosts.js";
 import type { ExternalHarnessKind, ResolvedHarness } from "../harness.js";
 
 const REX_SHELL_FLAVOR = "com.superlogical.terminal.shell";
@@ -142,6 +144,7 @@ function isRexNotFound(error: unknown): boolean {
 async function resolveRexSessionForProbe(
 	target: string,
 	signal?: AbortSignal,
+	server?: string,
 ): Promise<
 	| { status: "resolved"; sessionId: string }
 	| { status: "exited" }
@@ -152,7 +155,11 @@ async function resolveRexSessionForProbe(
 		result = await rexApiCall(
 			"target.resolve",
 			{ kinds: ["session"], queries: [target] },
-			{ timeoutMs: 5_000, ...(signal ? { signal } : {}) },
+			{
+				timeoutMs: 5_000,
+				...(server ? { server } : {}),
+				...(signal ? { signal } : {}),
+			},
 		);
 	} catch (error) {
 		if (signal?.aborted) throw signal.reason;
@@ -241,32 +248,107 @@ function findBlockInView(
 
 // Pi reloads extension modules, but worker ownership lasts until the process quits.
 const ownershipKey = Symbol.for("pi-shepherdr.rex.parentLifetimeBlocks");
+const ownershipEntriesKey = Symbol.for("pi-shepherdr.rex.parentLifetimeOwned");
 const placementKey = Symbol.for("pi-shepherdr.rex.placement");
+interface OwnedRexBlock {
+	blockId: string;
+	remote?: CoreMachine;
+	expectedHostId?: string;
+}
 const owner = process as NodeJS.Process & {
 	[ownershipKey]?: Set<string>;
+	[ownershipEntriesKey]?: Map<string, OwnedRexBlock>;
 	[placementKey]?: Promise<void>;
 };
 const owned = (owner[ownershipKey] ??= new Set<string>());
+const ownedEntries = (owner[ownershipEntriesKey] ??= new Map<
+	string,
+	OwnedRexBlock
+>());
+
+function ownedBlockKey(blockId: string, remoteId?: string): string {
+	return `${remoteId ?? ""}\0${blockId}`;
+}
+
+function trackOwnedBlock(
+	blockId: string,
+	remote?: CoreMachine,
+	expectedHostId?: string,
+): void {
+	const key = ownedBlockKey(
+		blockId,
+		remote ? (expectedHostId ?? remote.id) : undefined,
+	);
+	ownedEntries.set(key, {
+		blockId,
+		...(remote ? { remote } : {}),
+		...(remote && expectedHostId ? { expectedHostId } : {}),
+	});
+	if (!remote) owned.add(blockId);
+}
+
+function untrackOwnedBlock(
+	blockId: string,
+	remote?: CoreMachine,
+	expectedHostId?: string,
+): void {
+	ownedEntries.delete(
+		ownedBlockKey(blockId, remote ? (expectedHostId ?? remote.id) : undefined),
+	);
+	if (remote) ownedEntries.delete(ownedBlockKey(blockId, remote.id));
+	if (!remote) owned.delete(blockId);
+}
 
 export async function closeParentLifetimeBlocks(): Promise<void> {
 	await owner[placementKey];
+	const entries: OwnedRexBlock[] = [...ownedEntries.values()];
+	for (const legacyId of owned) {
+		if (!ownedEntries.has(ownedBlockKey(legacyId)))
+			entries.push({ blockId: legacyId });
+	}
 	await Promise.allSettled(
-		[...owned].map(async (blockId) => {
-			const sessionId = await rexResolveBlockSession(blockId);
-			if (sessionId) await rexCloseBlock(sessionId, blockId);
-			owned.delete(blockId);
-			await removeRexExternalBinding(blockId).catch(() => undefined);
+		entries.map(async ({ blockId, remote, expectedHostId }) => {
+			const server = remote?.host;
+			if (server && expectedHostId) {
+				const status = await rexServerStatus(undefined, server, 5_000);
+				if (status.host_id !== expectedHostId) {
+					untrackOwnedBlock(blockId, remote, expectedHostId);
+					return;
+				}
+			}
+			const sessionId = await rexResolveBlockSession(
+				blockId,
+				undefined,
+				server,
+			);
+			if (sessionId) await rexCloseBlock(sessionId, blockId, undefined, server);
+			untrackOwnedBlock(blockId, remote, expectedHostId);
+			if (!server)
+				await removeRexExternalBinding(blockId).catch(() => undefined);
 		}),
 	);
 }
 
-export class RexConnection implements BackendConnection, PiPeerTransport {
+function extractCreatedSessionBlock(
+	created: Record<string, unknown>,
+): { sessionId: string; blockId: string } | undefined {
+	const sessionId = created["session_id"];
+	if (typeof sessionId !== "string" || !sessionId) return undefined;
+	const windows = created["initial_windows"];
+	if (!Array.isArray(windows) || windows.length === 0) return undefined;
+	const first = windows[0];
+	if (!isPlainObject(first)) return undefined;
+	const ids = extractBlockIds(first);
+	if (ids.length === 0) return undefined;
+	return { sessionId, blockId: ids[0]! };
+}
+
+export class RexConnection implements BackendConnection {
 	readonly kind = "rex" as const;
 	readonly displayName = "Rex" as const;
 	readonly operatorPrefix = "rex" as const;
 	readonly helpCommand = "rex --help" as const;
 	readonly requiresSameWorkspaceForFocus = true;
-	readonly supportsContextRelay = false;
 	private readonly lifetime = new AbortController();
 	private readonly focusChannels = new Set<PeerChannel>();
 	private readonly eventStreams = new Set<RexEventStream>();
@@ -276,24 +358,106 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 	};
 	private hostId: string | undefined;
 	private readonly blockId: string | null;
+	private readonly knownCatalogHostIds = new Map<string, KnownRexCatalogHost>();
+	private get server(): string | undefined {
+		return this.remote?.host;
+	}
 	private get controllerBlockId(): string {
 		if (!this.blockId)
 			throw new Error("Rex placement requires a Rex controller");
 		return this.blockId;
 	}
-	readonly remote: CoreMachine | undefined = undefined;
-	readonly reader: undefined = undefined;
+	readonly remote: CoreMachine | undefined;
 	readonly admission: CoreAdmission;
-	readonly piPeer: PiPeerTransport = this;
+	readonly piPeer: PiPeerTransport | undefined;
 
-	constructor(blockId: string | null | undefined = rexBlockId()) {
+	constructor(
+		blockId: string | null | undefined = rexBlockId(),
+		remote?: CoreMachine,
+	) {
+		if (remote) {
+			this.remote = remote;
+			this.blockId = null;
+			this.admission = new CoreAdmission("rex", remote.id);
+			this.piPeer = undefined;
+			return;
+		}
 		if (blockId === undefined)
 			throw new RexError(
 				"Rex backend requires REX_BLOCK to be set without HC_TERMINAL_SOCKET.",
 				"unavailable",
 			);
+		this.remote = undefined;
 		this.blockId = blockId;
 		this.admission = new CoreAdmission("rex", undefined);
+		this.piPeer = this.createLocalPiPeer();
+	}
+
+	rememberCatalogHostIds(
+		catalogIds: readonly string[] | undefined,
+		hostId: string,
+	): void {
+		if (!catalogIds || !hostId) return;
+		for (const id of catalogIds) {
+			const existing = this.knownCatalogHostIds.get(id);
+			this.knownCatalogHostIds.set(id, {
+				hostId,
+				...(existing?.endpointKey ? { endpointKey: existing.endpointKey } : {}),
+			});
+		}
+	}
+
+	private createLocalPiPeer(): PiPeerTransport {
+		return {
+			reader: undefined,
+			supportsContextRelay: false,
+			requestContext: (path, request, signal) =>
+				requestContext(path, request, signal),
+			readSavedSession: (path, history, signal) =>
+				this.admission.run(
+					"bulk",
+					() => readSavedNotesSession(path, signal, history),
+					signal,
+				),
+			sessionHeader: async (path, signal) => {
+				signal?.throwIfAborted();
+				return readSessionHeader(path);
+			},
+			findSavedSessions: (threadId, signal) => {
+				signal?.throwIfAborted();
+				return this.admission.run(
+					"bulk",
+					() => findSavedNotesSessions(threadId, signal),
+					signal,
+				);
+			},
+			startContextRelay: () =>
+				Promise.reject(
+					new Error("Local context routes use the controller session"),
+				),
+			contextRelayPath: () => {
+				throw new Error(
+					"Shared context relay is unavailable on the local Rex backend.",
+				);
+			},
+			sendMessage: (agent, message) =>
+				sendPeerMessage(this.peer, agent, message),
+			commands: (agent) => sendPeerCommands(this.peer, agent),
+			replyExtension: (agent, reply) =>
+				sendPeerExtensionReply(this.peer, agent, reply),
+			focus: (agent, request) => sendPeerFocus(this.peer, agent, request),
+			openFocusChannel: async (agent, request) => {
+				this.lifetime.signal.throwIfAborted();
+				const channel = await openPeerChannel(this.peer, agent, request);
+				if (this.lifetime.signal.aborted) {
+					channel.close();
+					this.lifetime.signal.throwIfAborted();
+				}
+				this.focusChannels.add(channel);
+				channel.onClose(() => this.focusChannels.delete(channel));
+				return channel;
+			},
+		};
 	}
 
 	close(): void {
@@ -305,8 +469,26 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 		this.eventStreams.clear();
 	}
 
+	private verifyRemoteHostId(status: { host_id: string }): void {
+		if (!this.remote) return;
+		const expected =
+			this.hostId ??
+			(!isProvisionalRexCatalogId(this.remote.id) ? this.remote.id : undefined);
+		if (expected && status.host_id !== expected) {
+			throw new RexError(
+				`Rex host ${JSON.stringify(this.remote.name)} reported host_id ${status.host_id} instead of expected ${expected}.`,
+				"unavailable",
+			);
+		}
+	}
+
 	async coreIdentity(): Promise<{ id: string; name: string }> {
-		const status = await rexServerStatus(this.lifetime.signal);
+		const status = await rexServerStatus(this.lifetime.signal, this.server);
+		if (this.remote) {
+			this.verifyRemoteHostId(status);
+			this.hostId = status.host_id;
+			return { id: status.host_id, name: this.remote.name };
+		}
 		if (this.blockId === null) {
 			this.hostId = status.host_id;
 			return { id: status.host_id, name: hostname() };
@@ -314,6 +496,7 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 		const sessionId = await rexResolveBlockSession(
 			this.controllerBlockId,
 			this.lifetime.signal,
+			this.server,
 		);
 		if (!sessionId) {
 			throw new RexError(
@@ -321,7 +504,11 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 				"unavailable",
 			);
 		}
-		const blocks = await rexSessionListBlocks(sessionId, this.lifetime.signal);
+		const blocks = await rexSessionListBlocks(
+			sessionId,
+			this.lifetime.signal,
+			this.server,
+		);
 		const self = blocks.find(
 			(block) => block.block_id === this.controllerBlockId,
 		);
@@ -343,107 +530,53 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 
 	private async ensureHostId(signal?: AbortSignal): Promise<string> {
 		if (this.hostId) return this.hostId;
-		const status = await rexServerStatus(signal);
+		const status = await rexServerStatus(signal, this.server);
+		this.verifyRemoteHostId(status);
 		this.hostId = status.host_id;
 		return this.hostId;
 	}
 
-	machines(): Promise<CoreMachine[]> {
-		return Promise.resolve([]);
+	async machines(): Promise<CoreMachine[]> {
+		if (this.remote) return [];
+		const hostId = await this.ensureHostId(this.lifetime.signal);
+		return discoverRexMachines(
+			hostId,
+			this.lifetime.signal,
+			this.knownCatalogHostIds,
+		);
 	}
 
 	async machineIdentity(): Promise<{ host: string; session: string }> {
 		const identity = await this.coreIdentity();
-		return { host: hostname(), session: identity.id };
+		return {
+			host: this.remote ? identity.name : hostname(),
+			session: identity.id,
+		};
 	}
 
-	requestContext(
-		path: string,
-		request: unknown,
-		signal?: AbortSignal,
-	): Promise<unknown> {
-		return requestContext(path, request, signal);
-	}
-
-	async readSavedSession(
-		path: string,
-		history: boolean,
-		signal?: AbortSignal,
-	): Promise<unknown> {
-		return this.admission.run(
-			"bulk",
-			() => readSavedNotesSession(path, signal, history),
-			signal,
-		);
-	}
-
-	async sessionHeader(
-		path: string,
-		signal?: AbortSignal,
-	): Promise<{ id: string; cwd: string }> {
-		signal?.throwIfAborted();
-		return readSessionHeader(path);
-	}
-
-	async findSavedSessions(
-		threadId: string,
-		signal?: AbortSignal,
-	): Promise<unknown> {
-		signal?.throwIfAborted();
-		return this.admission.run(
-			"bulk",
-			() => findSavedNotesSessions(threadId, signal),
-			signal,
-		);
-	}
-
-	startContextRelay(): Promise<void> {
-		return Promise.reject(
-			new Error("Local context routes use the controller session"),
-		);
-	}
-
-	contextRelayPath(): string {
-		throw new Error(
-			"Shared context relay is unavailable on the local Rex backend.",
-		);
-	}
-
-	directory(): Promise<string> {
-		return Promise.reject(
-			new Error("Use local directory resolution on the local Rex backend"),
-		);
-	}
-
-	sendMessage(agent: PaneInfo, message: PeerMessage) {
-		return sendPeerMessage(this.peer, agent, message);
-	}
-
-	commands(agent: PaneInfo) {
-		return sendPeerCommands(this.peer, agent);
-	}
-
-	replyExtension(agent: PaneInfo, reply: ExtensionReply) {
-		return sendPeerExtensionReply(this.peer, agent, reply);
-	}
-
-	focus(agent: PaneInfo, request: FocusRequest): Promise<unknown> {
-		return sendPeerFocus(this.peer, agent, request);
-	}
-
-	async openFocusChannel(
-		agent: PaneInfo,
-		request: FocusRequest,
-	): Promise<PeerChannel> {
-		this.lifetime.signal.throwIfAborted();
-		const channel = await openPeerChannel(this.peer, agent, request);
-		if (this.lifetime.signal.aborted) {
-			channel.close();
-			this.lifetime.signal.throwIfAborted();
+	async directory(
+		value: string | undefined,
+		fallback: string,
+	): Promise<string> {
+		if (!this.remote) {
+			throw new Error(
+				"Use local directory resolution on the local Rex backend",
+			);
 		}
-		this.focusChannels.add(channel);
-		channel.onClose(() => this.focusChannels.delete(channel));
-		return channel;
+		const trimmed = value?.trim();
+		if (!trimmed || trimmed === "~") return fallback || "~";
+		// oxlint-disable-next-line no-control-regex -- Reject control characters in remote directory paths.
+		if (/[\u0000-\u001f\u007f]/.test(trimmed)) {
+			throw new Error(
+				"Remote Rex working directory cannot contain control characters",
+			);
+		}
+		if (!trimmed.startsWith("/")) {
+			throw new Error(
+				`Remote Rex cwd must be an absolute path or omitted for the remote home directory (got ${JSON.stringify(trimmed)})`,
+			);
+		}
+		return trimmed;
 	}
 
 	private async buildPane(
@@ -459,10 +592,12 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 		if (binding) {
 			const [statusResult, pwdResult] = await Promise.allSettled([
 				rexBlockCall(sessionId, block.block_id, "program_status", undefined, {
+					...(this.server ? { server: this.server } : {}),
 					timeoutMs: 5_000,
 					...(signal ? { signal } : {}),
 				}),
 				rexBlockCall(sessionId, block.block_id, "pwd", undefined, {
+					...(this.server ? { server: this.server } : {}),
 					timeoutMs: 5_000,
 					...(signal ? { signal } : {}),
 				}),
@@ -509,14 +644,18 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 	): Promise<SessionSnapshot> {
 		const hostId = await this.ensureHostId(signal);
 		const [bindings, externalBindings, sessions] = await Promise.all([
-			readAllRexBlockBindings(hostId),
-			readAllRexExternalBindings(hostId),
-			rexSessionList(signal),
+			this.remote
+				? Promise.resolve(new Map<string, RexBlockBinding>())
+				: readAllRexBlockBindings(hostId),
+			this.remote
+				? Promise.resolve(new Map<string, RexExternalBinding>())
+				: readAllRexExternalBindings(hostId),
+			rexSessionList(signal, this.server),
 		]);
 		const views = await Promise.all(
 			sessions.map(async (session) => {
 				try {
-					return await rexSessionView(session.session_id, signal);
+					return await rexSessionView(session.session_id, signal, this.server);
 				} catch (error) {
 					if (error instanceof RexError && error.kind === "session_not_found")
 						return undefined;
@@ -550,7 +689,11 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 										block.block_id,
 										"process",
 										undefined,
-										{ timeoutMs: 5000, ...(signal ? { signal } : {}) },
+										{
+											...(this.server ? { server: this.server } : {}),
+											timeoutMs: 5000,
+											...(signal ? { signal } : {}),
+										},
 									).catch((error) => {
 										if (
 											error instanceof RexError &&
@@ -601,21 +744,33 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 	async getAgent(target: string, signal?: AbortSignal): Promise<PaneInfo> {
 		const hostId = await this.ensureHostId(signal);
 		if (isRexBlockId(target)) {
-			const sessionId = await rexResolveBlockSession(target, signal);
+			const sessionId = await rexResolveBlockSession(
+				target,
+				signal,
+				this.server,
+			);
 			if (!sessionId)
 				throw new RexError(
 					`No live Rex block matches ${JSON.stringify(target)}`,
 					"not_found",
 				);
 			const [view, binding, externalBinding] = await Promise.all([
-				rexSessionView(sessionId, signal),
-				readRexBlockBinding(target, hostId),
-				readRexExternalBinding(target, hostId),
+				rexSessionView(sessionId, signal, this.server),
+				this.remote
+					? Promise.resolve(undefined)
+					: readRexBlockBinding(target, hostId),
+				this.remote
+					? Promise.resolve(undefined)
+					: readRexExternalBinding(target, hostId),
 			]);
 			const located = findBlockInView(view, target);
 			let block = located?.block;
 			if (!block) {
-				const blocks = await rexSessionListBlocks(sessionId, signal);
+				const blocks = await rexSessionListBlocks(
+					sessionId,
+					signal,
+					this.server,
+				);
 				block = blocks.find((entry) => entry.block_id === target);
 			}
 			if (!block)
@@ -625,7 +780,9 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 				);
 			if (block.host_id && block.host_id !== hostId)
 				throw new RexError(
-					`Rex block ${JSON.stringify(target)} does not belong to the local host`,
+					this.remote
+						? `Rex block ${JSON.stringify(target)} does not belong to remote host ${JSON.stringify(this.remote.name)}`
+						: `Rex block ${JSON.stringify(target)} does not belong to the local host`,
 					"not_found",
 				);
 			return this.buildPane(sessionId, block, binding, externalBinding, signal);
@@ -661,6 +818,11 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 	}
 
 	private async getPeerTerminal(blockId: string) {
+		if (this.remote) {
+			throw new Error(
+				`Remote Rex host ${JSON.stringify(this.remote.name)} does not support Pi peer transport.`,
+			);
+		}
 		if (!isRexBlockId(blockId))
 			throw new Error("Use an exact Rex block ID from this machine");
 		const hostId = await this.ensureHostId();
@@ -702,13 +864,15 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 		sessionHint?: string,
 	): Promise<{ text: string; truncated: boolean }> {
 		const sessionId =
-			sessionHint ?? (await rexResolveBlockSession(blockId, signal));
+			sessionHint ??
+			(await rexResolveBlockSession(blockId, signal, this.server));
 		if (!sessionId)
 			throw new RexError(
 				`No live Rex block matches ${JSON.stringify(blockId)}`,
 				"not_found",
 			);
 		const raw = await rexCapture(sessionId, blockId, {
+			...(this.server ? { server: this.server } : {}),
 			timeoutMs: 10_000,
 			...(signal ? { signal } : {}),
 		});
@@ -726,7 +890,11 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 		await rexApiCall(
 			"session.focus_block",
 			{ session_id: sessionId, block_id: blockId },
-			{ sessionId, timeoutMs: 5_000 },
+			{
+				...(this.server ? { server: this.server } : {}),
+				sessionId,
+				timeoutMs: 5_000,
+			},
 		);
 	}
 
@@ -737,7 +905,8 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 		sessionHint?: string,
 	): Promise<void> {
 		const sessionId =
-			sessionHint ?? (await rexResolveBlockSession(blockId, signal));
+			sessionHint ??
+			(await rexResolveBlockSession(blockId, signal, this.server));
 		if (!sessionId) throw new Error("Worker pane not found");
 		const data =
 			input.kind === "key"
@@ -752,7 +921,10 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 			blockId,
 			"write",
 			{ data },
-			{ ...(signal ? { signal } : {}) },
+			{
+				...(this.server ? { server: this.server } : {}),
+				...(signal ? { signal } : {}),
+			},
 		);
 	}
 
@@ -762,10 +934,15 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 	}
 
 	async closeTerminal(blockId: string, signal?: AbortSignal): Promise<void> {
-		const sessionId = await rexResolveBlockSession(blockId, signal);
-		if (sessionId) await rexCloseBlock(sessionId, blockId, signal);
-		owned.delete(blockId);
-		await removeRexExternalBinding(blockId).catch(() => undefined);
+		const sessionId = await rexResolveBlockSession(
+			blockId,
+			signal,
+			this.server,
+		);
+		if (sessionId) await rexCloseBlock(sessionId, blockId, signal, this.server);
+		untrackOwnedBlock(blockId, this.remote, this.hostId);
+		if (!this.remote)
+			await removeRexExternalBinding(blockId).catch(() => undefined);
 	}
 
 	async probeProcess(
@@ -774,17 +951,24 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 		hostId?: string,
 	): Promise<ProcessProbe> {
 		if (!target) return { status: "unknown" };
-		const initial = await resolveRexSessionForProbe(target, signal);
+		const initial = await resolveRexSessionForProbe(
+			target,
+			signal,
+			this.server,
+		);
 		if (initial.status !== "resolved") return initial;
 		let sessionId = initial.sessionId;
 		for (let attempt = 0; attempt < 2; attempt += 1) {
 			try {
 				const [processInfo, blocks] = await Promise.all([
 					rexBlockCall(sessionId, target, "process", undefined, {
+						...(this.server ? { server: this.server } : {}),
 						timeoutMs: 5_000,
 						...(signal ? { signal } : {}),
 					}),
-					hostId ? rexSessionListBlocks(sessionId, signal) : undefined,
+					hostId
+						? rexSessionListBlocks(sessionId, signal, this.server)
+						: undefined,
 				]);
 				if (blocks) {
 					const block = blocks.find((entry) => entry.block_id === target);
@@ -797,7 +981,11 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 				if (!isRexNotFound(error) || attempt > 0)
 					return { status: "unknown", error };
 				// Stale session is not proof of exit after a block move; re-resolve the target.
-				const retry = await resolveRexSessionForProbe(target, signal);
+				const retry = await resolveRexSessionForProbe(
+					target,
+					signal,
+					this.server,
+				);
 				if (retry.status === "exited") return { status: "exited" };
 				if (retry.status !== "resolved" || retry.sessionId === sessionId)
 					return retry.status === "unknown"
@@ -821,43 +1009,93 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 		external?: ResolvedHarness,
 	): Promise<StartedAgent> {
 		signal?.throwIfAborted();
-		const placement = params.placement ?? "terminal";
-		if (placement !== "new_tab" && placement !== "terminal")
+		if (this.remote && !external) {
 			throw new UnstartedAgentLaunchError(
-				"Choose terminal or new_tab placement for Rex",
+				`Remote Rex host ${JSON.stringify(this.remote.name)} does not support spawning Pi workers. Use Herdr Core for remote Pi workers, or spawn an external worker (AGY/Claude).`,
 			);
-		const hostId = await this.ensureHostId(signal);
+		}
+		const placement = params.placement ?? "terminal";
+		if (
+			this.remote
+				? placement !== "new_tab" &&
+					placement !== "terminal" &&
+					placement !== "new_workspace"
+				: placement !== "new_tab" && placement !== "terminal"
+		)
+			throw new UnstartedAgentLaunchError(
+				this.remote
+					? "Choose terminal, new_tab, or new_workspace placement for remote Rex"
+					: "Choose terminal or new_tab placement for Rex",
+			);
+		// Re-verify remote host identity before placing a new worker so a reassigned
+		// catalogue label cannot launch on a different server.
+		const hostId = this.remote
+			? await (async () => {
+					const status = await rexServerStatus(signal, this.server);
+					this.verifyRemoteHostId(status);
+					this.hostId = status.host_id;
+					return status.host_id;
+				})()
+			: await this.ensureHostId(signal);
 		const harness = external ?? {
 			kind: "pi" as const,
 			command: [await piExecutable(cwd), ...args],
 		};
 		signal?.throwIfAborted();
-		const blockNode = {
-			block: {
-				flavor: REX_SHELL_FLAVOR,
-				label: params.name,
-				options: {
-					// The terminal flavor is the PTY. A login shell's interactive startup can prompt before Pi.
-					shell: "none",
-					command: harness.command,
-					cwd,
-					// Rex persists block options. Never copy the controller environment.
-					env: {
-						PATH: process.env["PATH"],
-						SHEPHERDR_STOP_PREFIX: external?.stopPrefix ?? null,
-						HC_TERMINAL_SOCKET: null,
-						HC_TERMINAL_ID: null,
+		const remoteExplicitCwd =
+			this.remote && cwd && cwd !== "~" ? cwd : undefined;
+		const blockNode = this.remote
+			? {
+					block: {
+						flavor: REX_SHELL_FLAVOR,
+						label: params.name,
+						options: {
+							// Let the remote login shell resolve PATH without running interactive startup prompts.
+							login: true,
+							interactive: false,
+							command: harness.command,
+							...(remoteExplicitCwd ? { cwd: remoteExplicitCwd } : {}),
+							// Never copy local PATH or store secrets in persisted Rex block options.
+							env: {
+								...(external?.env ?? {}),
+								SHEPHERDR_STOP_PREFIX: null,
+								HC_TERMINAL_SOCKET: null,
+								HC_TERMINAL_ID: null,
+							},
+							size: { columns: 120, rows: 40 },
+							exit: { on_completion: false },
+						},
 					},
-					size: { columns: 120, rows: 40 },
-					exit: { on_completion: false },
-				},
-			},
-		};
+				}
+			: {
+					block: {
+						flavor: REX_SHELL_FLAVOR,
+						label: params.name,
+						options: {
+							// The terminal flavor is the PTY. A login shell's interactive startup can prompt before Pi.
+							shell: "none",
+							command: harness.command,
+							cwd,
+							// Rex persists block options. Never copy the controller environment.
+							env: {
+								PATH: process.env["PATH"],
+								...(external?.env ?? {}),
+								SHEPHERDR_STOP_PREFIX: external?.stopPrefix ?? null,
+								HC_TERMINAL_SOCKET: null,
+								HC_TERMINAL_ID: null,
+							},
+							size: { columns: 120, rows: 40 },
+							exit: { on_completion: false },
+						},
+					},
+				};
 		const { sessionId, blockId } = await this.enqueueAgentsPlacement(
 			async () => {
 				this.lifetime.signal.throwIfAborted();
+				signal?.throwIfAborted();
 				const placed = await this.placeWorker(blockNode, params, signal);
-				if (!params.outliveParent) owned.add(placed.blockId);
+				if (!params.outliveParent)
+					trackOwnedBlock(placed.blockId, this.remote, hostId);
 				return placed;
 			},
 		);
@@ -903,9 +1141,13 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 		params: StartAgentParams,
 		signal?: AbortSignal,
 	): Promise<{ sessionId: string; blockId: string }> {
+		if (this.remote) {
+			return this.placeRemoteWorker(blockNode, params, signal);
+		}
 		const sessionId = await rexResolveBlockSession(
 			this.controllerBlockId,
 			signal,
+			this.server,
 		);
 		if (!sessionId) {
 			throw new RexError(
@@ -987,6 +1229,163 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 		return { sessionId, blockId: ids[0]! };
 	}
 
+	private async placeRemoteWorker(
+		blockNode: Record<string, unknown>,
+		params: StartAgentParams,
+		signal?: AbortSignal,
+	): Promise<{ sessionId: string; blockId: string }> {
+		const serverOptions = {
+			...(this.server ? { server: this.server } : {}),
+			timeoutMs: 10_000,
+		};
+		const requested = params.workspace?.trim();
+		if (params.placement === "new_workspace") {
+			signal?.throwIfAborted();
+			const created = await rexApiCall(
+				"session.create",
+				{
+					label: requested || params.name,
+					initial_windows: [{ window_label: params.name, layout: blockNode }],
+				},
+				serverOptions,
+			);
+			const placed = extractCreatedSessionBlock(created);
+			if (!placed) {
+				throw new Error(
+					`Remote Rex host ${JSON.stringify(this.remote?.name)} did not return a session and block ID.`,
+				);
+			}
+			return placed;
+		}
+		const sessions = await rexSessionList(signal, this.server);
+		let targetSession: (typeof sessions)[number] | undefined;
+		if (requested) {
+			targetSession = sessions.find(
+				(session) => session.session_id === requested,
+			);
+			if (!targetSession) {
+				const labelMatches = sessions.filter(
+					(session) => session.label === requested,
+				);
+				if (labelMatches.length > 1) {
+					throw new UnstartedAgentLaunchError(
+						`Ambiguous Rex workspace label ${JSON.stringify(requested)} on ${JSON.stringify(this.remote?.name)}; specify a session ID (${labelMatches.map((s) => s.session_id).join(", ")}).`,
+					);
+				}
+				targetSession = labelMatches[0];
+			}
+		} else {
+			targetSession = sessions[0];
+		}
+		if (requested && !targetSession) {
+			throw new UnstartedAgentLaunchError(
+				`No Rex session matches workspace ${JSON.stringify(requested)} on ${JSON.stringify(this.remote?.name)}`,
+			);
+		}
+		if (!targetSession) {
+			signal?.throwIfAborted();
+			const created = await rexApiCall(
+				"session.create",
+				{
+					label: "shepherdr",
+					initial_windows: [{ window_label: params.name, layout: blockNode }],
+				},
+				serverOptions,
+			);
+			const placed = extractCreatedSessionBlock(created);
+			if (!placed) {
+				throw new Error(
+					`Remote Rex host ${JSON.stringify(this.remote?.name)} did not create a session for the worker.`,
+				);
+			}
+			return placed;
+		}
+		const sessionId = targetSession.session_id;
+		if (params.placement === "new_tab") {
+			signal?.throwIfAborted();
+			const created = await rexApiCall(
+				"session.new_window",
+				{
+					session_id: sessionId,
+					window_label: params.name,
+					focus: false,
+					layout: blockNode,
+				},
+				{ ...serverOptions, sessionId },
+			);
+			const windowId = created["window_id"];
+			const ids = extractBlockIds(created);
+			if (typeof windowId !== "string" || !windowId || ids.length === 0) {
+				throw new Error(
+					`Remote Rex host ${JSON.stringify(this.remote?.name)} did not create the worker tab.`,
+				);
+			}
+			return { sessionId, blockId: ids[0]! };
+		}
+		const view = await rexSessionView(sessionId, signal, this.server);
+		const targetWindow = (view.windows ?? []).find(
+			(win) => win.tiled_blocks.length > 0,
+		);
+		if (!targetWindow) {
+			signal?.throwIfAborted();
+			const created = await rexApiCall(
+				"session.new_window",
+				{
+					session_id: sessionId,
+					window_label: params.name,
+					focus: false,
+					layout: blockNode,
+				},
+				{ ...serverOptions, sessionId },
+			);
+			const ids = extractBlockIds(created);
+			if (ids.length === 0) {
+				throw new Error(
+					`Remote Rex host ${JSON.stringify(this.remote?.name)} did not create the worker block.`,
+				);
+			}
+			return { sessionId, blockId: ids[0]! };
+		}
+		if (targetWindow.tiled_zoomed_block_id) {
+			await rexApiCall(
+				"session.zoom_block",
+				{
+					session_id: sessionId,
+					window_id: targetWindow.window_id,
+					zoom: false,
+				},
+				{ ...serverOptions, sessionId, ...(signal ? { signal } : {}) },
+			);
+		}
+		const anchor = largestBlock(targetWindow.tiled_blocks);
+		if (!anchor) {
+			throw new Error("Remote Rex window has no tiled pane to split.");
+		}
+		const width = anchor.rect[2];
+		const height = anchor.rect[3];
+		signal?.throwIfAborted();
+		const result = await rexApiCall(
+			"session.new_split",
+			{
+				session_id: sessionId,
+				anchor_id: anchor.block_id,
+				direction: width >= height ? "horizontal" : "vertical",
+				side: "after",
+				ratio: 0.5,
+				focus: false,
+				layout: blockNode,
+			},
+			{ ...serverOptions, sessionId },
+		);
+		const ids = extractBlockIds(result);
+		if (ids.length === 0) {
+			throw new Error(
+				`Remote Rex host ${JSON.stringify(this.remote?.name)} launch returned no block ID.`,
+			);
+		}
+		return { sessionId, blockId: ids[0]! };
+	}
+
 	private async waitExternal(
 		blockId: string,
 		sessionId: string,
@@ -1003,7 +1402,11 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 				blockId,
 				"process",
 				undefined,
-				{ timeoutMs: 5_000, ...(signal ? { signal } : {}) },
+				{
+					...(this.server ? { server: this.server } : {}),
+					timeoutMs: 5_000,
+					...(signal ? { signal } : {}),
+				},
 			).catch((error) => {
 				if (signal?.aborted) throw signal.reason;
 				if (isRexNotFound(error)) {
@@ -1021,13 +1424,15 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 			const child = processInfo?.["child"];
 			if (isPlainObject(child) && isPositiveSafeInt(child["pid"])) {
 				const pid = child["pid"];
-				await publishRexExternalBinding({
-					blockId,
-					hostId,
-					harness,
-					...(name ? { name } : {}),
-					pid,
-				});
+				if (!this.remote) {
+					await publishRexExternalBinding({
+						blockId,
+						hostId,
+						harness,
+						...(name ? { name } : {}),
+						pid,
+					});
+				}
 				return {
 					agent: {
 						pane_id: blockId,
@@ -1240,6 +1645,7 @@ export class RexConnection implements BackendConnection, PiPeerTransport {
 			return !exitOnly;
 		};
 		const stream = spawnRexEvents({
+			...(this.server ? { server: this.server } : {}),
 			...(signal ? { signal } : {}),
 			onEvent: (event) => {
 				if (!closed && shouldNotify(event)) onChange();

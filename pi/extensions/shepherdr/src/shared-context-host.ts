@@ -48,7 +48,11 @@ function savedContextLoader(fleet: AgentFleet): SavedSessionLoader {
 				signal?.throwIfAborted();
 				const locations: SavedSessionLocator[] = [];
 				const unavailable = machines
-					.filter((machine) => machine.status !== "connected")
+					.filter(
+						(machine) =>
+							machine.status !== "connected" &&
+							machine.supportsPiPeer !== false,
+					)
 					.map((machine) => machine.label ?? machine.id);
 				for (const [index, result] of results.entries()) {
 					if (result.status === "rejected") {

@@ -5,7 +5,11 @@ import type {
 	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { prepareAgyPrompt } from "./agy-ready.js";
-import { resolveHarness } from "./harness.js";
+import {
+	resolveHarness,
+	resolveRemoteHarness,
+	validateRemoteHubConfig,
+} from "./harness.js";
 import {
 	readExternalProcessIdentity,
 	reconcileExternalTurns,
@@ -81,6 +85,9 @@ export async function spawnAgent(
 			`unknown agent_type ${JSON.stringify(profileName)}; available: ${[...profiles.keys()].join(", ")}`,
 		);
 	}
+	if (profile.harness === "pi") {
+		requirePiPeer(runtime.client);
+	}
 	const label = required(params.label, "label");
 	const reservation = await reserveAgentName(runtime, label, params.name);
 	const { name } = reservation;
@@ -139,18 +146,40 @@ export async function spawnAgent(
 		const agentArgs = profileAgentArgs(profile);
 		const blocking = shouldBlockAgentSpawn(profile.blocking, params.blocking);
 		if (profile.harness !== "pi") {
-			if (!runtime.local || blocking || input.startsWith("/"))
+			const remoteRex = !runtime.local && runtime.client.kind === "rex";
+			if (blocking || input.startsWith("/"))
 				throw new Error(
-					"External workers require a local, non-blocking task without Pi commands",
+					"External workers require a non-blocking task without Pi commands",
+				);
+			if (!runtime.local && !remoteRex)
+				throw new Error(
+					"External workers on remote machines are supported on Rex hosts with a reachable Agent Comms Hub only",
 				);
 			const backend = runtime.client.kind;
-			const stopId = crypto.randomUUID();
-			const prefix = stopPrefix(ctx, stopId);
 			const sessionFile = ctx.sessionManager.getSessionFile();
-			const peerCliPath = sessionFile
-				? fileURLToPath(new URL("./external-peer-cli.mjs", import.meta.url))
-				: undefined;
-			const harness = await resolveHarness(profile, cwd, prefix, peerCliPath);
+			let stopId: string | undefined;
+			let prefix: string | undefined;
+			let peerCliPath: string | undefined;
+			let harness: Awaited<ReturnType<typeof resolveHarness>>;
+			if (remoteRex) {
+				if (!board.serverEnabled(ctx)) {
+					throw new Error(
+						"Remote external workers require server Board mode with a reachable non-loopback Agent Comms Hub.",
+					);
+				}
+				const hub = validateRemoteHubConfig(board.serverConfig(ctx));
+				harness = resolveRemoteHarness(profile, cwd, hub);
+			} else {
+				stopId = crypto.randomUUID();
+				prefix = stopPrefix(ctx, stopId);
+				peerCliPath = sessionFile
+					? fileURLToPath(new URL("./external-peer-cli.mjs", import.meta.url))
+					: undefined;
+				harness = await resolveHarness(profile, cwd, prefix, peerCliPath);
+			}
+			const targetMachineId = runtime.local
+				? fleet.localMachine()
+				: runtime.machine;
 			const assignment = await prepareExternalAssignment(
 				pi,
 				ctx,
@@ -158,9 +187,10 @@ export async function spawnAgent(
 				name,
 				profile.harness,
 				backend,
-				fleet.localMachine(),
+				targetMachineId,
 				boardThreadId,
 				peerCliPath,
+				remoteRex,
 			);
 			const linked = assignment.thread !== undefined;
 			const prompt = [
@@ -181,7 +211,7 @@ export async function spawnAgent(
 					"AGY terminal prompts cannot contain escape characters",
 				);
 			let cleanupPeerDescriptor: (() => Promise<void>) | undefined;
-			if (sessionFile) {
+			if (!remoteRex && sessionFile && prefix && stopId) {
 				cleanupPeerDescriptor = await writeExternalPeerDescriptor(
 					prefix,
 					stopId,
@@ -264,7 +294,7 @@ export async function spawnAgent(
 				}
 				recorded = assignment.record(started.id, stopId, identity);
 				if (!recorded) await cleanupPeerDescriptor?.().catch(() => undefined);
-				if (recorded) reconcileExternalTurns(pi);
+				if (recorded && !remoteRex) reconcileExternalTurns(pi);
 			}
 			return toolResult({
 				spawned: true,
@@ -277,7 +307,9 @@ export async function spawnAgent(
 					? { board_thread_id: assignment.thread }
 					: {}),
 				next: recorded
-					? "Acceptance unconfirmed. Hooks deliver final replies. Send message for direct updates or Board for shared discussion."
+					? remoteRex
+						? "Acceptance unconfirmed. Coordinate via the linked Agent Comms Board thread or read visible/recent terminal output."
+						: "Acceptance unconfirmed. Hooks deliver final replies. Send message for direct updates or Board for shared discussion."
 					: "Parent changed. No assignment recorded. Inspect the terminal.",
 			});
 		}

@@ -199,10 +199,22 @@ export function resolveCommsClientConnection(overrides?: {
 	const saved = readCommsClientConfig();
 	const url = explicitUrl ?? saved?.url;
 	if (!url) return undefined;
+	const normalizedUrl = normalizeServerUrl(url);
+	// Never pair saved credentials or board defaults with a different overridden Hub URL.
+	const savedMatchesUrl = saved?.url === normalizedUrl;
 	const token =
-		overrides?.token ?? nonEmptyEnv("AGENT_COMMS_TOKEN") ?? saved?.token;
+		overrides?.token ??
+		nonEmptyEnv("AGENT_COMMS_TOKEN") ??
+		(savedMatchesUrl ? saved?.token : undefined);
+	const envBoardId = process.env["AGENT_COMMS_BOARD_ID"];
+	// Explicit empty AGENT_COMMS_BOARD_ID="" selects the Hub default board without saved fallback.
 	const boardId =
-		overrides?.boardId ?? nonEmptyEnv("AGENT_COMMS_BOARD_ID") ?? saved?.boardId;
+		overrides?.boardId ??
+		(envBoardId !== undefined
+			? envBoardId.trim() || undefined
+			: savedMatchesUrl
+				? saved?.boardId
+				: undefined);
 	const author =
 		overrides?.author ?? nonEmptyEnv("AGENT_COMMS_AUTHOR") ?? saved?.author;
 	if (boardId !== undefined && !BOARD_ID_PATTERN.test(boardId))
@@ -212,7 +224,7 @@ export function resolveCommsClientConnection(overrides?: {
 			"Author label must be 1-64 letters, digits, underscores or hyphens",
 		);
 	return {
-		url: normalizeServerUrl(url),
+		url: normalizedUrl,
 		...(token ? { token } : {}),
 		...(boardId ? { boardId } : {}),
 		...(author ? { author } : {}),

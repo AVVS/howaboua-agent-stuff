@@ -62,6 +62,7 @@ function assignmentInstructions(
 	harness: ExternalHarness,
 	thread: string | undefined,
 	peerCliPath?: string,
+	remote = false,
 ) {
 	const directLines = peerCliPath
 		? [
@@ -92,7 +93,11 @@ function assignmentInstructions(
 		"Use the explicit Agent Comms session reference provided by your stock agent-comms hook.",
 		`Shared discussion: Board thread ${thread}. Use it for peer coordination and read it when relevant. Do not close it.`,
 		...directLines,
-		"End your turn with the result or blocker in your final answer. No separate completion post is needed.",
+		remote
+			? "Post your final result or blocker to Board thread " +
+				thread +
+				" and summarize it in your final answer."
+			: "End your turn with the result or blocker in your final answer. No separate completion post is needed.",
 	].join("\n");
 }
 
@@ -106,12 +111,13 @@ export async function prepareExternalAssignment(
 	machine: string,
 	requested?: string,
 	peerCliPath?: string,
+	remote = false,
 ): Promise<{
 	thread: string | undefined;
 	instructions: string;
 	record(
 		terminal: string,
-		stopId: string,
+		stopId: string | undefined,
 		identity?: ExternalProcessIdentity,
 	): boolean;
 }> {
@@ -155,10 +161,11 @@ export async function prepareExternalAssignment(
 			harness,
 			thread,
 			peerCliPath,
+			remote,
 		),
 		record(
 			terminal: string,
-			stopId: string,
+			stopId: string | undefined,
 			identity?: ExternalProcessIdentity,
 		) {
 			if (
@@ -169,8 +176,7 @@ export async function prepareExternalAssignment(
 				return false;
 			pi.appendEntry(ENTRY, {
 				parent,
-				stopId,
-				direct: true,
+				...(stopId !== undefined ? { stopId, direct: true } : {}),
 				terminal,
 				name,
 				harness,
@@ -276,6 +282,7 @@ export function externalAssignments(
 	ctx: ExtensionContext,
 	backend: ExternalBackend,
 	machine: string,
+	includeLegacy = true,
 ): Map<string, ExternalAssignment> {
 	const parent = ctx.sessionManager.getSessionId();
 	const assignments = new Map<string, ExternalAssignment>();
@@ -305,6 +312,7 @@ export function externalAssignments(
 		const name = record["name"];
 		if (typeof terminal !== "string" || typeof name !== "string") continue;
 		if (entry.customType === LEGACY_ENTRY) {
+			if (!includeLegacy) continue;
 			const thread = record["thread"];
 			if (typeof thread !== "string") continue;
 			assignments.set(terminal, { name, harness: "agy", thread });

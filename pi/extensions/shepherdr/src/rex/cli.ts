@@ -20,6 +20,13 @@ export interface RexServerStatus {
 	api_revision: number;
 }
 
+export interface RexHostCatalogueEntry {
+	id: string;
+	label: string;
+	endpoints: string[];
+	host_id?: string;
+}
+
 export interface RexSessionSummary {
 	session_id: string;
 	label: string;
@@ -126,7 +133,7 @@ function classifyRexFailure(stderr: string): RexErrorKind | undefined {
 	if (/\bcode=session_not_found\b/.test(stderr)) return "session_not_found";
 	if (/\bcode=not_found\b/.test(stderr)) return "not_found";
 	if (
-		/ENOENT|ECONNREFUSED|no such file|not running|could not connect|autostart/i.test(
+		/ENOENT|ECONNREFUSED|connection refused|could not be reached|connecting to rex server|no such host|dial (?:unix|tcp)|no such file|not running|could not connect|autostart/i.test(
 			stderr,
 		)
 	)
@@ -139,12 +146,31 @@ function formatTimeoutArg(timeoutMs: number): string {
 	return `--timeout=${seconds}s`;
 }
 
+function formatServerArg(server: string): string {
+	const trimmed = server.trim();
+	// oxlint-disable-next-line no-control-regex -- Reject control characters in Rex server selectors.
+	if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+		throw new RexError("Invalid Rex server selector", "unavailable");
+	}
+	return `--server=${trimmed}`;
+}
+
 export function runRex(
 	args: string[],
-	options: { timeoutMs?: number; signal?: AbortSignal; input?: string } = {},
+	options: {
+		server?: string;
+		timeoutMs?: number;
+		signal?: AbortSignal;
+		input?: string;
+	} = {},
 ): Promise<string> {
 	const timeoutMs = options.timeoutMs ?? DEFAULT_REX_TIMEOUT_MS;
-	const fullArgs = [...args, "--autostart=false", formatTimeoutArg(timeoutMs)];
+	const fullArgs = [
+		...(options.server ? [formatServerArg(options.server)] : []),
+		...args,
+		"--autostart=false",
+		formatTimeoutArg(timeoutMs),
+	];
 	return new Promise((resolve, reject) => {
 		if (options.signal?.aborted) {
 			reject(options.signal.reason ?? new RexError("Rex command cancelled"));
@@ -239,7 +265,12 @@ export function runRex(
 
 async function runRexJson(
 	args: string[],
-	options: { timeoutMs?: number; signal?: AbortSignal; input?: string } = {},
+	options: {
+		server?: string;
+		timeoutMs?: number;
+		signal?: AbortSignal;
+		input?: string;
+	} = {},
 ): Promise<unknown> {
 	const raw = await runRex(args, options);
 	const trimmed = raw.trim();
@@ -259,6 +290,7 @@ export async function rexApiCall(
 	method: string,
 	params?: Record<string, unknown>,
 	options: {
+		server?: string;
 		sessionId?: string;
 		timeoutMs?: number;
 		signal?: AbortSignal;
@@ -281,7 +313,7 @@ export async function rexBlockCall(
 	blockId: string,
 	method: string,
 	params?: Record<string, unknown>,
-	options: { timeoutMs?: number; signal?: AbortSignal } = {},
+	options: { server?: string; timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<Record<string, unknown>> {
 	const args = ["block", "call", "-s", sessionId, "-b", blockId, method];
 	if (params === undefined) return asRecord(await runRexJson(args, options));
@@ -296,24 +328,72 @@ export async function rexBlockCall(
 export async function rexCapture(
 	sessionId: string,
 	blockId: string,
-	options: { timeoutMs?: number; signal?: AbortSignal } = {},
+	options: { server?: string; timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<string> {
 	return runRex(["capture", "-s", sessionId, "-b", blockId, "--trim"], options);
 }
 
+export async function rexHostsList(
+	signal?: AbortSignal,
+): Promise<RexHostCatalogueEntry[]> {
+	const result = asRecord(
+		await runRexJson(["hosts", "list", "--json"], {
+			timeoutMs: 5_000,
+			...(signal ? { signal } : {}),
+		}),
+	);
+	const hosts = result["hosts"];
+	if (!Array.isArray(hosts)) return [];
+	return hosts.flatMap((entry) => {
+		const wrapper = asRecord(entry);
+		const host = asRecord(wrapper["host"]);
+		const id = host["id"];
+		const label = host["label"];
+		if (
+			typeof id !== "string" ||
+			!id.trim() ||
+			typeof label !== "string" ||
+			!label.trim()
+		)
+			return [];
+		const endpointsRaw = host["endpoints"];
+		const endpoints = Array.isArray(endpointsRaw)
+			? endpointsRaw.filter(
+					(value): value is string =>
+						typeof value === "string" && value.trim().length > 0,
+				)
+			: [];
+		return [
+			{
+				id: id.trim(),
+				label: label.trim(),
+				endpoints,
+				...(typeof host["host_id"] === "string" && host["host_id"].trim()
+					? { host_id: host["host_id"].trim() }
+					: {}),
+			},
+		];
+	});
+}
+
 export async function rexServerStatus(
 	signal?: AbortSignal,
+	server?: string,
+	timeoutMs = 5_000,
 ): Promise<RexServerStatus> {
 	let status: Record<string, unknown>;
 	try {
 		status = await rexApiCall("server.status", undefined, {
-			timeoutMs: 5_000,
+			timeoutMs,
+			...(server ? { server } : {}),
 			...(signal ? { signal } : {}),
 		});
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error);
 		throw new RexError(
-			`Shepherdr could not connect to Rex: ${reason}. Start Rex and run /herdr to retry.`,
+			server
+				? `Shepherdr could not connect to Rex host ${JSON.stringify(server)}: ${reason}.`
+				: `Shepherdr could not connect to Rex: ${reason}. Start Rex and run /herdr to retry.`,
 			"unavailable",
 			{ cause: error },
 		);
@@ -321,14 +401,18 @@ export async function rexServerStatus(
 	const revision = status["api_revision"];
 	if (typeof revision !== "number" || revision < MIN_REX_API_REVISION) {
 		throw new RexError(
-			`Shepherdr requires Rex API revision ${MIN_REX_API_REVISION} or newer (found ${typeof revision === "number" ? revision : "none"}). Update Rex and restart Pi.`,
+			server
+				? `Rex host ${JSON.stringify(server)} requires Rex API revision ${MIN_REX_API_REVISION} or newer (found ${typeof revision === "number" ? revision : "none"}).`
+				: `Shepherdr requires Rex API revision ${MIN_REX_API_REVISION} or newer (found ${typeof revision === "number" ? revision : "none"}). Update Rex and restart Pi.`,
 			"unavailable",
 		);
 	}
 	const hostId = status["host_id"];
 	if (typeof hostId !== "string" || !hostId.trim()) {
 		throw new RexError(
-			"Shepherdr requires Rex to report host_id. Ensure the local Rex server has a state directory and restart Rex.",
+			server
+				? `Rex host ${JSON.stringify(server)} did not report host_id. Ensure the remote Rex server has a state directory.`
+				: "Shepherdr requires Rex to report host_id. Ensure the local Rex server has a state directory and restart Rex.",
 			"unavailable",
 		);
 	}
@@ -338,11 +422,16 @@ export async function rexServerStatus(
 export async function rexResolveBlockSession(
 	blockId: string,
 	signal?: AbortSignal,
+	server?: string,
 ): Promise<string | undefined> {
 	const result = await rexApiCall(
 		"target.resolve",
 		{ kinds: ["session"], queries: [blockId] },
-		{ timeoutMs: 5_000, ...(signal ? { signal } : {}) },
+		{
+			timeoutMs: 5_000,
+			...(server ? { server } : {}),
+			...(signal ? { signal } : {}),
+		},
 	);
 	const results = result["results"];
 	if (!Array.isArray(results) || results.length === 0) return undefined;
@@ -355,9 +444,11 @@ export async function rexResolveBlockSession(
 
 export async function rexSessionList(
 	signal?: AbortSignal,
+	server?: string,
 ): Promise<RexSessionSummary[]> {
 	const result = await rexApiCall("session.list", undefined, {
 		timeoutMs: 5_000,
+		...(server ? { server } : {}),
 		...(signal ? { signal } : {}),
 	});
 	const sessions = result["sessions"];
@@ -376,10 +467,12 @@ export async function rexSessionList(
 export async function rexSessionView(
 	sessionId: string,
 	signal?: AbortSignal,
+	server?: string,
 ): Promise<RexSessionView> {
 	const result = await rexApiCall("session.view", undefined, {
 		sessionId,
 		timeoutMs: 5_000,
+		...(server ? { server } : {}),
 		...(signal ? { signal } : {}),
 	});
 	const windowsRaw = result["windows"];
@@ -457,10 +550,12 @@ export async function rexSessionView(
 export async function rexSessionListBlocks(
 	sessionId: string,
 	signal?: AbortSignal,
+	server?: string,
 ): Promise<RexBlockSummary[]> {
 	const result = await rexApiCall("session.list_blocks", undefined, {
 		sessionId,
 		timeoutMs: 5_000,
+		...(server ? { server } : {}),
 		...(signal ? { signal } : {}),
 	});
 	const blocks = result["blocks"];
@@ -499,12 +594,18 @@ export async function rexCloseBlock(
 	sessionId: string,
 	blockId: string,
 	signal?: AbortSignal,
+	server?: string,
 ): Promise<void> {
 	try {
 		await rexApiCall(
 			"block.close",
 			{ session_id: sessionId, block_id: blockId, undoable: false },
-			{ sessionId, timeoutMs: 5_000, ...(signal ? { signal } : {}) },
+			{
+				sessionId,
+				timeoutMs: 5_000,
+				...(server ? { server } : {}),
+				...(signal ? { signal } : {}),
+			},
 		);
 	} catch (error) {
 		if (
@@ -583,11 +684,18 @@ export interface RexEventStream {
 }
 
 export function spawnRexEvents(options: {
+	server?: string;
 	sessionId?: string;
 	signal?: AbortSignal;
 	onEvent: (event: RexEventEnvelope) => void;
 }): RexEventStream {
-	const args = ["events", "--json", "--autostart=false", "--timeout=10s"];
+	const args = [
+		...(options.server ? [formatServerArg(options.server)] : []),
+		"events",
+		"--json",
+		"--autostart=false",
+		"--timeout=10s",
+	];
 	if (options.sessionId) args.push("-s", options.sessionId);
 	else args.push("--all");
 	const child = spawn("rex", args, {

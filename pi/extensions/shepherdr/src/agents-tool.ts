@@ -19,7 +19,11 @@ import {
 	readAgentTerminal,
 } from "./agents-discovery.js";
 import { focusAgent } from "./agents-focus.js";
-import { externalAssignments, setExternalWatch } from "./agy-board.js";
+import {
+	type ExternalBackend,
+	externalAssignments,
+	setExternalWatch,
+} from "./agy-board.js";
 import { requirePiPeer } from "./backend.js";
 import { sendExternalTask } from "./external-tasks.js";
 import {
@@ -98,12 +102,11 @@ export function createAgentsTool(
 						: undefined),
 				executionSignal,
 			);
-			const assignments = () =>
-				externalAssignments(
-					ctx,
-					fleet.connected().client.kind,
-					fleet.localMachine(),
-				);
+			const assignmentsFor = (
+				machineId: string,
+				backend: ExternalBackend,
+				local: boolean,
+			) => externalAssignments(ctx, backend, machineId, local);
 			if (params.action === "list" || params.action === "find") {
 				const discover =
 					params.action === "list" ? listFleetAgents : findFleetAgents;
@@ -111,7 +114,7 @@ export function createAgentsTool(
 					await discover(
 						fleet,
 						machine === undefined ? params : { ...params, machine },
-						assignments(),
+						assignmentsFor,
 					),
 				);
 			}
@@ -165,7 +168,7 @@ export function createAgentsTool(
 					pane.agent === "pi" ||
 					(pane.agent != null && pane.agent !== entry.harness) ||
 					piTerminalIds.has(terminal) ||
-					terminal === controllerTerminalId()
+					(runtime.local && terminal === controllerTerminalId())
 				)
 					return false;
 				return entry.pid !== undefined
@@ -189,15 +192,23 @@ export function createAgentsTool(
 						);
 			};
 
+			const runtimeMachineId = () =>
+				runtime.machine === "local" ? fleet.localMachine() : runtime.machine;
+			const assignments = () =>
+				assignmentsFor(runtimeMachineId(), runtime.client.kind, runtime.local);
 			let assignment =
-				runtime.machine === "local" ? assignments().get(target) : undefined;
+				runtime.machine === "local" ||
+				(!runtime.local && runtime.client.kind === "rex")
+					? assignments().get(target)
+					: undefined;
 			if (
 				!assignment &&
-				runtime.machine === "local" &&
+				(runtime.machine === "local" ||
+					(!runtime.local && runtime.client.kind === "rex")) &&
 				target !== "/root" &&
 				!target.startsWith("/")
 			) {
-				const localMachine = fleet.localMachine();
+				const targetMachine = runtimeMachineId();
 				const nameMatches = [...assignments()].filter(
 					([, entry]) => entry.name === target,
 				);
@@ -218,7 +229,7 @@ export function createAgentsTool(
 								terminal,
 								entry,
 								snapshot,
-								localMachine,
+								targetMachine,
 							))
 								? ([terminal, entry] as const)
 								: undefined,
@@ -347,6 +358,11 @@ export function createAgentsTool(
 						"Use message for an external update. No Pi commands.",
 					);
 				if (outgoing && outgoing.delegate) {
+					if (!assignment.direct || !assignment.stopId) {
+						throw new Error(
+							"External workers without direct hooks support send message (via Board thread) and terminal reads, not send task.",
+						);
+					}
 					return toolResult(
 						await sendExternalTask(
 							pi,
@@ -407,6 +423,35 @@ export function createAgentsTool(
 						: {}),
 					result,
 				});
+			}
+			if (
+				params.action === "read" &&
+				params.source &&
+				params.source !== "latest" &&
+				!target.startsWith("/")
+			) {
+				if (!runtime.local && runtime.client.kind === "rex") {
+					const live = await runtime.client.getLiveTerminal(
+						target,
+						executionSignal,
+					);
+					if (live === "closed") {
+						throw new Error(
+							`No live Rex terminal matches ${JSON.stringify(target)} on ${runtime.machine}`,
+						);
+					}
+					return toolResult(
+						await readAgentTerminal(
+							runtime,
+							live,
+							params.source,
+							params.lines ?? 40,
+						),
+					);
+				}
+			}
+			if (!runtime.client.piPeer) {
+				requirePiPeer(runtime.client);
 			}
 			if (
 				params.action === "read" &&

@@ -1,5 +1,8 @@
 import { nativeAgentName } from "./agent-identity.js";
-import type { ExternalAssignment as ExternalAgentAssignment } from "./agy-board.js";
+import type {
+	ExternalAssignment as ExternalAgentAssignment,
+	ExternalBackend,
+} from "./agy-board.js";
 import type { AgentsParams, READ_SOURCES } from "./agents-contract.js";
 import { checkProcessState } from "./backend.js";
 import type { AgentFleet, ConnectedMachine } from "./fleet/index.js";
@@ -61,7 +64,7 @@ export async function describeAgentsActions(
 			...(rex
 				? {
 						machine:
-							"Local Rex plus live Pi peers on local Core. Use returned machine and target; spawn on local only.",
+							"Use list id or unique label; local or omitted→current host; list/find omitted→all. Remote Rex hosts support terminal inspection and Hub-connected external (AGY/Claude) workers; remote Pi workers require Herdr Core.",
 					}
 				: {
 						machine:
@@ -74,7 +77,7 @@ export async function describeAgentsActions(
 			resume:
 				"send to owned closed worker→resume saved session; restore reporting unless disabled",
 			placement: rex
-				? "terminal (default), new_tab in the same session; omit workspace"
+				? "local Rex: terminal (default) or new_tab in the same session (omit workspace). Remote Rex: terminal (default), new_tab, or new_workspace (optional workspace session ID or label)"
 				: "terminal (default), new_tab, new_workspace; new_tab needs space ID",
 			...(boardAvailable
 				? {
@@ -83,7 +86,7 @@ export async function describeAgentsActions(
 				: {}),
 			send: "message → blocker, ownership conflict or actionable handoff. No new supervision. Act first → report outcomes that affect peer work. Plans only for advance coordination. Skip acknowledgements, status-only updates, standby reminders. task → delegate and supervise. Active task → keep existing wait. Idle target → wake",
 			external:
-				"Local AGY or Claude (Core or Rex). Direct workers report Stop turns by default; watch enabled:true|false toggles automatic Stop steering without affecting read latest, idle wake, direct messages, or explicit task completion (no replay on re-enable). Send task with optional wait:true requires explicit external-peer-cli.mjs complete --task <uuid> --status done|blocked (Stop never settles tasks); single active generation per worker, no blind resend. No resume. Read visible/recent for terminal output.",
+				"Local AGY or Claude (Core or Rex), plus remote Rex AGY/Claude via a non-loopback Agent Comms Hub. Local direct workers report Stop turns by default; watch enabled:true|false toggles automatic Stop steering without affecting read latest, idle wake, direct messages, or explicit task completion (no replay on re-enable). Send task with optional wait:true requires explicit external-peer-cli.mjs complete --task <uuid> --status done|blocked (Stop never settles tasks); single active generation per worker, no blind resend. Remote Rex external workers coordinate via the linked Board thread and terminal reads. No resume. Read visible/recent for terminal output.",
 			external_board: serverEnabled
 				? "Read latest gets the last turn. Use Board for shared discussion. Legacy Board routes post and read the thread."
 				: "Server Board disabled: direct hooks and terminal reads only.",
@@ -264,7 +267,11 @@ function matchesAgent(
 export async function listFleetAgents(
 	fleet: AgentFleet,
 	params: Pick<AgentsParams, "machine" | "query" | "status">,
-	assignments: ReadonlyMap<string, ExternalAgentAssignment>,
+	assignmentsFor: (
+		machineId: string,
+		backend: ExternalBackend,
+		local: boolean,
+	) => ReadonlyMap<string, ExternalAgentAssignment>,
 ): Promise<Record<string, unknown>> {
 	const [profiles, machines] = await Promise.all([
 		loadAgentProfiles(),
@@ -300,10 +307,21 @@ export async function listFleetAgents(
 					}),
 				);
 				const externalResults: Record<string, unknown>[] = [];
-				if (machine.local) {
-					const localClient = fleet.connected(machine.id).client;
+				let connectedClient: ReturnType<AgentFleet["connected"]>["client"];
+				try {
+					connectedClient = fleet.connected(machine.id).client;
+				} catch {
+					return piResults.filter((agent) =>
+						matchesAgent(agent, params.query, params.status),
+					);
+				}
+				if (machine.local || connectedClient.kind === "rex") {
 					const isPrimaryLocal = machine.id === "local";
 					const hostId = isPrimaryLocal ? fleet.localMachine() : machine.id;
+					const machineAssignments =
+						isPrimaryLocal || !machine.local
+							? assignmentsFor(hostId, connectedClient.kind, machine.local)
+							: new Map<string, ExternalAgentAssignment>();
 					const piTerminalIds = new Set(
 						machine.snapshot.agents
 							.filter((agent) => agent.agent === "pi")
@@ -319,13 +337,11 @@ export async function listFleetAgents(
 						if (
 							pane.agent === "pi" ||
 							piTerminalIds.has(pane.terminal_id) ||
-							pane.terminal_id === controllerId
+							(machine.local && pane.terminal_id === controllerId)
 						) {
 							continue;
 						}
-						const assignment = isPrimaryLocal
-							? assignments.get(pane.terminal_id)
-							: undefined;
+						const assignment = machineAssignments.get(pane.terminal_id);
 						const durableHarness =
 							pane.agent === "agy" || pane.agent === "claude"
 								? pane.agent
@@ -347,7 +363,7 @@ export async function listFleetAgents(
 							const live =
 								candidate.assignment?.pid !== undefined
 									? (await checkProcessState(
-											localClient,
+											connectedClient,
 											candidate.pane.terminal_id,
 											{
 												pid: candidate.assignment.pid,
@@ -359,7 +375,7 @@ export async function listFleetAgents(
 											hostId,
 										)) !== "exited"
 									: (
-											await localClient.probeProcess(
+											await connectedClient.probeProcess(
 												candidate.pane.terminal_id,
 												undefined,
 												hostId,
@@ -377,7 +393,7 @@ export async function listFleetAgents(
 										item.assignment,
 										machine.snapshot,
 										machine.id,
-										localClient.hasRequiredProcessIdentity(item.assignment),
+										connectedClient.hasRequiredProcessIdentity(item.assignment),
 									)
 								: compactUnassignedExternalAgent(
 										item.pane,
@@ -426,9 +442,13 @@ export async function listFleetAgents(
 export async function findFleetAgents(
 	fleet: AgentFleet,
 	params: Pick<AgentsParams, "machine" | "query" | "status">,
-	assignments: ReadonlyMap<string, ExternalAgentAssignment>,
+	assignmentsFor: (
+		machineId: string,
+		backend: ExternalBackend,
+		local: boolean,
+	) => ReadonlyMap<string, ExternalAgentAssignment>,
 ): Promise<Record<string, unknown>> {
-	const listed = await listFleetAgents(fleet, params, assignments);
+	const listed = await listFleetAgents(fleet, params, assignmentsFor);
 	return {
 		agents: listed["agents"],
 		...(listed["moreAgents"] === undefined

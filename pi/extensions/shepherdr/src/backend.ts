@@ -173,8 +173,11 @@ export interface BackendConnection extends TerminalBackend {
 
 export function requirePiPeer(client: BackendConnection): PiPeerTransport {
 	if (!client.piPeer) {
+		const target = client.remote
+			? `Remote ${client.displayName} host ${JSON.stringify(client.remote.name)}`
+			: `${client.displayName} target`;
 		throw new Error(
-			`${client.displayName} target does not support Pi peer transport.`,
+			`${target} does not support Pi peer operations (Pi spawn, peer messaging, context sharing, or saved sessions). Use Herdr Core for remote Pi workers, or use Hub-connected external workers (AGY/Claude) and terminal reads.`,
 		);
 	}
 	return client.piPeer;

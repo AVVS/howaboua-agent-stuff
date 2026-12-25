@@ -163,6 +163,17 @@ export class BoardRuntime {
 	mode(ctx: ExtensionContext | undefined): BoardMode {
 		return ctx ? boardMode(ctx) : "off";
 	}
+	serverConfig(
+		ctx: ExtensionContext | undefined,
+	): { url: string; boardId?: string } | undefined {
+		if (!ctx || this.mode(ctx) !== "server") return undefined;
+		const server = resolvePiBoardServer(ctx.sessionManager.getCwd());
+		if (!server) return undefined;
+		return {
+			url: server.url,
+			...(server.boardId ? { boardId: server.boardId } : {}),
+		};
+	}
 	enabled(ctx: ExtensionContext | undefined) {
 		return this.mode(ctx) !== "off";
 	}
