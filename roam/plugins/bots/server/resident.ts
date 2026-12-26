@@ -217,6 +217,7 @@ export function serveResidents(host: RoamFacetHost) {
 					await resident.update((value) => ({ ...value, may }), ctx);
 					return null;
 				},
+				sharedRules: () => store.sharedRules,
 				rules: () => self.derive([resident.value], ([value]) => value.rules),
 				setRules: async ({ rules }, ctx) => {
 					await resident.update((value) => ({ ...value, rules }), ctx);

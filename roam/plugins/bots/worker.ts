@@ -307,7 +307,10 @@ export default defineFacet((host, self) => {
 			],
 			prompt,
 			hooks: [introduction, keepsItsName],
-			again: againWhen([use.handle, use.rules, use.may], JSON.stringify),
+			again: againWhen(
+				[use.handle, use.rules, use.sharedRules, use.may],
+				JSON.stringify,
+			),
 		};
 	});
 });

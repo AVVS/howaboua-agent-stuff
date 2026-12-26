@@ -87,6 +87,7 @@ const residentSections = (use: Use) => [
 			shownText(shown, "being_a_bot") ??
 			standing(use.handle.value, use.pages.value, use.may.value),
 	),
+	section("shared_bot_rules", () => use.sharedRules.value.trim() || undefined),
 	section("rules", () => rules(use.rules.value, use.may.value)),
 	// Read before every request, so it notices in the middle of its work that somebody left or came back.
 	section("who_is_looking", async ({ shown }, context) => {

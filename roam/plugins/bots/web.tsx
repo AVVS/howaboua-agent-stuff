@@ -8,6 +8,7 @@ import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	pageHold,
+	PiSettings,
 	plugin,
 	Recommended,
 	requestForm,
@@ -38,6 +39,7 @@ import {
 import { messages } from "./messages.ts";
 import { botsPlugin } from "./plugin.ts";
 import { besideSend } from "./shared/roam-readers/readers.tsx";
+import { BotsSettingsRow } from "./ui/bots-settings.tsx";
 import { Companion } from "./ui/companion.tsx";
 import { FollowingBots, useIsFollowed } from "./ui/following.tsx";
 import { FromChatNews } from "./ui/from-chat.tsx";
@@ -55,6 +57,14 @@ import { WatchedChat } from "./ui/watching.tsx";
 export default defineFacet((host, self) => {
 	self.contribute(Translations, messages.translations);
 	mentionBots(self);
+	self.contribute(PiSettings, [
+		{
+			slot: "this-pi",
+			part: botsPlugin.id("settings"),
+			order: 20,
+			component: BotsSettingsRow,
+		},
+	]);
 	entryRenderer(self, FromChat, ({ entry }) => (
 		<FromChatNews news={entry.data} />
 	));

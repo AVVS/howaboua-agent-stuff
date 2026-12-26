@@ -16,6 +16,7 @@ import {
 	SessionId,
 	type Static,
 	str,
+	ThingId,
 	unknown,
 	viewer,
 } from "@earendil-works/pi-roam/v1";
@@ -90,7 +91,7 @@ export const Rules = str({ max: 8_000 });
 /** Makes the chat it sits in a bot. */
 export const BotKind = botsPlugin.thing("resident", {
 	implements: AgentTools,
-	version: 7,
+	version: 8,
 	make: { atLeast: editor, for: "people" },
 	override: true,
 	state: {
@@ -100,6 +101,7 @@ export const BotKind = botsPlugin.thing("resident", {
 		pages: Pages,
 		rest: Rest,
 		rules: Rules,
+		sharedRules: Rules,
 		may: May,
 	},
 	methods: {
@@ -115,7 +117,16 @@ export const BotKind = botsPlugin.thing("resident", {
 		use: {
 			label: messages.message("tickUse"),
 			for: "agents",
-			gives: ["handle", "about", "pages", "rest", "rules", "may", "introduce"],
+			gives: [
+				"handle",
+				"about",
+				"pages",
+				"rest",
+				"rules",
+				"sharedRules",
+				"may",
+				"introduce",
+			],
 			atLeast: viewer,
 		},
 		configure: {
@@ -435,6 +446,18 @@ export const ChatWorker = botsPlugin.remote("chat-worker", {
 		/** The same without a turn. It reads it with its next one. */
 		tell: method(Turn, nul()),
 	},
+});
+
+export const BotsSettings = botsPlugin.remote("settings", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {
+		rules: Rules,
+		bots: arr(obj({ session: SessionId, name: str(), thing: ThingId })),
+	},
+	methods: { setRules: method(obj({ rules: Rules }), nul()) },
 });
 
 /** The bots the person on the page may tag. */

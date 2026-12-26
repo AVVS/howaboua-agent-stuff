@@ -7,16 +7,19 @@ import {
 	type PersonId,
 	type Reference,
 	type SessionId,
+	type ThingId,
 	untilAborted,
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
 import {
+	admitOwner,
 	ServerRuntime,
 	serveRequestTypes,
 	SessionAccess,
 } from "@earendil-works/pi-roam/v1/server";
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import {
+	BotsSettings,
 	ChatWorker,
 	type FacedBot,
 	Following,
@@ -243,6 +246,40 @@ export default defineFacet((host, self) => {
 				await watch.stop();
 			}
 		};
+
+	host.serve(
+		BotsSettings,
+		(_params, principal, _admitted, object) => {
+			const store = object.get(BotStore, {});
+			const runtime = object.registry(ServerRuntime);
+			const visible = object.writable<FacedBot[]>([]);
+			if (principal?.kind === "person")
+				object.onLive(
+					follow(
+						principal.person,
+						store,
+						() => runtime.value,
+						(bots) => visible.set(bots),
+					),
+				);
+			return {
+				rules: store.sharedRules,
+				setRules: (args, ctx) => store.setSharedRules(args, ctx),
+				bots: object.derive([store.known, visible], ([{ bots }, shown]) =>
+					bots
+						.filter(({ session }) =>
+							shown.some((bot) => bot.session === session),
+						)
+						.map(({ session, name, thing }) => ({
+							session,
+							name,
+							thing: thing as ThingId,
+						})),
+				),
+			};
+		},
+		{ admit: admitOwner },
+	);
 
 	host.serve(
 		Taggable,

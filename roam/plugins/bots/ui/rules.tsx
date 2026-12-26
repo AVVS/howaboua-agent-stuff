@@ -15,36 +15,38 @@ export function RulesSettings({
 	rules,
 	save,
 	busy,
+	shared = false,
 }: {
 	rules: string;
 	/** Not given: read only. */
 	save?: ((rules: string) => void) | undefined;
 	busy: boolean;
+	shared?: boolean;
 }) {
 	const { t } = useMessages(messages);
 	const [draft, setDraft] = useState<string>();
+	if (draft === rules) setDraft(undefined);
 	const text = draft ?? rules;
+	const label = t(shared ? "sharedRules" : "rules");
 	return (
 		<Stack align="stretch" gap="xxSmall">
-			<RowHeading>{t("rules")}</RowHeading>
+			<RowHeading>{label}</RowHeading>
 			<TextArea
-				aria-label={t("rules")}
+				aria-label={label}
+				maxLength={8000}
 				onChange={({ currentTarget }) => setDraft(currentTarget.value)}
-				placeholder={NO_RULES}
+				placeholder={shared ? "" : NO_RULES}
 				readOnly={!save}
 				rows={6}
 				value={text}
 			/>
-			<RowNote>{t("rulesNote")}</RowNote>
+			{shared ? null : <RowNote>{t("rulesNote")}</RowNote>}
 			{save && text !== rules ? (
 				<ActionRow
 					disabled={busy}
 					Icon={CheckIcon}
 					label={t("save")}
-					onChoose={() => {
-						save(text);
-						setDraft(undefined);
-					}}
+					onChoose={() => save(text)}
 				/>
 			) : null}
 		</Stack>

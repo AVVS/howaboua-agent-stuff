@@ -13,7 +13,7 @@ import {
 	untilAborted,
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { Idea, Job, JobChange, Line, May, Tag } from "../contract.ts";
+import { Idea, Job, JobChange, Line, May, Rules, Tag } from "../contract.ts";
 import { botsPlugin, type RoamContext, type RoamFacetHost } from "../plugin.ts";
 import { NO_IDEAS, NO_JOB, ONE_IDEA } from "../tool-copy.ts";
 import { deliver, isWorking, stop } from "./deliver.ts";
@@ -49,12 +49,23 @@ const Stored = botsPlugin.document("chats", {
 	checkpointWhen: (_state, _ops, { deltasSinceBase }) => deltasSinceBase >= 64,
 });
 
+const Shared = botsPlugin.document("shared-rules", {
+	version: 1,
+	keyed: true,
+	persist: true,
+	schema: obj({ rules: Rules }),
+	initial: () => ({ rules: "" }),
+	checkpointWhen: (_state, _ops, { deltasSinceBase }) => deltasSinceBase >= 64,
+});
+
 const Pair = obj({ bot: SessionId, chat: SessionId });
 export const BotStore = botsPlugin.local("store", {
-	version: 3,
+	version: 4,
 	params: {},
 	members: {
 		known: State,
+		sharedRules: Rules,
+		setSharedRules: method(obj({ rules: Rules }), nul()),
 		/** Also renames. */
 		setBot: method(
 			obj({
@@ -121,6 +132,7 @@ export const BotStore = botsPlugin.local("store", {
 
 export function serveStore(host: RoamFacetHost) {
 	host.serve(BotStore, (_params, self) => {
+		const shared = self.document(Shared);
 		const documents = self.document(Stored);
 		const state = documents.at(ALL);
 		const runtime = self.registry(ServerRuntime);
@@ -252,6 +264,17 @@ export function serveStore(host: RoamFacetHost) {
 		};
 		return {
 			known: state,
+			sharedRules: self.derive([shared.at(ALL)], ([value]) => value.rules),
+			setSharedRules: async ({ rules }, ctx) => {
+				await shared.change(
+					ALL,
+					(draft) => {
+						draft.rules = rules;
+					},
+					ctx,
+				);
+				return null;
+			},
 			setBot: (bot, ctx) =>
 				change((draft) => {
 					if (isTaken(draft, bot.name, bot.session))
