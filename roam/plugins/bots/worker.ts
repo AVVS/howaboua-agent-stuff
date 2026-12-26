@@ -41,9 +41,8 @@ import {
 	keepsItsName,
 	nameHome,
 	readPageWith,
-	residentSections,
+	residentPrompt,
 	usable,
-	withoutIntroduction,
 } from "./bot/resident.ts";
 import { folderUse } from "./bot/folder.ts";
 import { jobsTool, keepsGoing } from "./bot/jobs.ts";
@@ -294,6 +293,11 @@ export default defineFacet((host, self) => {
 		about = async (ctx) => (use ? readPageWith(use.pages.value.me, ctx) : "");
 		named();
 		if (!use) return {};
+		const { prompt, introduction } = residentPrompt(
+			use,
+			skillsSection(() => session),
+			(id) => id === main,
+		);
 		return {
 			description: DESCRIPTION,
 			tools: [
@@ -301,8 +305,8 @@ export default defineFacet((host, self) => {
 				...tools,
 				...(use.may.value.ideas ? [suggest] : []),
 			],
-			prompt: [...residentSections(use), skillsSection(() => session)],
-			hooks: [withoutIntroduction, keepsItsName],
+			prompt,
+			hooks: [introduction, keepsItsName],
 			again: againWhen([use.handle, use.rules, use.may], JSON.stringify),
 		};
 	});

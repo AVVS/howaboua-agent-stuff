@@ -13,9 +13,11 @@ import {
 import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
 import {
 	chord,
+	type ConversationId,
 	fitImages,
 	GenerationTask,
 	hook,
+	type PromptSection,
 	section,
 	ToolTask,
 } from "@earendil-works/pi-roam/v1/worker";
@@ -71,7 +73,7 @@ const readPage = (page: IdOf<typeof DocumentKind>, context: Context) =>
 	chord((ctx) => readPageWith(page, ctx), context);
 
 /** The first two keep what this window saw first. Changed rules count at once. */
-export const residentSections = (use: Use) => [
+const residentSections = (use: Use) => [
 	section("who_you_are", async ({ shown }, context) => {
 		const kept = shownText(shown, "who_you_are");
 		if (kept !== undefined) return kept;
@@ -98,23 +100,43 @@ export const residentSections = (use: Use) => [
 	}),
 ];
 
-/** Its page says who it is, so Roam's own introduction goes. */
-export const withoutIntroduction = hook(GenerationTask, {
-	beforeRequest: ({ messages }) => ({
-		messages: messages.map((message) => {
+export function residentPrompt(
+	use: Use,
+	skills: PromptSection,
+	isMain: (id: ConversationId) => boolean,
+) {
+	const local = new Set<string>();
+	const prompt = [...residentSections(use), skills].map((part) => {
+		if (part.key === "rules") return part;
+		local.add(part.key);
+		return section(part.key, (input, context) =>
+			isMain(input.conversationId) ? part.render(input, context) : undefined,
+		);
+	});
+	// A fork can replay the parent's system entries before Durable's removal patch.
+	const introduction = hook(GenerationTask, {
+		beforeRequest: ({ messages }, { conversationId }) => {
+			const main = isMain(conversationId);
 			if (
-				message.role !== "system" ||
-				!message.sections?.["identity"] ||
+				main &&
 				!messages.some(
-					(other) => other.role === "system" && other.sections?.["who_you_are"],
+					(m) => m.role === "system" && m.sections?.["who_you_are"],
 				)
 			)
-				return message;
-			const { identity: _identity, ...sections } = message.sections;
-			return { ...message, sections };
-		}),
-	}),
-});
+				return;
+			const omit = main ? new Set(["identity"]) : local;
+			return {
+				messages: messages.map((message) => {
+					if (message.role !== "system" || !message.sections) return message;
+					const sections = { ...message.sections };
+					for (const key of omit) delete sections[key];
+					return { ...message, sections };
+				}),
+			};
+		},
+	});
+	return { prompt, introduction };
+}
 
 /** Agents like to name a chat after its topic. A bot's home isn't about one. */
 export const keepsItsName = hook(ToolTask, {
