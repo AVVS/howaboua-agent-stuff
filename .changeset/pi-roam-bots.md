@@ -19,6 +19,7 @@
 
 **FIXES**
 
+- Bots now know to report the result or blocker back to the bot that asked, even when the work finishes later.
 - Subagents and threads no longer take on the bot's identity or its own instructions and skills. Your rules and permissions still apply.
 - When an agent writes a bot directly and then sums up in its own chat, the bot no longer gets a second turn for the same news.
 - News for a bot that is busy no longer shows up in its queue as a message from "Someone". It arrives once the bot is free.
