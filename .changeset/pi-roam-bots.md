@@ -11,7 +11,7 @@
 
 **FEATURES**
 
-- In **Settings → This Pi → Bots**, owners can write rules for all current and future bots and open each bot’s settings. Shared rules take effect on the next request, only in the bot’s own main conversation.
+- In **Settings → This Pi → Bots**, owners can see which project each bot lives in, open its settings and write rules for all current and future bots. Shared rules take effect on the next request, only in the bot’s own main conversation.
 - Make a bot from the **New** menu or in a project with one click. It gets its own chat, which opens right away. You no longer have to start a chat first.
 - Bots have animated pictures. In the sidebar you see whether one is working, waiting for you, done or stuck. A new bot draws its own if Imagegen is there, which uses one generated image. For others, choose **Let it draw an animated picture** in the bot's settings. A pet from ChatGPT or Codex works too.
 - In its own chat, a bot with an animated picture also stands there larger. Drag it wherever you like, such as right above the message box. It stays there when you resize the window.

@@ -1,5 +1,6 @@
+import type { SessionId, ThingId } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import {
-	ActionRow,
 	ErrorLine,
 	NotAvailable,
 	RowHeading,
@@ -9,7 +10,9 @@ import {
 	useAction,
 	useHeld,
 	useLinks,
+	useLocate,
 	useMessages,
+	useNames,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
@@ -44,7 +47,6 @@ export function BotsSettingsRow() {
 
 function Settings() {
 	const { t } = useMessages(messages);
-	const links = useLinks();
 	const hold = useHeld(BotsSettings, {}, ["rules", "bots"]);
 	const action = useAction();
 	if (hold.kind === "loading") return null;
@@ -69,20 +71,49 @@ function Settings() {
 				<>
 					<RowHeading>{t("bots")}</RowHeading>
 					<RowList>
-						{bots.map(({ session, name, thing }) => (
-							<ActionRow
-								key={thing}
-								Icon={SmartToyIcon}
-								label={name || t("newBotChat")}
-								href={links.href(
-									{ kind: "thing", workspace: placeOf(session), thing },
-									{ kind: "settings" },
-								)}
-							/>
+						{bots.map((bot) => (
+							<BotSettingsLink key={bot.thing} {...bot} />
 						))}
 					</RowList>
 				</>
 			) : null}
 		</>
+	);
+}
+
+function BotSettingsLink({
+	session,
+	name,
+	thing,
+}: {
+	session: SessionId;
+	name: string;
+	thing: ThingId;
+}) {
+	const { t } = useMessages(messages);
+	const links = useLinks();
+	const names = useNames();
+	const workspace = placeOf(session);
+	const located = useLocate({ kind: "workspace", workspace });
+	const project =
+		located.kind === "ready"
+			? located.path.findLast((part) => part.kind === Project.name)
+			: undefined;
+	return (
+		<ValueRow
+			Icon={SmartToyIcon}
+			label={name || t("newBotChat")}
+			description={
+				project ? (
+					<span style={{ overflowWrap: "anywhere" }}>
+						{names.place(project.kind, project.name)}
+					</span>
+				) : undefined
+			}
+			href={links.href(
+				{ kind: "thing", workspace, thing },
+				{ kind: "settings" },
+			)}
+		/>
 	);
 }
