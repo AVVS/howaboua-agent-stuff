@@ -55,6 +55,13 @@ export function connectedMachine(
 	return {
 		prepareSharing: () => prepareSharing(name, runtime, client),
 		machine: name,
+		...(runtime.coreMachine?.name ? { label: runtime.coreMachine.name } : {}),
+		...(runtime.coreMachine?.aliases?.length
+			? { aliases: [...runtime.coreMachine.aliases] }
+			: {}),
+		...(runtime.coreMachine?.catalogIds?.length
+			? { catalogIds: [...runtime.coreMachine.catalogIds] }
+			: {}),
 		local: runtime.local,
 		client: runtime.client,
 		monitor: runtime.monitor,

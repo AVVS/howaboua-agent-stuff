@@ -30,6 +30,10 @@ import {
 } from "./backend.js";
 import type { AgentBoard } from "./board/host.js";
 import type { ExternalSwarmBridge } from "./board/swarm-dashboard.js";
+import {
+	resolveRemoteHubUrlForHost,
+	type RemoteHostIdentity,
+} from "./command-config.js";
 import { sendPolicyMessage } from "./delivery.js";
 import {
 	createHubBackendClient,
@@ -40,7 +44,11 @@ import {
 	type HubTarget,
 } from "./external-hub-client.js";
 import type { AgentFleet, ConnectedMachine } from "./fleet/index.js";
-import { validateRemoteHubConfig, type LocalHubEnvConfig } from "./harness.js";
+import {
+	validateHubUrl,
+	validateRemoteHubConfig,
+	type LocalHubEnvConfig,
+} from "./harness.js";
 import { HubWakeAdapter, type WakeTarget } from "./hub-wake-adapter.js";
 import { sourceAttributes, xml } from "./messages/attribution.js";
 import { MonitorEvents } from "./monitor-events.js";
@@ -494,34 +502,52 @@ export class ExternalHubController {
 
 	async resolveSpawnHub(
 		ctx: ExtensionContext,
-		remoteRex: boolean,
+		remoteHost: RemoteHostIdentity | undefined,
 		signal?: AbortSignal,
 	): Promise<ResolvedSpawnHub> {
-		if (remoteRex) {
+		if (remoteHost) {
 			if (!this.board.serverEnabled(ctx)) {
 				throw new Error(
-					"Remote external workers require server Board mode with a reachable non-loopback Agent Comms Hub.",
+					"Remote external workers require server Board mode with a reachable Agent Comms Hub.",
 				);
 			}
-			const validated = validateRemoteHubConfig(this.board.serverConfig(ctx));
-			const normalizedUrl = safeNormalizeUrl(validated.url);
-			const token = this.resolveTokenForUrl(ctx, normalizedUrl);
+			const serverConfig = this.board.serverConfig(ctx);
+			if (!serverConfig?.url?.trim()) {
+				throw new Error(
+					"Remote external workers require an Agent Comms Hub server URL. Enable server Board mode and configure a reachable Hub URL (or map this host in remoteHubUrls in pi-shepherdr.json).",
+				);
+			}
+			const controllerUrl = validateHubUrl(serverConfig.url, true);
+			const mappedWorkerUrl = resolveRemoteHubUrlForHost(remoteHost);
+			const validatedWorker = validateRemoteHubConfig({
+				url: mappedWorkerUrl ?? controllerUrl,
+				...(serverConfig.boardId ? { boardId: serverConfig.boardId } : {}),
+				...(mappedWorkerUrl ? { allowLoopback: true } : {}),
+			});
+			const token = this.resolveTokenForUrl(ctx, controllerUrl);
 			return {
 				target: {
 					mode: "http",
-					url: normalizedUrl,
+					url: controllerUrl,
 					...(token ? { token } : {}),
-					...(validated.boardId ? { boardId: validated.boardId } : {}),
+					...(validatedWorker.boardId
+						? { boardId: validatedWorker.boardId }
+						: {}),
 				},
 				envConfig: {
 					mode: "http",
-					url: normalizedUrl,
-					...(validated.boardId ? { boardId: validated.boardId } : {}),
+					url: validatedWorker.url,
+					...(validatedWorker.boardId
+						? { boardId: validatedWorker.boardId }
+						: {}),
+					...(validatedWorker.allowLoopback ? { allowLoopback: true } : {}),
 				},
 				recordMeta: {
 					hubMode: "http",
-					hubUrl: normalizedUrl,
-					...(validated.boardId ? { boardId: validated.boardId } : {}),
+					hubUrl: controllerUrl,
+					...(validatedWorker.boardId
+						? { boardId: validatedWorker.boardId }
+						: {}),
 				},
 			};
 		}

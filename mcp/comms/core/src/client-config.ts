@@ -11,6 +11,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import {
 	compile,
 	int,
+	map,
 	obj,
 	opt,
 	type Static,
@@ -73,6 +74,29 @@ export function readOptionalJsonFile(path: string): unknown {
 	}
 }
 
+const ClientHubEntrySchema = obj(
+	{
+		token: opt(str({ minLength: 1 })),
+		boardId: opt(str({ pattern: BOARD_ID_PATTERN.source })),
+		author: opt(str({ pattern: AUTHOR_LABEL_PATTERN.source })),
+	},
+	{ open: false },
+);
+export type CommsClientHubEntry = Static<typeof ClientHubEntrySchema>;
+
+const ClientConfigFileSchema = obj(
+	{
+		url: opt(str({ minLength: 1 })),
+		token: opt(str({ minLength: 1 })),
+		boardId: opt(str({ pattern: BOARD_ID_PATTERN.source })),
+		author: opt(str({ pattern: AUTHOR_LABEL_PATTERN.source })),
+		hubs: opt(map(ClientHubEntrySchema)),
+	},
+	{ open: false },
+);
+export type CommsClientFileConfig = Static<typeof ClientConfigFileSchema>;
+const clientFileValidator = compile(ClientConfigFileSchema);
+
 const ClientConfigSchema = obj(
 	{
 		url: str({ minLength: 1 }),
@@ -115,21 +139,73 @@ export function isLoopbackHost(host: string): boolean {
 	);
 }
 
-export function readCommsClientConfig(): CommsClientConfig | undefined {
+function normalizeClientFileConfig(raw: unknown): CommsClientFileConfig {
+	const parsed = clientFileValidator.validate(raw);
+	if (!parsed.ok)
+		throw new Error("Expected { url?, token?, boardId?, author?, hubs? }");
+	const { url, token, boardId, author, hubs } = parsed.value;
+	if (url === undefined) {
+		if (token !== undefined || boardId !== undefined)
+			throw new Error("Top-level token or boardId requires a top-level url");
+		if (!hubs || Object.keys(hubs).length === 0)
+			throw new Error(
+				"Client config must specify url or at least one entry in hubs",
+			);
+	}
+	let normalizedHubs: Record<string, CommsClientHubEntry> | undefined;
+	if (hubs !== undefined) {
+		normalizedHubs = {};
+		for (const [rawHubUrl, entry] of Object.entries(hubs)) {
+			const normalizedHubUrl = normalizeServerUrl(rawHubUrl);
+			if (Object.hasOwn(normalizedHubs, normalizedHubUrl))
+				throw new Error(
+					`Duplicate hub URL in client config: ${normalizedHubUrl}`,
+				);
+			normalizedHubs[normalizedHubUrl] = entry;
+		}
+	}
+	return {
+		...(url !== undefined ? { url: normalizeServerUrl(url) } : {}),
+		...(token !== undefined ? { token } : {}),
+		...(boardId !== undefined ? { boardId } : {}),
+		...(author !== undefined ? { author } : {}),
+		...(normalizedHubs && Object.keys(normalizedHubs).length > 0
+			? { hubs: normalizedHubs }
+			: {}),
+	};
+}
+
+export function readCommsClientFileConfig(): CommsClientFileConfig | undefined {
 	const file = agentCommsConfigPath("client.json");
 	try {
 		const raw = readOptionalJsonFile(file);
 		if (raw === undefined) return undefined;
-		const parsed = clientValidator.validate(raw);
-		if (!parsed.ok)
-			throw new Error("Expected { url, token?, boardId?, author? }");
-		return { ...parsed.value, url: normalizeServerUrl(parsed.value.url) };
+		return normalizeClientFileConfig(raw);
 	} catch (error) {
 		throw new Error(
 			`Cannot read Comms client config at ${file}: ${error instanceof Error ? error.message : String(error)}`,
 			{ cause: error },
 		);
 	}
+}
+
+export function readCommsClientConfig(): CommsClientConfig | undefined {
+	const saved = readCommsClientFileConfig();
+	if (!saved?.url) return undefined;
+	return {
+		url: saved.url,
+		...(saved.token !== undefined ? { token: saved.token } : {}),
+		...(saved.boardId !== undefined ? { boardId: saved.boardId } : {}),
+		...(saved.author !== undefined ? { author: saved.author } : {}),
+	};
+}
+
+export function writeCommsClientFileConfig(
+	value: CommsClientFileConfig,
+): CommsClientFileConfig {
+	const normalized = normalizeClientFileConfig(value);
+	writeAtomicJsonFile(agentCommsConfigPath("client.json"), normalized);
+	return normalized;
 }
 
 export function writeCommsClientConfig(
@@ -196,12 +272,16 @@ export function resolveCommsClientConnection(overrides?: {
 	const explicitUrl = overrides?.url ?? nonEmptyEnv("AGENT_COMMS_URL");
 	// Explicit local-archive env overrides saved client.json unless a remote URL is explicitly set.
 	if (!explicitUrl && nonEmptyEnv("AGENT_COMMS_ARCHIVE")) return undefined;
-	const saved = readCommsClientConfig();
+	const saved = readCommsClientFileConfig();
 	const url = explicitUrl ?? saved?.url;
 	if (!url) return undefined;
 	const normalizedUrl = normalizeServerUrl(url);
 	// Never pair saved credentials or board defaults with a different overridden Hub URL.
-	const savedMatchesUrl = saved?.url === normalizedUrl;
+	const savedMatchesTopLevel = saved?.url === normalizedUrl;
+	const matchedHub =
+		saved?.hubs && Object.hasOwn(saved.hubs, normalizedUrl)
+			? saved.hubs[normalizedUrl]
+			: undefined;
 	const envUrl = nonEmptyEnv("AGENT_COMMS_URL");
 	let envUrlMatches = overrides?.url === undefined;
 	if (!envUrlMatches) {
@@ -212,24 +292,32 @@ export function resolveCommsClientConnection(overrides?: {
 				envUrlMatches = false;
 			}
 		} else {
-			envUrlMatches = savedMatchesUrl;
+			envUrlMatches = savedMatchesTopLevel;
 		}
 	}
+	const savedToken = savedMatchesTopLevel
+		? (saved?.token ?? matchedHub?.token)
+		: matchedHub?.token;
 	const token =
 		overrides?.token ??
 		(envUrlMatches ? nonEmptyEnv("AGENT_COMMS_TOKEN") : undefined) ??
-		(savedMatchesUrl ? saved?.token : undefined);
+		savedToken;
+	const savedBoardId = savedMatchesTopLevel
+		? (saved?.boardId ?? matchedHub?.boardId)
+		: matchedHub?.boardId;
 	const envBoardId = process.env["AGENT_COMMS_BOARD_ID"];
 	// Explicit empty AGENT_COMMS_BOARD_ID="" selects the Hub default board without saved fallback.
 	const boardId =
 		overrides?.boardId ??
 		(envUrlMatches && envBoardId !== undefined
 			? envBoardId.trim() || undefined
-			: savedMatchesUrl
-				? saved?.boardId
-				: undefined);
+			: savedBoardId);
+	const savedAuthor =
+		(savedMatchesTopLevel ? saved?.author : undefined) ??
+		matchedHub?.author ??
+		saved?.author;
 	const author =
-		overrides?.author ?? nonEmptyEnv("AGENT_COMMS_AUTHOR") ?? saved?.author;
+		overrides?.author ?? nonEmptyEnv("AGENT_COMMS_AUTHOR") ?? savedAuthor;
 	if (boardId !== undefined && !BOARD_ID_PATTERN.test(boardId))
 		throw new Error("Invalid Board ID");
 	if (author !== undefined && !AUTHOR_LABEL_PATTERN.test(author))

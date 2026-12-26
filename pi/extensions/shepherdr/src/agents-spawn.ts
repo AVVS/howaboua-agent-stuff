@@ -152,7 +152,14 @@ export async function spawnAgent(
 			const spawnSessionId = ctx.sessionManager.getSessionId();
 			const resolvedHub = await externalHub.resolveSpawnHub(
 				ctx,
-				remoteRex,
+				remoteRex
+					? {
+							id: runtime.machine,
+							...(runtime.label ? { label: runtime.label } : {}),
+							...(runtime.aliases ? { aliases: runtime.aliases } : {}),
+							...(runtime.catalogIds ? { catalogIds: runtime.catalogIds } : {}),
+						}
+					: undefined,
 				signal,
 			);
 			const workerId = crypto.randomUUID();
@@ -172,6 +179,9 @@ export async function spawnAgent(
 						url: resolvedHub.envConfig.url,
 						...(resolvedHub.envConfig.boardId
 							? { boardId: resolvedHub.envConfig.boardId }
+							: {}),
+						...(resolvedHub.envConfig.allowLoopback
+							? { allowLoopback: true }
 							: {}),
 					},
 					claudeSessionId,

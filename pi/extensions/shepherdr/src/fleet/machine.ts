@@ -31,6 +31,9 @@ export interface ConnectedMachine {
 	fallbackCwd: string;
 	local: boolean;
 	machine: string;
+	label?: string;
+	aliases?: readonly string[];
+	catalogIds?: readonly string[];
 	monitor: AgentMonitor;
 	resolveDirectory?: (
 		value: string | undefined,

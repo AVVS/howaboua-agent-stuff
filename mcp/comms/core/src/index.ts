@@ -14,6 +14,8 @@ export {
 	agentCommsConfigPath,
 	BOARD_ID_PATTERN,
 	type CommsClientConfig,
+	type CommsClientFileConfig,
+	type CommsClientHubEntry,
 	type CommsServerConfig,
 	DEFAULT_COMMS_PORT,
 	defaultBoardArchivePath,
@@ -21,12 +23,14 @@ export {
 	isLoopbackHost,
 	normalizeServerUrl,
 	readCommsClientConfig,
+	readCommsClientFileConfig,
 	readCommsServerConfig,
 	readOptionalJsonFile,
 	resolveCommsArchiveEnv,
 	resolveCommsClientConnection,
 	writeAtomicJsonFile,
 	writeCommsClientConfig,
+	writeCommsClientFileConfig,
 	writeCommsServerConfig,
 } from "./client-config.ts";
 export {

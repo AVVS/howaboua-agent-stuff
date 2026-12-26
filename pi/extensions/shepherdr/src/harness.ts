@@ -17,10 +17,11 @@ export type ResolvedHarness = {
 export interface RemoteHubConfig {
 	url: string;
 	boardId?: string;
+	allowLoopback?: boolean;
 }
 
 export type LocalHubEnvConfig =
-	| { mode: "http"; url: string; boardId?: string }
+	| { mode: "http"; url: string; boardId?: string; allowLoopback?: boolean }
 	| { mode: "local"; archivePath: string };
 
 function isLoopbackHostname(hostname: string): boolean {
@@ -42,7 +43,7 @@ function isLoopbackHostname(hostname: string): boolean {
 	);
 }
 
-function validateHubUrl(rawUrl: string, allowLoopback: boolean): string {
+export function validateHubUrl(rawUrl: string, allowLoopback: boolean): string {
 	if (!rawUrl.trim()) {
 		throw new Error(
 			allowLoopback
@@ -81,7 +82,7 @@ function validateHubUrl(rawUrl: string, allowLoopback: boolean): string {
 		throw new Error(
 			"Remote external workers cannot reach a loopback Agent Comms Hub URL (" +
 				parsed.origin +
-				"). Configure a non-loopback Hub URL reachable from the remote host before spawning.",
+				"). Configure a non-loopback Hub URL reachable from the remote host, or map this host in remoteHubUrls in pi-shepherdr.json when using a tunnel.",
 		);
 	}
 	const pathname = parsed.pathname.replace(/\/+$/, "");
@@ -91,10 +92,12 @@ function validateHubUrl(rawUrl: string, allowLoopback: boolean): string {
 export function validateRemoteHubConfig(
 	config: RemoteHubConfig | undefined,
 ): RemoteHubConfig {
-	const url = validateHubUrl(config?.url ?? "", false);
+	const allowLoopback = config?.allowLoopback === true;
+	const url = validateHubUrl(config?.url ?? "", allowLoopback);
 	return {
 		url,
 		...(config?.boardId?.trim() ? { boardId: config.boardId.trim() } : {}),
+		...(allowLoopback ? { allowLoopback: true } : {}),
 	};
 }
 
@@ -137,7 +140,10 @@ export function resolveRemoteHarness(
 ): ResolvedHarness {
 	if (profile.harness === "pi") throw new Error("Expected an external profile");
 	const validatedHub = validateRemoteHubConfig(hub);
-	const env = buildWorkerHubEnv({ mode: "http", ...validatedHub }, false);
+	const env = buildWorkerHubEnv(
+		{ mode: "http", ...validatedHub },
+		validatedHub.allowLoopback === true,
+	);
 	const { model: id, thinking: level } = profile;
 	const explicitCwd = remoteCwd && remoteCwd !== "~" ? remoteCwd : undefined;
 	if (profile.harness === "agy") {

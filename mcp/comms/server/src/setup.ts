@@ -17,13 +17,13 @@ import {
 	isLoopbackHost,
 	normalizeServerUrl,
 	openBoardArchive,
-	readCommsClientConfig,
+	readCommsClientFileConfig,
 	readCommsServerConfig,
 	readOptionalJsonFile,
 	resolveSummaryModel,
 	writeAtomicJsonFile,
 	writeBoardSettings,
-	writeCommsClientConfig,
+	writeCommsClientFileConfig,
 	writeCommsServerConfig,
 } from "@howaboua/agent-comms-core";
 import { listBoardSummaryModels } from "./api.ts";
@@ -521,16 +521,39 @@ async function setupClient(
 	serverDefaults?: CommsServerConfig,
 ): Promise<void> {
 	console.log("\n=== Agent Comms Client & Harness Setup ===");
-	const existing = readCommsClientConfig();
+	const existing = readCommsClientFileConfig();
+	const serverDefaultUrl = serverDefaults
+		? normalizeServerUrl(
+				`http://${
+					serverDefaults.host === "0.0.0.0" || serverDefaults.host === "::"
+						? "127.0.0.1"
+						: serverDefaults.host.includes(":") &&
+							  !serverDefaults.host.startsWith("[")
+							? `[${serverDefaults.host}]`
+							: serverDefaults.host
+				}:${serverDefaults.port}`,
+			)
+		: undefined;
 	const defaultUrl =
 		existing?.url ??
-		(serverDefaults
-			? `http://${isLoopbackHost(serverDefaults.host) ? serverDefaults.host : "127.0.0.1"}:${serverDefaults.port}`
-			: `http://127.0.0.1:${DEFAULT_COMMS_PORT}`);
+		serverDefaultUrl ??
+		`http://127.0.0.1:${DEFAULT_COMMS_PORT}`;
 	const url = normalizeServerUrl(
 		await promptLine(rl, "Comms server URL", defaultUrl),
 	);
-	const defaultToken = existing?.token ?? serverDefaults?.token ?? "";
+	const urlMatchesExistingTopLevel = existing?.url === url;
+	const matchedHub =
+		existing?.hubs && Object.hasOwn(existing.hubs, url)
+			? existing.hubs[url]
+			: undefined;
+	const urlMatchesServerDefaults =
+		serverDefaultUrl !== undefined && url === serverDefaultUrl;
+	const defaultToken =
+		(urlMatchesExistingTopLevel
+			? (existing?.token ?? matchedHub?.token)
+			: matchedHub?.token) ??
+		(urlMatchesServerDefaults ? serverDefaults?.token : undefined) ??
+		"";
 	const tokenRaw = await promptLine(
 		rl,
 		"Bearer token (blank if none)",
@@ -539,7 +562,11 @@ async function setupClient(
 	const token = tokenRaw || undefined;
 
 	const probe = new RemoteCommsClient({ url, ...(token ? { token } : {}) });
-	let boardId = existing?.boardId ?? serverDefaults?.defaultBoardId;
+	let boardId =
+		(urlMatchesExistingTopLevel
+			? (existing?.boardId ?? matchedHub?.boardId)
+			: matchedHub?.boardId) ??
+		(urlMatchesServerDefaults ? serverDefaults?.defaultBoardId : undefined);
 	try {
 		await probe.health();
 		const boards = await probe.listBoards();
@@ -574,19 +601,37 @@ async function setupClient(
 	const authorRaw = await promptLine(
 		rl,
 		"Default unbound author label (blank for agent-comms)",
-		existing?.author ?? "",
+		(urlMatchesExistingTopLevel
+			? (existing?.author ?? matchedHub?.author)
+			: matchedHub?.author) ??
+			existing?.author ??
+			"",
 	);
 	if (authorRaw && !AUTHOR_LABEL_PATTERN.test(authorRaw))
 		throw new Error(
 			"Author label must be 1-64 letters, digits, underscores or hyphens",
 		);
 
-	const saved = writeCommsClientConfig({
+	const preservedHubs = existing?.hubs
+		? Object.fromEntries(
+				Object.entries(existing.hubs).filter(([hubUrl]) => hubUrl !== url),
+			)
+		: undefined;
+	writeCommsClientFileConfig({
 		url,
 		...(token ? { token } : {}),
 		...(boardId ? { boardId } : {}),
 		...(authorRaw ? { author: authorRaw } : {}),
+		...(preservedHubs && Object.keys(preservedHubs).length > 0
+			? { hubs: preservedHubs }
+			: {}),
 	});
+	const saved: CommsClientConfig = {
+		url,
+		...(token ? { token } : {}),
+		...(boardId ? { boardId } : {}),
+		...(authorRaw ? { author: authorRaw } : {}),
+	};
 	console.log("Saved client configuration.");
 
 	const selected = await promptLine(
