@@ -509,6 +509,13 @@ export async function startCommsHttpServer(config: CommsServerConfig) {
 
 		if (req.method === "POST" && url.pathname === "/api/hub/workers/register") {
 			const payload = parseObject(await readJsonBody(req));
+			if (
+				payload["board_thread_id"] !== undefined &&
+				payload["board_id"] === undefined &&
+				config.defaultBoardId
+			) {
+				payload["board_id"] = config.defaultBoardId;
+			}
 			const result = pool.getBoardWriter().registerHubWorker(payload);
 			hubEvents.notify();
 			writeJson(res, result.created ? 201 : 200, result);
@@ -618,6 +625,34 @@ export async function startCommsHttpServer(config: CommsServerConfig) {
 			return;
 		}
 
+		if (req.method === "GET" && url.pathname === "/api/hub/tasks") {
+			const taskId = url.searchParams.get("task_id")?.trim();
+			if (!taskId) {
+				writeJson(res, 400, { error: "task_id is required" });
+				return;
+			}
+			const controllerSessionId =
+				url.searchParams.get("controller_session_id") ?? undefined;
+			if (!existsSync(archivePath)) {
+				writeJson(res, 200, { task: null });
+				return;
+			}
+			const reader = pool.getBoardReader();
+			const task = reader.getHubWorkerTask(taskId);
+			if (!task) {
+				writeJson(res, 200, { task: null });
+				return;
+			}
+			if (controllerSessionId) {
+				const worker = reader.getHubWorker(task.worker_id);
+				if (!worker || worker.controller_session_id !== controllerSessionId) {
+					writeJson(res, 200, { task: null });
+					return;
+				}
+			}
+			writeJson(res, 200, { task });
+			return;
+		}
 		if (req.method === "GET") {
 			const asset = WEB_ASSETS.get(url.pathname);
 			if (asset) {

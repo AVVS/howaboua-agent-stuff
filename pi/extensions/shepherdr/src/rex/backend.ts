@@ -1058,7 +1058,6 @@ export class RexConnection implements BackendConnection {
 							// Never copy local PATH or store secrets in persisted Rex block options.
 							env: {
 								...(external?.env ?? {}),
-								SHEPHERDR_STOP_PREFIX: null,
 								HC_TERMINAL_SOCKET: null,
 								HC_TERMINAL_ID: null,
 							},
@@ -1080,7 +1079,6 @@ export class RexConnection implements BackendConnection {
 							env: {
 								PATH: process.env["PATH"],
 								...(external?.env ?? {}),
-								SHEPHERDR_STOP_PREFIX: external?.stopPrefix ?? null,
 								HC_TERMINAL_SOCKET: null,
 								HC_TERMINAL_ID: null,
 							},

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import {
 	type BoardAction,
+	type CompleteHubWorkerTaskResult,
 	MUTATIONS,
 	NOTES_ACTIONS,
 	SESSION_REF,
@@ -54,6 +55,15 @@ export interface McpCommsTarget {
 		surface?: "mcp",
 	): Promise<Record<string, unknown>>;
 	describeNotesActions?(): Record<string, unknown>;
+	completeTask?(
+		payload: {
+			task_id: string;
+			task_token: string;
+			status: "done" | "blocked";
+			summary: string;
+		},
+		signal?: AbortSignal,
+	): Promise<CompleteHubWorkerTaskResult>;
 	viewerQuery?(
 		path: string,
 		params?: Record<string, string | undefined>,
@@ -196,6 +206,30 @@ export function createCommsMcpServer(
 					destructiveHint: true,
 				},
 			},
+			...(target.completeTask
+				? [
+						{
+							name: "task_complete",
+							description:
+								'Explicitly settle an assigned Hub worker task using the task_id and task_token from <agent_comms_update kind="task">. Stop never settles delegated tasks.',
+							inputSchema: {
+								type: "object",
+								additionalProperties: false,
+								required: ["task_id", "task_token", "status", "summary"],
+								properties: {
+									task_id: { type: "string", minLength: 1 },
+									task_token: { type: "string", minLength: 1 },
+									status: { type: "string", enum: ["done", "blocked"] },
+									summary: { type: "string", minLength: 1 },
+								},
+							},
+							annotations: {
+								readOnlyHint: false,
+								destructiveHint: false,
+							},
+						},
+					]
+				: []),
 			...(isAppEnabled()
 				? [
 						{
@@ -356,6 +390,56 @@ export function createCommsMcpServer(
 					return {
 						content: [{ type: "text", text: JSON.stringify(data) }],
 						structuredContent: { data },
+					};
+				} catch (error) {
+					return {
+						isError: true,
+						content: [
+							{
+								type: "text",
+								text: error instanceof Error ? error.message : String(error),
+							},
+						],
+					};
+				}
+			}
+			if (params.name === "task_complete") {
+				if (!target.completeTask)
+					throw new McpError(ErrorCode.InvalidParams, "Unknown tool");
+				try {
+					signal.throwIfAborted();
+					const taskId = args["task_id"];
+					const taskToken = args["task_token"];
+					const status = args["status"];
+					const summary = args["summary"];
+					if (
+						typeof taskId !== "string" ||
+						!taskId.trim() ||
+						typeof taskToken !== "string" ||
+						!taskToken.trim() ||
+						(status !== "done" && status !== "blocked") ||
+						typeof summary !== "string" ||
+						!summary.trim()
+					)
+						throw new Error(
+							"task_id, task_token, status (done|blocked), and non-empty summary are required",
+						);
+					const result = await target.completeTask(
+						{
+							task_id: taskId.trim(),
+							task_token: taskToken.trim(),
+							status,
+							summary,
+						},
+						signal,
+					);
+					return {
+						content: [
+							{
+								type: "text",
+								text: JSON.stringify(result),
+							},
+						],
 					};
 				} catch (error) {
 					return {

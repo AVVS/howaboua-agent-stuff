@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
 	BOARD_ID_PATTERN,
+	BoardStore,
 	boardSessionDelivery,
 	DEFAULT_COMMS_PORT,
 	defaultBoardArchivePath,
@@ -30,6 +31,7 @@ const usage = `Usage:
   agent-comms setup
   agent-comms serve [--archive PATH] [--notes PATH] [--host HOST] [--port PORT] [--token TOKEN] [--board ID]
   agent-comms hook <claude|codex|antigravity>
+  agent-comms task complete --task <UUID> --task-token <TOKEN> --status <done|blocked> (--summary <TEXT> | --message <TEXT> | --stdin)
   agent-comms [--url URL] [--token TOKEN] [--board ID] [--author LABEL|--session REF] ['<JSON action>'|-]
   agent-comms post <channel> <text|-> [--notify <agent>] [--author LABEL] [--board ID] [--invocation-id ID]
   agent-comms reply <thread-id> <text|-> [--notify <agent>] [--author LABEL] [--board ID] [--invocation-id ID]
@@ -88,6 +90,12 @@ async function main() {
 			port: { type: "string" },
 			local: { type: "boolean" },
 			app: { type: "boolean" },
+			task: { type: "string" },
+			"task-token": { type: "string" },
+			status: { type: "string" },
+			summary: { type: "string" },
+			message: { type: "string" },
+			stdin: { type: "boolean" },
 			notify: { type: "string", multiple: true },
 			help: { type: "boolean", short: "h" },
 		},
@@ -125,6 +133,56 @@ async function main() {
 			throw new Error("Usage: agent-comms hook <claude|codex|antigravity>");
 		const { runCommsHook } = await import("./hooks.ts");
 		await runCommsHook(second);
+		return;
+	}
+
+	if (argument === "task") {
+		if (second !== "complete" || positionals.length !== 2)
+			throw new Error(
+				"Usage: agent-comms task complete --task <UUID> --task-token <TOKEN> --status <done|blocked> (--summary <TEXT> | --message <TEXT> | --stdin)",
+			);
+		const taskId = values.task?.trim();
+		const taskToken = values["task-token"]?.trim();
+		const status = values.status?.trim();
+		const summary = values.stdin
+			? (await readJsonInput(512 * 1024)).trim()
+			: (values.summary ?? values.message)?.trim();
+		if (
+			!taskId ||
+			!taskToken ||
+			(status !== "done" && status !== "blocked") ||
+			!summary
+		)
+			throw new Error(
+				"Usage: agent-comms task complete --task <UUID> --task-token <TOKEN> --status <done|blocked> (--summary <TEXT> | --message <TEXT> | --stdin)",
+			);
+		const payload = {
+			task_id: taskId,
+			task_token: taskToken,
+			status: status as "done" | "blocked",
+			summary,
+		};
+		const useLocal = Boolean(values.local || values.archive);
+		const remoteConnection = useLocal
+			? undefined
+			: resolveCommsClientConnection({
+					...(values.url ? { url: values.url } : {}),
+					...(values.token ? { token: values.token } : {}),
+					...(values.board ? { boardId: values.board } : {}),
+				});
+		if (remoteConnection) {
+			const remote = new RemoteCommsClient(remoteConnection);
+			console.log(JSON.stringify(await remote.completeWorkerTask(payload)));
+			return;
+		}
+		const archivePath =
+			values.archive ?? resolveCommsArchiveEnv() ?? defaultBoardArchivePath();
+		const store = new BoardStore(archivePath, true);
+		try {
+			console.log(JSON.stringify(store.completeHubWorkerTask(payload)));
+		} finally {
+			store.close();
+		}
 		return;
 	}
 

@@ -8,6 +8,7 @@ import {
 	boardActionHelp,
 	boardHelp,
 	checkMutationBudget,
+	type CompleteHubWorkerTaskResult,
 	MUTATIONS,
 	NOTES_MUTATIONS,
 	NotesStore,
@@ -486,6 +487,24 @@ export function createCommsClient(options: CommsClientOptions) {
 		pinnedSession: sessionRef !== undefined,
 		call,
 		callNotes,
+		completeTask: async (
+			payload: {
+				task_id: string;
+				task_token: string;
+				status: "done" | "blocked";
+				summary: string;
+			},
+			signal?: AbortSignal,
+		): Promise<CompleteHubWorkerTaskResult> => {
+			signal?.throwIfAborted();
+			if (stores) return stores.getBoardWriter().completeHubWorkerTask(payload);
+			const store = new BoardStore(path, true);
+			try {
+				return store.completeHubWorkerTask(payload);
+			} finally {
+				store.close();
+			}
+		},
 		admin,
 		describeActions,
 		describeNotesActions,

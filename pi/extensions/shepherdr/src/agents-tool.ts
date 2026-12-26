@@ -19,20 +19,13 @@ import {
 	readAgentTerminal,
 } from "./agents-discovery.js";
 import { focusAgent } from "./agents-focus.js";
-import {
-	type ExternalBackend,
-	externalAssignments,
-	setExternalWatch,
-} from "./agy-board.js";
+import { type ExternalBackend, externalAssignments } from "./agy-board.js";
 import { requirePiPeer } from "./backend.js";
-import { sendExternalTask } from "./external-tasks.js";
 import {
-	latestExternalTurn,
 	readExternalProcessIdentity,
-	reconcileExternalTurns,
-	sendExternalNotice,
 	verifyExternalProcessIdentity,
-} from "./external-turns.js";
+	type ExternalHubController,
+} from "./external-hub.js";
 import { spawnAgent } from "./agents-spawn.js";
 import {
 	dispatchAgentWork,
@@ -57,6 +50,7 @@ export function createAgentsTool(
 	board: AgentBoard,
 	pi: ExtensionAPI,
 	commands: ReturnType<typeof createPeerCommands>,
+	externalHub: ExternalHubController,
 ) {
 	const resumer = new WorkerResumer(pi, fleet);
 	return defineTool({
@@ -133,6 +127,7 @@ export function createAgentsTool(
 					sharedContext,
 					ctx,
 					board,
+					externalHub,
 				);
 			}
 
@@ -247,7 +242,7 @@ export function createAgentsTool(
 							if (!match) return false;
 							const [terminal, entry] = match;
 							return (
-								currentAssignments.get(terminal)?.stopId === entry.stopId &&
+								currentAssignments.get(terminal)?.workerId === entry.workerId &&
 								currentAssignments.get(terminal)?.name === entry.name
 							);
 						},
@@ -286,21 +281,20 @@ export function createAgentsTool(
 			if (assignment) {
 				const { thread, name } = assignment;
 				if (params.action === "watch") {
-					if (!assignment.direct || !assignment.stopId)
+					if (!assignment.direct || !assignment.workerId)
 						throw new Error(
-							"Watch is supported for direct external workers only.",
+							"Watch is supported for Hub-connected external workers only.",
 						);
-					const expectedStopId = assignment.stopId;
+					const expectedWorkerId = assignment.workerId;
 					const enabled = params.enabled === true;
-					const backend = runtime.client.kind;
-					const localMachine = fleet.localMachine();
+					const targetMachine = runtimeMachineId();
 					if (enabled) {
 						const snapshot = await runtime.client.snapshot();
 						const live = await verifyLiveExternal(
 							target,
 							assignment,
 							snapshot,
-							localMachine,
+							targetMachine,
 						);
 						if (!live)
 							throw new Error(
@@ -312,20 +306,18 @@ export function createAgentsTool(
 						ctx.sessionManager.getSessionId() !== parentSessionId ||
 						!current ||
 						!current.direct ||
-						current.stopId !== expectedStopId
+						current.workerId !== expectedWorkerId
 					)
 						throw new Error(
 							"External worker is no longer active on this session branch",
 						);
-					setExternalWatch(
-						pi,
+					await externalHub.setWatch(
 						ctx,
-						backend,
-						localMachine,
-						expectedStopId,
+						runtime,
+						current,
 						enabled,
+						executionSignal,
 					);
-					if (enabled) reconcileExternalTurns(pi);
 					return toolResult({
 						watched: enabled,
 						machine: runtime.machine,
@@ -358,16 +350,15 @@ export function createAgentsTool(
 						"Use message for an external update. No Pi commands.",
 					);
 				if (outgoing && outgoing.delegate) {
-					if (!assignment.direct || !assignment.stopId) {
+					if (!assignment.direct || !assignment.workerId) {
 						throw new Error(
-							"External workers without direct hooks support send message (via Board thread) and terminal reads, not send task.",
+							"External workers without Hub hooks support send message (via Board thread) and terminal reads, not send task.",
 						);
 					}
 					return toolResult(
-						await sendExternalTask(
-							pi,
+						await externalHub.sendTask(
 							ctx,
-							fleet,
+							runtime,
 							target,
 							assignment,
 							outgoing.text,
@@ -376,29 +367,35 @@ export function createAgentsTool(
 						),
 					);
 				}
-				if (outgoing && assignment.direct && assignment.stopId) {
-					const status = await sendExternalNotice(
+				if (outgoing && assignment.direct && assignment.workerId) {
+					const status = await externalHub.sendMessage(
 						ctx,
-						runtime.client,
+						runtime,
 						target,
-						assignment.harness,
-						assignment.stopId,
+						assignment,
 						outgoing.text,
 						executionSignal,
 					);
 					return toolResult({
+						machine: runtime.machine,
 						target,
 						status,
 						next:
 							status === "wake_sent"
 								? "Idle worker prompted. Receipt unconfirmed."
-								: "Queued for the next worker hook. No terminal input sent.",
+								: "Queued in Agent Comms Hub for the next worker hook. No terminal input sent.",
 					});
 				}
-				if (!outgoing && assignment.direct && assignment.stopId)
+				if (!outgoing && assignment.direct && assignment.workerId)
 					return toolResult({
+						machine: runtime.machine,
 						target,
-						reply: latestExternalTurn(ctx, assignment.stopId) ?? null,
+						reply: await externalHub.readLatest(
+							ctx,
+							assignment,
+							target,
+							executionSignal,
+						),
 						board_thread_id: thread,
 					});
 				if (!thread || !board.serverEnabled(ctx))

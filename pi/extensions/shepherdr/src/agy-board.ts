@@ -8,25 +8,26 @@ import type { AgentBoard } from "./board/host.js";
 export type ExternalHarness = "agy" | "claude";
 export type ExternalBackend = "core" | "rex";
 
-export type ExternalTaskState =
-	| "active"
-	| "done"
-	| "blocked"
-	| "failed_pre_publish"
-	| "exited";
+type ExternalTaskState = "active" | "done" | "blocked" | "exited";
 
 export interface ExternalTaskRecord {
 	taskId: string;
 	state: ExternalTaskState;
 	delivery?: "queued" | "wake_sent";
 	summary?: string;
+	hubEventSeq?: number;
+	hubKey?: string;
 }
 
 export interface ExternalAssignment {
 	name: string;
 	harness: ExternalHarness;
 	thread?: string;
-	stopId?: string;
+	workerId?: string;
+	hubMode?: "http" | "local";
+	hubUrl?: string;
+	hubArchivePath?: string;
+	boardId?: string;
 	direct?: true;
 	watched?: boolean;
 	task?: ExternalTaskRecord;
@@ -44,7 +45,6 @@ const TASK_STATES = new Set<ExternalTaskState>([
 	"active",
 	"done",
 	"blocked",
-	"failed_pre_publish",
 	"exited",
 ]);
 
@@ -52,34 +52,23 @@ function isExternalHarness(value: unknown): value is ExternalHarness {
 	return value === "agy" || value === "claude";
 }
 
-function shellQuote(value: string) {
-	return "'" + value.replaceAll("'", "'\\''") + "'";
-}
-
 function assignmentInstructions(
 	name: string,
 	parent: string,
 	harness: ExternalHarness,
 	thread: string | undefined,
-	peerCliPath?: string,
-	remote = false,
 ) {
-	const directLines = peerCliPath
-		? [
-				harness === "claude"
-					? "Prefer mcp__shepherdr__peers, mcp__shepherdr__send(target, message), mcp__shepherdr__complete(task, status, message)."
-					: 'Prefer call_mcp_tool with ServerName "shepherdr_peer" and ToolName "peers", "send" (target, message) or "complete" (task, status, message).',
-				"Use CLI only if the tools are unavailable. Never replay an uncertain send.",
-				`Direct peers: node ${shellQuote(peerCliPath)} peers`,
-				`Direct message: node ${shellQuote(peerCliPath)} send --target <parent|terminal|name> --message <text> (or --stdin). No leading / commands.`,
-				`Task completion: node ${shellQuote(peerCliPath)} complete --task <uuid> --status done --message <text> (substitute blocked if blocked, or use --stdin). Stop does NOT settle delegated tasks.`,
-			]
-		: [];
+	const taskCompleteLines = [
+		harness === "claude"
+			? 'For delegated tasks (<agent_comms_update kind="task" task_id="..." task_token="...">), settle explicitly with mcp__agent_comms__task_complete(task_id, task_token, status, summary).'
+			: 'For delegated tasks (<agent_comms_update kind="task" task_id="..." task_token="...">), settle explicitly with call_mcp_tool ServerName "agent-comms_agent_comms" ToolName "task_complete" (task_id, task_token, status, summary).',
+		"If the MCP tool is unavailable, use CLI: agent-comms task complete --task <task_id> --task-token <task_token> --status done --summary <text> (use blocked if blocked, or --stdin). Stop does NOT settle delegated tasks.",
+	];
 	if (thread === undefined) {
 		return [
-			`You are ${name}. Your parent is /${parent}.`,
+			"You are " + name + ". Your parent is /" + parent + ".",
 			"No shared Board thread is assigned for this run.",
-			...directLines,
+			...taskCompleteLines,
 			"Report the final result or any blocker in this terminal. Start your final reply with [result] and any blocker reply with [blocked].",
 		].join("\n");
 	}
@@ -88,17 +77,22 @@ function assignmentInstructions(
 			? "Use native MCP tools mcp__agent_comms__board and mcp__agent_comms__notes."
 			: 'Use call_mcp_tool with ServerName "agent-comms_agent_comms" and ToolName "board" or "notes". These are tools, not MCP resources.';
 	return [
-		`You are ${name}. Your parent is /${parent}.`,
+		"You are " + name + ". Your parent is /" + parent + ".",
 		tool,
 		"Use the explicit Agent Comms session reference provided by your stock agent-comms hook.",
-		`Shared discussion: Board thread ${thread}. Use it for peer coordination and read it when relevant. Do not close it.`,
-		...directLines,
-		remote
-			? "Post your final result or blocker to Board thread " +
-				thread +
-				" and summarize it in your final answer."
-			: "End your turn with the result or blocker in your final answer. No separate completion post is needed.",
+		"Shared discussion: Board thread " +
+			thread +
+			". Use it for peer coordination and read it when relevant. Do not close it.",
+		...taskCompleteLines,
+		"End your turn with the result or blocker in your final answer. No separate completion post is needed unless coordinating on the thread.",
 	].join("\n");
+}
+
+export interface ExternalHubRecordMeta {
+	hubMode: "http" | "local";
+	hubUrl?: string;
+	hubArchivePath?: string;
+	boardId?: string;
 }
 
 export async function prepareExternalAssignment(
@@ -110,15 +104,14 @@ export async function prepareExternalAssignment(
 	backend: ExternalBackend,
 	machine: string,
 	requested?: string,
-	peerCliPath?: string,
-	remote = false,
 ): Promise<{
 	thread: string | undefined;
 	instructions: string;
 	record(
 		terminal: string,
-		stopId: string | undefined,
+		workerId: string | undefined,
 		identity?: ExternalProcessIdentity,
+		hubMeta?: ExternalHubRecordMeta,
 	): boolean;
 }> {
 	const parent = ctx.sessionManager.getSessionId();
@@ -155,18 +148,12 @@ export async function prepareExternalAssignment(
 	}
 	return {
 		thread,
-		instructions: assignmentInstructions(
-			name,
-			parent,
-			harness,
-			thread,
-			peerCliPath,
-			remote,
-		),
+		instructions: assignmentInstructions(name, parent, harness, thread),
 		record(
 			terminal: string,
-			stopId: string | undefined,
+			workerId: string | undefined,
 			identity?: ExternalProcessIdentity,
+			hubMeta?: ExternalHubRecordMeta,
 		) {
 			if (
 				parent !== ctx.sessionManager.getSessionId() ||
@@ -176,12 +163,22 @@ export async function prepareExternalAssignment(
 				return false;
 			pi.appendEntry(ENTRY, {
 				parent,
-				...(stopId !== undefined ? { stopId, direct: true } : {}),
+				...(workerId !== undefined ? { workerId, direct: true } : {}),
 				terminal,
 				name,
 				harness,
 				backend,
 				machine,
+				...(hubMeta
+					? {
+							hubMode: hubMeta.hubMode,
+							...(hubMeta.hubUrl ? { hubUrl: hubMeta.hubUrl } : {}),
+							...(hubMeta.hubArchivePath
+								? { hubArchivePath: hubMeta.hubArchivePath }
+								: {}),
+							...(hubMeta.boardId ? { boardId: hubMeta.boardId } : {}),
+						}
+					: {}),
 				...(identity
 					? {
 							pid: identity.pid,
@@ -202,14 +199,14 @@ export function setExternalWatch(
 	ctx: ExtensionContext,
 	backend: ExternalBackend,
 	machine: string,
-	stopId: string,
+	workerId: string,
 	enabled: boolean,
 ) {
 	pi.appendEntry(WATCH_ENTRY, {
 		parent: ctx.sessionManager.getSessionId(),
 		backend,
 		machine,
-		stopId,
+		workerId,
 		enabled,
 	});
 }
@@ -219,19 +216,32 @@ export function appendExternalTaskEvent(
 	ctx: ExtensionContext,
 	backend: ExternalBackend,
 	machine: string,
-	stopId: string,
+	workerId: string,
 	record: ExternalTaskRecord,
 ) {
 	pi.appendEntry(TASK_ENTRY, {
 		parent: ctx.sessionManager.getSessionId(),
 		backend,
 		machine,
-		stopId,
+		workerId,
 		taskId: record.taskId,
 		state: record.state,
 		...(record.delivery !== undefined ? { delivery: record.delivery } : {}),
 		...(record.summary !== undefined ? { summary: record.summary } : {}),
+		...(record.hubEventSeq !== undefined
+			? { hubEventSeq: record.hubEventSeq }
+			: {}),
+		...(record.hubKey !== undefined ? { hubKey: record.hubKey } : {}),
 	});
+}
+
+function readRecordWorkerId(
+	record: Record<string, unknown>,
+): string | undefined {
+	const raw = record["workerId"] ?? record["stopId"];
+	return typeof raw === "string" && /^[0-9a-f-]{36}$/.test(raw)
+		? raw
+		: undefined;
 }
 
 export function externalTasks(
@@ -252,12 +262,11 @@ export function externalTasks(
 			record["machine"] !== machine
 		)
 			continue;
-		const stopId = record["stopId"];
+		const workerId = readRecordWorkerId(record);
 		const taskId = record["taskId"];
 		const state = record["state"];
 		if (
-			typeof stopId !== "string" ||
-			!/^[0-9a-f-]{36}$/.test(stopId) ||
+			!workerId ||
 			typeof taskId !== "string" ||
 			!/^[0-9a-f-]{36}$/.test(taskId) ||
 			typeof state !== "string" ||
@@ -266,13 +275,19 @@ export function externalTasks(
 			continue;
 		const delivery = record["delivery"];
 		const summary = record["summary"];
-		tasks.set(stopId, {
+		const hubEventSeq = record["hubEventSeq"];
+		const hubKey = record["hubKey"];
+		tasks.set(workerId, {
 			taskId,
 			state: state as ExternalTaskState,
 			...(delivery === "queued" || delivery === "wake_sent"
 				? { delivery }
 				: {}),
 			...(typeof summary === "string" ? { summary } : {}),
+			...(typeof hubEventSeq === "number" && Number.isSafeInteger(hubEventSeq)
+				? { hubEventSeq }
+				: {}),
+			...(typeof hubKey === "string" ? { hubKey } : {}),
 		});
 	}
 	return tasks;
@@ -294,16 +309,15 @@ export function externalAssignments(
 		const record = data as Record<string, unknown>;
 		if (record["parent"] !== parent) continue;
 		if (entry.customType === WATCH_ENTRY) {
-			const stopId = record["stopId"];
+			const workerId = readRecordWorkerId(record);
 			const enabled = record["enabled"];
 			if (
 				record["backend"] === backend &&
 				record["machine"] === machine &&
-				typeof stopId === "string" &&
-				/^[0-9a-f-]{36}$/.test(stopId) &&
+				workerId &&
 				typeof enabled === "boolean"
 			)
-				watches.set(stopId, enabled);
+				watches.set(workerId, enabled);
 			continue;
 		}
 		if (entry.customType !== ENTRY && entry.customType !== LEGACY_ENTRY)
@@ -329,21 +343,38 @@ export function externalAssignments(
 			continue;
 		const pid = record["pid"];
 		const createdMs = record["createdMs"];
-		const stopId =
-			typeof record["stopId"] === "string" &&
-			/^[0-9a-f-]{36}$/.test(record["stopId"])
-				? record["stopId"]
+		const workerId = readRecordWorkerId(record);
+		const direct = workerId !== undefined && record["direct"] === true;
+		const hubMode =
+			record["hubMode"] === "http" || record["hubMode"] === "local"
+				? record["hubMode"]
 				: undefined;
-		const direct = stopId !== undefined && record["direct"] === true;
+		const hubUrl =
+			typeof record["hubUrl"] === "string" && record["hubUrl"].trim()
+				? record["hubUrl"].trim()
+				: undefined;
+		const hubArchivePath =
+			typeof record["hubArchivePath"] === "string" &&
+			record["hubArchivePath"].trim()
+				? record["hubArchivePath"].trim()
+				: undefined;
+		const boardId =
+			typeof record["boardId"] === "string" && record["boardId"].trim()
+				? record["boardId"].trim()
+				: undefined;
 		assignments.set(terminal, {
 			name,
 			harness,
-			...(stopId !== undefined
+			...(workerId !== undefined
 				? {
-						stopId,
+						workerId,
 						...(direct ? { direct: true as const } : {}),
 					}
 				: {}),
+			...(hubMode ? { hubMode } : {}),
+			...(hubUrl ? { hubUrl } : {}),
+			...(hubArchivePath ? { hubArchivePath } : {}),
+			...(boardId ? { boardId } : {}),
 			...(typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0
 				? { pid }
 				: {}),
@@ -357,9 +388,9 @@ export function externalAssignments(
 	}
 	const tasks = externalTasks(ctx, backend, machine);
 	for (const assignment of assignments.values()) {
-		if (assignment.direct && assignment.stopId) {
-			assignment.watched = watches.get(assignment.stopId) ?? true;
-			const task = tasks.get(assignment.stopId);
+		if (assignment.direct && assignment.workerId) {
+			assignment.watched = watches.get(assignment.workerId) ?? true;
+			const task = tasks.get(assignment.workerId);
 			if (task) assignment.task = task;
 		}
 	}

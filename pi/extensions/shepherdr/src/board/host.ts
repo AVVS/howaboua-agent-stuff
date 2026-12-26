@@ -1,11 +1,14 @@
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import type {
 	ExtensionAPI,
 	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import {
+	normalizeServerUrl,
+	resolveCommsClientConnection,
+} from "@howaboua/agent-comms-core";
 import type { BoardRuntime } from "@howaboua/pi-agent-comms/runtime";
 import { sessionPath } from "../core/agents.js";
 import { requirePiPeer } from "../backend.js";
@@ -25,6 +28,7 @@ import {
 	saveChild,
 } from "./records.js";
 import { registerSwarm } from "./swarm.js";
+import type { ExternalSwarmBridge } from "./swarm-dashboard.js";
 
 /** Private fleet adapter: spawning and attachment policy never enters the shared engine. */
 export class AgentBoard {
@@ -32,6 +36,7 @@ export class AgentBoard {
 	private readonly pi: ExtensionAPI;
 	private runtime: BoardRuntime | undefined;
 	private activeSwarm: ReturnType<typeof registerSwarm>;
+	private externalSwarmBridge: ExternalSwarmBridge | undefined;
 	private failure: Error | undefined;
 	private context: ExtensionContext | undefined;
 	private constructor(pi: ExtensionAPI, fleet: AgentFleet) {
@@ -111,7 +116,12 @@ export class AgentBoard {
 					},
 				});
 				this.runtime = runtime;
-				this.activeSwarm = registerSwarm(pi, fleet, runtime);
+				this.activeSwarm = registerSwarm(
+					pi,
+					fleet,
+					runtime,
+					() => this.externalSwarmBridge,
+				);
 				this.failure = undefined;
 			},
 			(error) => {
@@ -137,6 +147,9 @@ export class AgentBoard {
 	get swarm() {
 		return this.activeSwarm;
 	}
+	setExternalSwarmBridge(bridge: ExternalSwarmBridge | undefined) {
+		this.externalSwarmBridge = bridge;
+	}
 	enabled(ctx: ExtensionContext | undefined) {
 		return this.runtime?.enabled(ctx) ?? false;
 	}
@@ -157,7 +170,19 @@ export class AgentBoard {
 		if (typeof runtimeWithConfig?.serverConfig === "function") {
 			return runtimeWithConfig.serverConfig(ctx);
 		}
-		return readFallbackHubConfig(ctx.sessionManager.getCwd());
+		const connection = readFallbackHubConnection(ctx.sessionManager.getCwd());
+		if (!connection) return undefined;
+		return {
+			url: connection.url,
+			...(connection.boardId ? { boardId: connection.boardId } : {}),
+		};
+	}
+	/** In-memory Hub connection including optional Bearer token for Pi controller HTTP/SSE calls only. */
+	serverConnection(
+		ctx: ExtensionContext,
+	): { url: string; token?: string; boardId?: string } | undefined {
+		if (!this.serverEnabled(ctx)) return undefined;
+		return readFallbackHubConnection(ctx.sessionManager.getCwd());
 	}
 	binding(ctx: ExtensionContext) {
 		const own = binding(ctx);
@@ -289,7 +314,7 @@ function readJsonObject(path: string): Record<string, unknown> | undefined {
 
 function readPiCommsServerConfig(
 	path: string,
-): { url: string; boardId?: string } | undefined {
+): { url: string; token?: string; boardId?: string } | undefined {
 	const doc = readJsonObject(path);
 	const board = doc?.["board"];
 	if (!board || typeof board !== "object" || Array.isArray(board))
@@ -300,18 +325,28 @@ function readPiCommsServerConfig(
 	const record = server as Record<string, unknown>;
 	const url = record["url"];
 	if (typeof url !== "string" || !url.trim()) return undefined;
+	let normalizedUrl: string;
+	try {
+		normalizedUrl = normalizeServerUrl(url.trim());
+	} catch {
+		normalizedUrl = url.trim().replace(/\/+$/, "");
+	}
+	const token = record["token"];
 	const boardId = record["boardId"];
 	return {
-		url: url.trim(),
+		url: normalizedUrl,
+		...(typeof token === "string" && token.trim()
+			? { token: token.trim() }
+			: {}),
 		...(typeof boardId === "string" && boardId.trim()
 			? { boardId: boardId.trim() }
 			: {}),
 	};
 }
 
-function readFallbackHubConfig(
+function readFallbackHubConnection(
 	folder: string,
-): { url: string; boardId?: string } | undefined {
+): { url: string; token?: string; boardId?: string } | undefined {
 	const folderConfig = readPiCommsServerConfig(
 		resolve(folder, ".pi", "pi-agent-comms.json"),
 	);
@@ -320,36 +355,11 @@ function readFallbackHubConfig(
 		join(getAgentDir(), "pi-agent-comms.json"),
 	);
 	if (globalConfig) return globalConfig;
-	const envUrl = process.env["AGENT_COMMS_URL"]?.trim();
-	if (!envUrl && process.env["AGENT_COMMS_ARCHIVE"]?.trim()) return undefined;
-	const commsHome = process.env["AGENT_COMMS_HOME"];
-	const baseDir =
-		commsHome && isAbsolute(commsHome)
-			? commsHome
-			: join(homedir(), ".agents", "howaboua-agent-comms");
-	const clientDoc = readJsonObject(join(baseDir, "client.json"));
-	const savedUrl =
-		typeof clientDoc?.["url"] === "string" ? clientDoc["url"].trim() : "";
-	const url = envUrl || savedUrl;
-	if (!url) return undefined;
-	const normalize = (value: string) => {
-		try {
-			return new URL(value).toString().replace(/\/$/, "");
-		} catch {
-			return value.replace(/\/$/, "");
-		}
-	};
-	const savedMatchesUrl =
-		Boolean(savedUrl) && (!envUrl || normalize(savedUrl) === normalize(envUrl));
-	const envBoardId = process.env["AGENT_COMMS_BOARD_ID"];
-	const boardId =
-		envBoardId !== undefined
-			? envBoardId.trim() || undefined
-			: savedMatchesUrl && typeof clientDoc?.["boardId"] === "string"
-				? clientDoc["boardId"].trim() || undefined
-				: undefined;
+	const client = resolveCommsClientConnection();
+	if (!client) return undefined;
 	return {
-		url,
-		...(boardId ? { boardId } : {}),
+		url: client.url,
+		...(client.token ? { token: client.token } : {}),
+		...(client.boardId ? { boardId: client.boardId } : {}),
 	};
 }

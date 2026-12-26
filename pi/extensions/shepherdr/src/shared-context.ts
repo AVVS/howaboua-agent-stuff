@@ -23,8 +23,6 @@ import {
 	countContextTargets,
 	sendContextRoute,
 } from "./context-routing.js";
-import { handleExternalComplete } from "./external-tasks.js";
-import { handleExternalPeerRequest } from "./external-turns.js";
 import type { AgentFleet, ConnectedMachine } from "./fleet/index.js";
 import {
 	describePeerSharing,
@@ -51,7 +49,6 @@ interface ContextEnvelope {
 }
 
 export class SharedAgentContext {
-	private readonly pi: ExtensionAPI;
 	private readonly fleet: AgentFleet;
 	private readonly getService: () => ContextSharingService | undefined;
 	private readonly board: AgentBoard;
@@ -69,7 +66,6 @@ export class SharedAgentContext {
 		board: AgentBoard,
 		getRelationships: () => CodexAgentRelationshipService | undefined,
 	) {
-		this.pi = pi;
 		this.fleet = fleet;
 		this.getService = getService;
 		this.board = board;
@@ -153,35 +149,6 @@ export class SharedAgentContext {
 		)
 			return describePeerSharing(ctx, this.getService(), this.board);
 		if (isBoardEnvelope(value)) return this.board.handle(ctx, value, signal);
-		if (
-			value &&
-			typeof value === "object" &&
-			"operation" in value &&
-			value.operation === "external-complete"
-		)
-			return handleExternalComplete(
-				this.pi,
-				ctx,
-				this.fleet,
-				() => this.running,
-				value as Record<string, unknown>,
-				signal,
-			);
-		if (
-			value &&
-			typeof value === "object" &&
-			"operation" in value &&
-			(value.operation === "external-peers" ||
-				value.operation === "external-send")
-		)
-			return handleExternalPeerRequest(
-				this.pi,
-				ctx,
-				this.fleet,
-				() => this.running,
-				value as Record<string, unknown>,
-				signal,
-			);
 		if (!value || typeof value !== "object")
 			throw new Error("Invalid shared context request");
 		if (

@@ -103,7 +103,7 @@ export function normalizeServerUrl(url: string): string {
 	const parsed = new URL(url);
 	if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
 		throw new Error("Comms server URL must use http:// or https://");
-	return parsed.toString().replace(/\/$/, "");
+	return parsed.toString().replace(/\/+$/, "");
 }
 
 export function isLoopbackHost(host: string): boolean {
@@ -202,15 +202,28 @@ export function resolveCommsClientConnection(overrides?: {
 	const normalizedUrl = normalizeServerUrl(url);
 	// Never pair saved credentials or board defaults with a different overridden Hub URL.
 	const savedMatchesUrl = saved?.url === normalizedUrl;
+	const envUrl = nonEmptyEnv("AGENT_COMMS_URL");
+	let envUrlMatches = overrides?.url === undefined;
+	if (!envUrlMatches) {
+		if (envUrl !== undefined) {
+			try {
+				envUrlMatches = normalizeServerUrl(envUrl) === normalizedUrl;
+			} catch {
+				envUrlMatches = false;
+			}
+		} else {
+			envUrlMatches = savedMatchesUrl;
+		}
+	}
 	const token =
 		overrides?.token ??
-		nonEmptyEnv("AGENT_COMMS_TOKEN") ??
+		(envUrlMatches ? nonEmptyEnv("AGENT_COMMS_TOKEN") : undefined) ??
 		(savedMatchesUrl ? saved?.token : undefined);
 	const envBoardId = process.env["AGENT_COMMS_BOARD_ID"];
 	// Explicit empty AGENT_COMMS_BOARD_ID="" selects the Hub default board without saved fallback.
 	const boardId =
 		overrides?.boardId ??
-		(envBoardId !== undefined
+		(envUrlMatches && envBoardId !== undefined
 			? envBoardId.trim() || undefined
 			: savedMatchesUrl
 				? saved?.boardId

@@ -383,6 +383,7 @@ export class RemoteCommsClient implements McpCommsTarget {
 			terminal_id?: string;
 			harness: HubWorkerHarness;
 			harness_session_id: string;
+			bind_token?: string;
 			enroll_board?: boolean;
 		},
 		signal?: AbortSignal,
@@ -527,6 +528,31 @@ export class RemoteCommsClient implements McpCommsTarget {
 		);
 	}
 
+	completeTask(
+		payload: {
+			task_id: string;
+			task_token: string;
+			status: "done" | "blocked";
+			summary: string;
+		},
+		signal?: AbortSignal,
+	) {
+		return this.completeWorkerTask(payload, signal);
+	}
+
+	getWorkerTask(
+		taskId: string,
+		controllerSessionId?: string,
+		signal?: AbortSignal,
+	) {
+		const query = new URLSearchParams({ task_id: taskId });
+		if (controllerSessionId)
+			query.set("controller_session_id", controllerSessionId);
+		return this.requestJson<{ task: HubWorkerTaskView | null }>(
+			`/api/hub/tasks?${query.toString()}`,
+			{ signal: signal ?? AbortSignal.timeout(10_000) },
+		);
+	}
 	catchupHubEvents(
 		options: {
 			after_seq?: number;

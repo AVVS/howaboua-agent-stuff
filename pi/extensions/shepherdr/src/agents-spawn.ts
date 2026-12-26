@@ -1,21 +1,14 @@
-import { fileURLToPath } from "node:url";
 import type {
 	AgentToolUpdateCallback,
 	ExtensionAPI,
 	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { prepareAgyPrompt } from "./agy-ready.js";
-import {
-	resolveHarness,
-	resolveRemoteHarness,
-	validateRemoteHubConfig,
-} from "./harness.js";
+import { resolveHarness, resolveRemoteHarness } from "./harness.js";
 import {
 	readExternalProcessIdentity,
-	reconcileExternalTurns,
-	stopPrefix,
-	writeExternalPeerDescriptor,
-} from "./external-turns.js";
+	type ExternalHubController,
+} from "./external-hub.js";
 import { prepareExternalAssignment } from "./agy-board.js";
 import { nativeAgentName } from "./agent-identity.js";
 import {
@@ -45,7 +38,6 @@ import {
 	profileAgentArgs,
 } from "./profiles.js";
 import { isDispatchRejected } from "./remote/shepherdr-peer.mjs";
-import { sessionContextPath } from "./remote/shepherdr-context.mjs";
 import { requirePiPeer } from "./backend.js";
 import type { SharedAgentContext } from "./shared-context.js";
 import { prepareLaunchAncestry } from "./spawn-ancestry.js";
@@ -61,6 +53,7 @@ export async function spawnAgent(
 	sharedContext: SharedAgentContext,
 	ctx: ExtensionContext,
 	board: AgentBoard,
+	externalHub: ExternalHubController,
 ) {
 	const recordSpawn = prepareSpawnOwnership(pi, ctx, runtime);
 	const boardThreadId =
@@ -156,26 +149,40 @@ export async function spawnAgent(
 					"External workers on remote machines are supported on Rex hosts with a reachable Agent Comms Hub only",
 				);
 			const backend = runtime.client.kind;
-			const sessionFile = ctx.sessionManager.getSessionFile();
-			let stopId: string | undefined;
-			let prefix: string | undefined;
-			let peerCliPath: string | undefined;
+			const spawnSessionId = ctx.sessionManager.getSessionId();
+			const resolvedHub = await externalHub.resolveSpawnHub(
+				ctx,
+				remoteRex,
+				signal,
+			);
+			const workerId = crypto.randomUUID();
+			const claudeSessionId =
+				profile.harness === "claude" ? crypto.randomUUID() : undefined;
 			let harness: Awaited<ReturnType<typeof resolveHarness>>;
 			if (remoteRex) {
-				if (!board.serverEnabled(ctx)) {
+				if (resolvedHub.envConfig.mode !== "http") {
 					throw new Error(
-						"Remote external workers require server Board mode with a reachable non-loopback Agent Comms Hub.",
+						"Remote external workers require an HTTP Agent Comms Hub.",
 					);
 				}
-				const hub = validateRemoteHubConfig(board.serverConfig(ctx));
-				harness = resolveRemoteHarness(profile, cwd, hub);
+				harness = resolveRemoteHarness(
+					profile,
+					cwd,
+					{
+						url: resolvedHub.envConfig.url,
+						...(resolvedHub.envConfig.boardId
+							? { boardId: resolvedHub.envConfig.boardId }
+							: {}),
+					},
+					claudeSessionId,
+				);
 			} else {
-				stopId = crypto.randomUUID();
-				prefix = stopPrefix(ctx, stopId);
-				peerCliPath = sessionFile
-					? fileURLToPath(new URL("./external-peer-cli.mjs", import.meta.url))
-					: undefined;
-				harness = await resolveHarness(profile, cwd, prefix, peerCliPath);
+				harness = await resolveHarness(
+					profile,
+					cwd,
+					resolvedHub.envConfig,
+					claudeSessionId,
+				);
 			}
 			const targetMachineId = runtime.local
 				? fleet.localMachine()
@@ -189,35 +196,31 @@ export async function spawnAgent(
 				backend,
 				targetMachineId,
 				boardThreadId,
-				peerCliPath,
-				remoteRex,
 			);
 			const linked = assignment.thread !== undefined;
-			const prompt = [
-				profile.prompt &&
-					"<initial_worker_profile>\n" +
-						profile.prompt +
-						"\n</initial_worker_profile>",
-				attributedMessage.sender,
-				"<herdr_coordination>\n" +
-					assignment.instructions +
-					"\n</herdr_coordination>",
-				"<herdr_agent_task>\n" + message + "\n</herdr_agent_task>",
-			]
-				.filter(Boolean)
-				.join("\n\n");
-			if (harness.kind === "agy" && prompt.includes("\x1b"))
+			const buildPrompt = (bindToken?: string) =>
+				[
+					profile.prompt &&
+						"<initial_worker_profile>\n" +
+							profile.prompt +
+							"\n</initial_worker_profile>",
+					attributedMessage.sender,
+					'<herdr_coordination worker_id="' +
+						workerId +
+						'"' +
+						(bindToken ? ' bind_token="' + bindToken + '"' : "") +
+						">\n" +
+						assignment.instructions +
+						"\n</herdr_coordination>",
+					"<herdr_agent_task>\n" + message + "\n</herdr_agent_task>",
+				]
+					.filter(Boolean)
+					.join("\n\n");
+			const claudePrompt = buildPrompt();
+			if (harness.kind === "agy" && claudePrompt.includes("\x1b"))
 				throw new Error(
 					"AGY terminal prompts cannot contain escape characters",
 				);
-			let cleanupPeerDescriptor: (() => Promise<void>) | undefined;
-			if (!remoteRex && sessionFile && prefix && stopId) {
-				cleanupPeerDescriptor = await writeExternalPeerDescriptor(
-					prefix,
-					stopId,
-					sessionContextPath(sessionFile),
-				);
-			}
 			const started = await startAgent(
 				runtime.client,
 				startParams,
@@ -228,13 +231,11 @@ export async function spawnAgent(
 					external:
 						harness.kind === "agy"
 							? harness
-							: { ...harness, command: [...harness.command, prompt] },
+							: { ...harness, command: [...harness.command, claudePrompt] },
 				},
-			).catch(async (error: unknown) => {
-				await cleanupPeerDescriptor?.().catch(() => undefined);
-				throw error;
-			});
+			);
 			let recorded: boolean;
+			let registeredBoardRef: string | undefined;
 			if (harness.kind === "agy") {
 				reportProgress(
 					onUpdate,
@@ -250,7 +251,6 @@ export async function spawnAgent(
 					linked,
 					signal,
 				).catch(async (error: unknown) => {
-					await cleanupPeerDescriptor?.().catch(() => undefined);
 					return rollbackStartedAgent(runtime.client, started, error);
 				});
 				const identity = await readExternalProcessIdentity(
@@ -258,14 +258,66 @@ export async function spawnAgent(
 					started.id,
 					signal,
 				).catch(async (error: unknown) => {
-					if (!sessionFile) return undefined;
-					await cleanupPeerDescriptor?.().catch(() => undefined);
 					return rollbackStartedAgent(runtime.client, started, error);
 				});
-				recorded = assignment.record(started.id, stopId, identity);
-				if (!recorded) await cleanupPeerDescriptor?.().catch(() => undefined);
+				const registered = await externalHub
+					.registerSpawnedWorker(
+						ctx,
+						{
+							hubTarget: resolvedHub.target,
+							workerId,
+							hostId: targetMachineId,
+							backend,
+							terminalId: started.id,
+							identity,
+							harness: "agy",
+							name,
+							...(resolvedHub.recordMeta.boardId
+								? { boardId: resolvedHub.recordMeta.boardId }
+								: {}),
+							...(assignment.thread
+								? { boardThreadId: assignment.thread }
+								: {}),
+						},
+						signal,
+					)
+					.catch((error: unknown) =>
+						rollbackStartedAgent(runtime.client, started, error),
+					);
+				registeredBoardRef = registered.worker.board_session_ref;
+				const recordMeta = {
+					...resolvedHub.recordMeta,
+					...(registered.worker.board_id
+						? { boardId: registered.worker.board_id }
+						: {}),
+				};
+				recorded = assignment.record(
+					started.id,
+					workerId,
+					identity,
+					recordMeta,
+				);
+				if (!recorded) {
+					await externalHub
+						.markWorkerExited(
+							spawnSessionId,
+							resolvedHub.target,
+							workerId,
+							"Parent session branch changed before AGY prompt submission.",
+						)
+						.catch(() => undefined);
+					return rollbackStartedAgent(
+						runtime.client,
+						started,
+						new Error(
+							"Parent session branch changed before AGY prompt submission",
+						),
+					);
+				}
+				externalHub.syncBranchWorkers(ctx);
+				const agyPrompt = buildPrompt(registered.bind_token);
 				// After submission begins a transport failure cannot prove the task was rejected.
-				await submit(prompt).catch((error: unknown) => {
+				await submit(agyPrompt).catch((error: unknown) => {
 					const threadNote =
 						assignment.thread !== undefined
 							? ` (Board thread: ${assignment.thread})`
@@ -287,14 +339,80 @@ export async function spawnAgent(
 						signal,
 					).catch(() => undefined));
 				if (!identity) {
-					await cleanupPeerDescriptor?.().catch(() => undefined);
 					throw new Error(
 						`Claude launched in ${started.id}, but process identity is unavailable; inspect the terminal before retrying`,
 					);
 				}
-				recorded = assignment.record(started.id, stopId, identity);
-				if (!recorded) await cleanupPeerDescriptor?.().catch(() => undefined);
-				if (recorded && !remoteRex) reconcileExternalTurns(pi);
+				const registered = await externalHub
+					.registerSpawnedWorker(
+						ctx,
+						{
+							hubTarget: resolvedHub.target,
+							workerId,
+							hostId: targetMachineId,
+							backend,
+							terminalId: started.id,
+							identity,
+							harness: "claude",
+							harnessSessionId: harness.sessionId,
+							name,
+							...(resolvedHub.recordMeta.boardId
+								? { boardId: resolvedHub.recordMeta.boardId }
+								: {}),
+							...(assignment.thread
+								? { boardThreadId: assignment.thread }
+								: {}),
+						},
+						signal,
+					)
+					.catch((error: unknown) => {
+						throw new Error(
+							`Claude launched in ${started.id}, but Hub registration failed (${String(error)}); inspect the terminal before retrying`,
+							{ cause: error },
+						);
+					});
+				registeredBoardRef = registered.worker.board_session_ref;
+				const recordMeta = {
+					...resolvedHub.recordMeta,
+					...(registered.worker.board_id
+						? { boardId: registered.worker.board_id }
+						: {}),
+				};
+				recorded = assignment.record(
+					started.id,
+					workerId,
+					identity,
+					recordMeta,
+				);
+				if (recorded) {
+					externalHub.syncBranchWorkers(ctx);
+				} else {
+					await externalHub
+						.markWorkerExited(
+							spawnSessionId,
+							resolvedHub.target,
+							workerId,
+							"Parent session branch changed during Claude spawn.",
+						)
+						.catch(() => undefined);
+				}
+			}
+			if (
+				recorded &&
+				assignment.thread !== undefined &&
+				board.swarm?.thread === assignment.thread
+			) {
+				board.swarm.join(assignment.thread, {
+					agent: registeredBoardRef ?? name,
+					name,
+					role: profile.name,
+					task: input,
+					terminal: started.id,
+					machine: runtime.machine,
+					sessionFile: "",
+					harness: profile.harness,
+					workerId,
+				});
 			}
 			return toolResult({
 				spawned: true,
@@ -307,9 +425,7 @@ export async function spawnAgent(
 					? { board_thread_id: assignment.thread }
 					: {}),
 				next: recorded
-					? remoteRex
-						? "Acceptance unconfirmed. Coordinate via the linked Agent Comms Board thread or read visible/recent terminal output."
-						: "Acceptance unconfirmed. Hooks deliver final replies. Send message for direct updates or Board for shared discussion."
+					? "Acceptance unconfirmed. Agent Comms Hub hooks deliver final replies. Send message or task for direct updates, or use Board for shared discussion."
 					: "Parent changed. No assignment recorded. Inspect the terminal.",
 			});
 		}

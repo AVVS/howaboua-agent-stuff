@@ -8,6 +8,7 @@ import {
 
 const DEFAULT_WAKE_KICKOFF = "Process the pending Agent Comms update.";
 const DEFAULT_WAKE_COOLDOWN_MS = 1_500;
+const POST_STOP_NOT_EMPTY_RETRY_DELAYS_MS = [150, 350, 750, 1_500] as const;
 
 const EMPTY_CLAUDE_PROMPT_RE =
 	/\n─+\n❯[ \u00a0]*\n─+\n(?:[^\n]*\n)?(?:[ \t]*⏵⏵ auto mode on(?: \(shift\+tab to cycle\)(?: · ← for[^\n]*)?)?|[^\n]*(?:shift\+tab to cycle\)|\? for shortcuts))\s*$/;
@@ -128,6 +129,7 @@ export interface HubWakeEvent {
 interface QueuedBatch {
 	target: WakeTarget;
 	scheduleCooldownRetry: boolean;
+	notEmptyRetryDelays?: readonly number[];
 	activeWaiters: number;
 	promise: Promise<WakeOutcome>;
 	resolve: (value: WakeOutcome) => void;
@@ -139,6 +141,7 @@ interface GenerationSlot {
 	retired: boolean;
 	queued: QueuedBatch | undefined;
 	retryTimer: ReturnType<typeof setTimeout> | undefined;
+	notEmptyRetryAttempt: number;
 	lastWakeSentAt: number;
 }
 
@@ -239,6 +242,9 @@ export class HubWakeAdapter {
 		}
 		const outcome = await this.wake(entry.target, signal, {
 			scheduleCooldownRetry: true,
+			...(event.kind === "worker_stopped"
+				? { notEmptyRetryDelays: POST_STOP_NOT_EMPTY_RETRY_DELAYS_MS }
+				: {}),
 		});
 		return [{ workerId: event.worker_id, outcome }];
 	}
@@ -246,7 +252,12 @@ export class HubWakeAdapter {
 	wake(
 		target: WakeTarget,
 		signal?: AbortSignal,
-		options: { waitIfBusy?: boolean; scheduleCooldownRetry?: boolean } = {},
+		options: {
+			waitIfBusy?: boolean;
+			scheduleCooldownRetry?: boolean;
+			notEmptyRetryDelays?: readonly number[];
+			_isRetryAttempt?: boolean;
+		} = {},
 	): Promise<WakeOutcome> {
 		if (this.disposed) {
 			return Promise.resolve({
@@ -269,6 +280,7 @@ export class HubWakeAdapter {
 				retired: false,
 				queued: undefined,
 				retryTimer: undefined,
+				notEmptyRetryAttempt: 0,
 				lastWakeSentAt: 0,
 			};
 			this.slots.set(key, slot);
@@ -276,7 +288,13 @@ export class HubWakeAdapter {
 			slot.retired = false;
 		}
 
+		// Reset retry attempt budget on any fresh external wake call.
+		if (!options._isRetryAttempt) {
+			slot.notEmptyRetryAttempt = 0;
+		}
+
 		const scheduleCooldownRetry = options.scheduleCooldownRetry === true;
+		const notEmptyRetryDelays = options.notEmptyRetryDelays;
 
 		if (slot.running) {
 			if (options.waitIfBusy === false) {
@@ -296,6 +314,7 @@ export class HubWakeAdapter {
 				batch = {
 					target,
 					scheduleCooldownRetry,
+					...(notEmptyRetryDelays ? { notEmptyRetryDelays } : {}),
 					activeWaiters: 0,
 					promise,
 					resolve,
@@ -306,6 +325,8 @@ export class HubWakeAdapter {
 				batch.target = target;
 				batch.scheduleCooldownRetry =
 					batch.scheduleCooldownRetry || scheduleCooldownRetry;
+				if (notEmptyRetryDelays && !batch.notEmptyRetryDelays)
+					batch.notEmptyRetryDelays = notEmptyRetryDelays;
 			}
 			batch.activeWaiters += 1;
 			const attachedBatch = batch;
@@ -330,6 +351,7 @@ export class HubWakeAdapter {
 			slot,
 			target,
 			scheduleCooldownRetry,
+			notEmptyRetryDelays,
 			resolveFirst,
 			rejectFirst,
 			signal,
@@ -345,6 +367,7 @@ export class HubWakeAdapter {
 			clearTimeout(slot.retryTimer);
 			slot.retryTimer = undefined;
 		}
+		slot.notEmptyRetryAttempt = 0;
 		slot.lastWakeSentAt = 0;
 		if (!slot.running && !slot.queued) {
 			this.slots.delete(key);
@@ -356,6 +379,7 @@ export class HubWakeAdapter {
 		slot: GenerationSlot,
 		target: WakeTarget,
 		remainingMs: number,
+		notEmptyRetryDelays?: readonly number[],
 	): void {
 		if (this.disposed || slot.retired || slot.retryTimer || remainingMs <= 0)
 			return;
@@ -369,6 +393,8 @@ export class HubWakeAdapter {
 			if (targetKey(current) !== key) return;
 			void this.wake(current, undefined, {
 				scheduleCooldownRetry: true,
+				...(notEmptyRetryDelays ? { notEmptyRetryDelays } : {}),
+				_isRetryAttempt: true,
 			}).catch(() => undefined);
 		}, remainingMs);
 		slot.retryTimer.unref();
@@ -379,6 +405,7 @@ export class HubWakeAdapter {
 		slot: GenerationSlot,
 		initialTarget: WakeTarget,
 		initialRetry: boolean,
+		initialNotEmptyDelays: readonly number[] | undefined,
 		resolveFirst: (value: WakeOutcome) => void,
 		rejectFirst: (error: unknown) => void,
 		initialSignal?: AbortSignal,
@@ -392,6 +419,7 @@ export class HubWakeAdapter {
 					slot,
 					initialTarget,
 					initialRetry,
+					initialNotEmptyDelays,
 					initialSignal,
 				);
 				resolveFirst(outcome);
@@ -417,6 +445,7 @@ export class HubWakeAdapter {
 						slot,
 						batch.target,
 						batch.scheduleCooldownRetry,
+						batch.notEmptyRetryDelays,
 						undefined,
 					);
 					batch.resolve(outcome);
@@ -441,6 +470,7 @@ export class HubWakeAdapter {
 		slot: GenerationSlot,
 		target: WakeTarget,
 		scheduleCooldownRetry: boolean,
+		notEmptyRetryDelays: readonly number[] | undefined,
 		signal?: AbortSignal,
 	): Promise<WakeOutcome> {
 		if (this.disposed || slot.retired) {
@@ -450,13 +480,20 @@ export class HubWakeAdapter {
 			const elapsed = this.now() - slot.lastWakeSentAt;
 			if (elapsed < this.cooldownMs) {
 				if (scheduleCooldownRetry && (await target.hasPendingWork(signal))) {
-					this.scheduleRetry(key, slot, target, this.cooldownMs - elapsed);
+					this.scheduleRetry(
+						key,
+						slot,
+						target,
+						this.cooldownMs - elapsed,
+						notEmptyRetryDelays,
+					);
 				}
 				return { status: "cooldown" };
 			}
 		}
 
 		if (!(await target.hasPendingWork(signal))) {
+			slot.notEmptyRetryAttempt = 0;
 			return { status: "no_pending_work" };
 		}
 
@@ -467,6 +504,9 @@ export class HubWakeAdapter {
 			signal,
 			target.hostId === "local" ? undefined : target.hostId,
 		);
+		if (this.disposed || slot.retired) {
+			return { status: "cancelled", reason: "Wake target retired" };
+		}
 		if (procState === "exited") {
 			slot.retired = true;
 			if (slot.retryTimer) {
@@ -488,15 +528,22 @@ export class HubWakeAdapter {
 			target.sessionHint,
 		);
 		if (!isIdleComposer(target.harness, screen)) {
+			// Bounded post-Stop redraw retry so synchronous Stop hooks finishing
+			// ~50-500ms after /api/hub/stop-peek still wake the idle composer.
+			if (
+				notEmptyRetryDelays &&
+				slot.notEmptyRetryAttempt < notEmptyRetryDelays.length
+			) {
+				const delayMs = notEmptyRetryDelays[slot.notEmptyRetryAttempt]!;
+				slot.notEmptyRetryAttempt += 1;
+				this.scheduleRetry(key, slot, target, delayMs, notEmptyRetryDelays);
+			}
 			return { status: "not_empty_composer" };
 		}
 
 		// Recheck retirement, pending work, and caller guard immediately before sending terminal input.
 		if (this.disposed || slot.retired) {
 			return { status: "cancelled", reason: "Wake target retired" };
-		}
-		if (!(await target.hasPendingWork(signal))) {
-			return { status: "no_pending_work" };
 		}
 		if (target.beforeWake) {
 			try {
@@ -515,6 +562,7 @@ export class HubWakeAdapter {
 			signal,
 			target.sessionHint,
 		);
+		slot.notEmptyRetryAttempt = 0;
 		if (this.cooldownMs > 0 && !this.disposed && !slot.retired) {
 			slot.lastWakeSentAt = this.now();
 		}

@@ -94,9 +94,11 @@ export interface HubWorkerRecord {
 	state: HubWorkerState;
 	latest_reply?: string;
 	latest_reply_seq: number;
+	latest_reply_watched: boolean;
 	latest_stop_reason?: string;
 	active_task?: HubWorkerTaskView;
 	pending_inbox_count: number;
+	pending_board_count: number;
 	created_at: string;
 	updated_at: string;
 }
@@ -127,6 +129,7 @@ export interface RegisterHubWorkerResult {
 	created: boolean;
 	superseded_worker_ids: string[];
 	event_seq: number;
+	bind_token?: string;
 }
 
 export interface BindHubWorkerResult {
@@ -286,6 +289,7 @@ const bindWorkerValidator = compile(
 			terminal_id: opt(str({ minLength: 1, maxLength: 256 })),
 			harness: oneOf(HUB_WORKER_HARNESSES),
 			harness_session_id: str({ minLength: 1, maxLength: 256 }),
+			bind_token: opt(str({ minLength: 1, maxLength: 256 })),
 			enroll_board: opt(bool()),
 		},
 		{ open: false },
@@ -399,6 +403,8 @@ CREATE TABLE IF NOT EXISTS hub_workers (
 	state TEXT NOT NULL DEFAULT 'active' CHECK(state IN ('active','exited')),
 	latest_reply TEXT,
 	latest_reply_seq INTEGER NOT NULL DEFAULT 0,
+	latest_reply_watched INTEGER NOT NULL DEFAULT 1,
+	bind_token_hash TEXT,
 	latest_stop_reason TEXT,
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL,
@@ -477,6 +483,8 @@ interface RawWorkerRow {
 	state: HubWorkerState;
 	latest_reply: string | null;
 	latest_reply_seq: number;
+	latest_reply_watched?: number;
+	bind_token_hash?: string | null;
 	latest_stop_reason: string | null;
 	created_at: string;
 	updated_at: string;
@@ -608,9 +616,26 @@ export class WorkerHubStore {
 	}
 
 	private ensureSchema(): void {
-		if (this.available) return;
-		this.db.exec(SCHEMA);
-		this.tablePresent = true;
+		if (!this.available) {
+			this.db.exec(SCHEMA);
+			this.tablePresent = true;
+			return;
+		}
+		const cols = new Set(
+			(
+				this.db
+					.prepare("PRAGMA table_info(hub_workers)")
+					.all() as unknown as Array<{ name: string }>
+			).map((c) => c.name),
+		);
+		if (!cols.has("latest_reply_watched")) {
+			this.db.exec(
+				"ALTER TABLE hub_workers ADD COLUMN latest_reply_watched INTEGER NOT NULL DEFAULT 1",
+			);
+		}
+		if (!cols.has("bind_token_hash")) {
+			this.db.exec("ALTER TABLE hub_workers ADD COLUMN bind_token_hash TEXT");
+		}
 	}
 
 	private one<T>(sql: string, ...args: SQLInputValue[]): T | undefined {
@@ -648,6 +673,18 @@ export class WorkerHubStore {
 			)
 			.get(workerId) as { cnt: number } | undefined;
 		return Number(row?.cnt ?? 0);
+	}
+
+	private pendingBoardCount(row: RawWorkerRow): number {
+		if (!row.board_id || !row.board_session_ref) return 0;
+		try {
+			return (
+				this.sessions.read(row.board_id, row.board_session_ref)?.results
+					.length ?? 0
+			);
+		} catch {
+			return 0;
+		}
 	}
 
 	private activeTask(workerId: string): HubWorkerTaskView | undefined {
@@ -691,11 +728,13 @@ export class WorkerHubStore {
 			state: row.state,
 			...(row.latest_reply !== null ? { latest_reply: row.latest_reply } : {}),
 			latest_reply_seq: row.latest_reply_seq,
+			latest_reply_watched: (row.latest_reply_watched ?? 1) !== 0,
 			...(row.latest_stop_reason !== null
 				? { latest_stop_reason: row.latest_stop_reason }
 				: {}),
 			...(activeTask ? { active_task: activeTask } : {}),
 			pending_inbox_count: this.pendingInboxCount(row.worker_id),
+			pending_board_count: this.pendingBoardCount(row),
 			created_at: row.created_at,
 			updated_at: row.updated_at,
 		};
@@ -945,6 +984,14 @@ export class WorkerHubStore {
 					"Worker generation is already bound to a different harness session",
 				);
 			if (
+				harnessSessionId !== null &&
+				existing.harness_session_id === null &&
+				(existing.bind_token_hash ?? null) !== null
+			)
+				throw new Error(
+					"Unbound worker requires authenticated bindSession with bind_token",
+				);
+			if (
 				req.board_id !== undefined &&
 				existing.board_id !== null &&
 				existing.board_id !== req.board_id
@@ -1066,6 +1113,9 @@ export class WorkerHubStore {
 		}
 
 		const workerId = req.worker_id ?? randomUUID();
+		const bindToken =
+			harnessSessionId === null ? randomBytes(32).toString("hex") : undefined;
+		const bindTokenHash = bindToken ? sha256Hex(bindToken) : null;
 		const boardSessionRefVal =
 			this.maybeEnrollBoard(
 				req.board_id ?? null,
@@ -1081,8 +1131,8 @@ export class WorkerHubStore {
 					process_gen, harness, harness_session_id, controller_session_id,
 					controller_host_id, name, board_id, board_thread_id, board_session_ref,
 					watch, state, latest_reply, latest_reply_seq, latest_stop_reason,
-					created_at, updated_at
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NULL, 0, NULL, ?, ?)`,
+						latest_reply_watched, bind_token_hash, created_at, updated_at
+					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NULL, 0, NULL, 1, ?, ?, ?)`,
 			)
 			.run(
 				workerId,
@@ -1101,6 +1151,7 @@ export class WorkerHubStore {
 				req.board_thread_id ?? null,
 				boardSessionRefVal,
 				req.watch === false ? 0 : 1,
+				bindTokenHash,
 				now,
 				now,
 			);
@@ -1136,6 +1187,7 @@ export class WorkerHubStore {
 			created: true,
 			superseded_worker_ids: supersededIds,
 			event_seq: eventSeq,
+			...(bindToken ? { bind_token: bindToken } : {}),
 		};
 	}
 
@@ -1149,6 +1201,7 @@ export class WorkerHubStore {
 		);
 		assertCleanToken(normalizedSessionId, "harness_session_id");
 		if (!this.available) return { found: false, bound: false };
+		this.ensureSchema();
 
 		let target: RawWorkerRow | undefined;
 		if (req.worker_id) {
@@ -1177,6 +1230,18 @@ export class WorkerHubStore {
 			target.harness_session_id !== normalizedSessionId
 		)
 			throw new Error("Worker is already bound to a different harness session");
+
+		const requiredBindHash = target.bind_token_hash ?? null;
+		if (target.harness_session_id === null && requiredBindHash !== null) {
+			if (!req.bind_token) throw new Error("Missing bind token");
+			const providedHash = Buffer.from(sha256Hex(req.bind_token), "hex");
+			const expectedHash = Buffer.from(requiredBindHash, "hex");
+			if (
+				providedHash.length !== expectedHash.length ||
+				!timingSafeEqual(providedHash, expectedHash)
+			)
+				throw new Error("Invalid bind token");
+		}
 
 		const conflict = this.db
 			.prepare(
@@ -1218,7 +1283,7 @@ export class WorkerHubStore {
 		const now = minuteTimestamp();
 		this.db
 			.prepare(
-				"UPDATE hub_workers SET harness_session_id=?, board_session_ref=?, updated_at=? WHERE worker_id=?",
+				"UPDATE hub_workers SET harness_session_id=?, board_session_ref=?, bind_token_hash=NULL, updated_at=? WHERE worker_id=?",
 			)
 			.run(normalizedSessionId, boardRef, now, target.worker_id);
 
@@ -1256,7 +1321,34 @@ export class WorkerHubStore {
 			.prepare("SELECT * FROM hub_workers WHERE worker_id=?")
 			.get(req.worker_id) as RawWorkerRow | undefined;
 		if (!row) throw new Error("Worker not found");
-		if (row.state !== "active") throw new Error("Worker has already exited");
+		if (row.state !== "active") {
+			if (req.watch) throw new Error("Worker has already exited");
+			if (
+				req.controller_session_id !== undefined &&
+				row.controller_session_id !== req.controller_session_id
+			)
+				throw new Error("Controller does not own this worker");
+			if (row.watch === 0) {
+				return {
+					worker: this.hydrateWorker(row),
+					event_seq: this.latestEventSeq(),
+				};
+			}
+			const now = minuteTimestamp();
+			this.db
+				.prepare(
+					"UPDATE hub_workers SET watch=0, updated_at=? WHERE worker_id=?",
+				)
+				.run(now, row.worker_id);
+			const updated = this.one<RawWorkerRow>(
+				"SELECT * FROM hub_workers WHERE worker_id=?",
+				row.worker_id,
+			)!;
+			return {
+				worker: this.hydrateWorker(updated),
+				event_seq: this.latestEventSeq(),
+			};
+		}
 		if (
 			req.controller_session_id !== undefined &&
 			row.controller_session_id !== req.controller_session_id
@@ -1399,6 +1491,7 @@ export class WorkerHubStore {
 		const req = parsed.value;
 		if (!req.worker_id && !(req.harness && req.harness_session_id))
 			throw new Error("worker_id or (harness, harness_session_id) is required");
+		if (this.available) this.ensureSchema();
 		const row = this.resolveActiveWorker(req);
 		if (!row)
 			return { found: false, pending_inbox_count: 0, pending_board_count: 0 };
@@ -1546,15 +1639,18 @@ export class WorkerHubStore {
 		const nextLatestReply = reply !== undefined ? reply : row.latest_reply;
 		const nextLatestReplySeq =
 			reply !== undefined ? eventSeq : row.latest_reply_seq;
+		const nextLatestReplyWatched =
+			reply !== undefined ? row.watch : (row.latest_reply_watched ?? 1);
 		this.db
 			.prepare(
 				`UPDATE hub_workers
-				SET latest_reply=?, latest_reply_seq=?, latest_stop_reason=?, updated_at=?
+				SET latest_reply=?, latest_reply_seq=?, latest_reply_watched=?, latest_stop_reason=?, updated_at=?
 				WHERE worker_id=?`,
 			)
 			.run(
 				nextLatestReply,
 				nextLatestReplySeq,
+				nextLatestReplyWatched,
 				req.termination_reason ?? null,
 				now,
 				row.worker_id,

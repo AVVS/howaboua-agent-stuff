@@ -10,6 +10,7 @@ import { resolvePiAgent, sessionPath } from "../core/agents.js";
 import { coreIdentity } from "../core/registration.js";
 import type { AgentFleet } from "../fleet/index.js";
 import { attributeAgentPrompt } from "../messages/attribution.js";
+import type { AgentStatus } from "../types.js";
 import { workerPeek } from "./swarm-peek.js";
 import {
 	openSwarmBoard,
@@ -25,6 +26,28 @@ export interface SwarmWorker {
 	terminal: string;
 	machine: string;
 	sessionFile: string;
+	harness?: "pi" | "agy" | "claude";
+	workerId?: string;
+}
+
+export interface ExternalSwarmBridge {
+	status(member: SwarmMember): AgentStatus;
+	sessionRef?(workerId: string): string | undefined;
+	readLatest(member: SwarmMember): Promise<string | undefined>;
+	sendMessage(member: SwarmMember, text: string): Promise<void>;
+	verifyLive(member: SwarmMember): Promise<void>;
+	onChange?(listener: () => void): () => void;
+	onBoardInvalidation?(listener: () => void): () => void;
+	ensureSynced?(ctx: ExtensionContext): void;
+	readBoardThread?(
+		ctx: ExtensionContext,
+		threadId: string,
+		cursor?: string,
+	): Promise<Record<string, unknown> | undefined>;
+}
+
+function isExternalMember(member: SwarmMember): boolean {
+	return member.harness !== undefined && member.harness !== "pi";
 }
 
 interface Run extends SwarmData {
@@ -37,6 +60,8 @@ export function registerSwarmDashboard(
 	pi: ExtensionAPI,
 	fleet: AgentFleet,
 	swarm: BoardRuntime["swarm"],
+	externalBridge?: () => ExternalSwarmBridge | undefined,
+	onServerEnded?: () => void,
 ) {
 	let run: Run | undefined;
 	let overlay: ReturnType<typeof openSwarmBoard> | undefined;
@@ -45,7 +70,16 @@ export function registerSwarmDashboard(
 	function render() {
 		if (!run) return;
 		const monitored = fleet.list();
+		const bridge = externalBridge?.();
 		for (const worker of run.members.slice(1)) {
+			if (isExternalMember(worker)) {
+				const ref = worker.workerId
+					? bridge?.sessionRef?.(worker.workerId)
+					: undefined;
+				if (ref) worker.agent = ref;
+				worker.status = bridge ? bridge.status(worker) : "unknown";
+				continue;
+			}
 			const record = monitored.find(
 				(item) =>
 					item.machine === (worker.machine ?? "local") &&
@@ -74,6 +108,26 @@ export function registerSwarmDashboard(
 	}
 
 	async function inspect(member: SwarmMember) {
+		if (isExternalMember(member)) {
+			const bridge = externalBridge?.();
+			if (bridge) await bridge.verifyLive(member);
+			const { client } = fleet.connected(member.machine);
+			const [recent, latest] = await Promise.allSettled([
+				client.readTerminal(member.terminal, 40),
+				bridge ? bridge.readLatest(member) : Promise.resolve(undefined),
+			]);
+			if (bridge) await bridge.verifyLive(member);
+			const activity =
+				recent.status === "fulfilled"
+					? recent.value.text.trimEnd().slice(-36_000)
+					: "Terminal activity unavailable: " + String(recent.reason);
+			const reply = latest.status === "fulfilled" ? latest.value : undefined;
+			if (reply && !activity.includes(reply))
+				return [activity, "Latest reply\n" + reply]
+					.filter(Boolean)
+					.join("\n\n");
+			return activity || "No activity yet.";
+		}
 		const { client, monitor, liveWorker } = workerConnection(member);
 		const panel = await liveWorker();
 		const [recent, view] = await Promise.allSettled([
@@ -143,6 +197,18 @@ export function registerSwarmDashboard(
 				() => current,
 				inspect,
 				async (member, text) => {
+					if (isExternalMember(member)) {
+						const bridge = externalBridge?.();
+						if (!bridge)
+							throw new Error("External worker Hub bridge is unavailable.");
+						if (
+							current !== run ||
+							ctx.sessionManager.getSessionId() !== session
+						)
+							throw new Error("The coordinator session changed.");
+						await bridge.sendMessage(member, text);
+						return;
+					}
 					const { client, monitor, liveWorker } = workerConnection(member);
 					const message = await attributeAgentPrompt(
 						fleet.connected().client,
@@ -157,13 +223,23 @@ export function registerSwarmDashboard(
 					monitor.noteMessage(panel.pane_id, text);
 				},
 				workerPeek(ctx, fleet, current.members[0].terminal, async (member) => {
-					await workerConnection(member).liveWorker();
+					if (isExternalMember(member)) {
+						const bridge = externalBridge?.();
+						if (bridge) await bridge.verifyLive(member);
+					} else {
+						await workerConnection(member).liveWorker();
+					}
 					if (current !== run || ctx.sessionManager.getSessionId() !== session)
 						throw new Error("The coordinator session changed.");
 				}),
 			);
 		},
-		start(ctx: ExtensionContext, thread: string, input: string) {
+		start(
+			ctx: ExtensionContext,
+			thread: string,
+			input: string,
+			boardMode: "on" | "server" = "on",
+		) {
 			const identity = coreIdentity(ctx);
 			const file = ctx.sessionManager.getSessionFile();
 			if (!file || !swarm.subscribe) return;
@@ -199,6 +275,98 @@ export function registerSwarmDashboard(
 			};
 			ctx.ui.setStatus("agents-swarm", "Swarm");
 			const offFleet = fleet.subscribe(render);
+			const bridge = externalBridge?.();
+			const offExternal = bridge?.onChange?.(render);
+			const seenPostIds = new Set<string>([thread]);
+			let refreshingServer = false;
+			let refreshServerDirty = false;
+			const refreshServerThread = async () => {
+				if (!run || run.ended || run.thread !== thread) return;
+				if (refreshingServer) {
+					refreshServerDirty = true;
+					return;
+				}
+				refreshingServer = true;
+				try {
+					do {
+						refreshServerDirty = false;
+						let cursor: string | undefined;
+						let threadStatus: unknown;
+						for (let page = 0; page < 20; page += 1) {
+							const raw = await bridge?.readBoardThread?.(ctx, thread, cursor);
+							if (!run || run.ended || run.thread !== thread) return;
+							if (!raw || typeof raw !== "object") break;
+							const detail = raw as Record<string, unknown>;
+							threadStatus = detail["status"];
+							const results = Array.isArray(detail["results"])
+								? detail["results"]
+								: [];
+							for (const item of results) {
+								if (!item || typeof item !== "object") continue;
+								const post = item as Record<string, unknown>;
+								const id =
+									typeof post["message_id"] === "string"
+										? post["message_id"]
+										: undefined;
+								if (!id || seenPostIds.has(id)) continue;
+								seenPostIds.add(id);
+								const createdAt = post["created_at"];
+								run.posts.push({
+									id,
+									author:
+										typeof post["author"] === "string" ? post["author"] : "",
+									text: typeof post["text"] === "string" ? post["text"] : "",
+									at:
+										typeof createdAt === "string" &&
+										!Number.isNaN(Date.parse(createdAt))
+											? Date.parse(createdAt)
+											: Date.now(),
+									notify: [],
+								});
+								if (run.posts.length > 80) {
+									run.posts.shift();
+									run.firstSeq++;
+								}
+							}
+							const nextCursor = detail["next_cursor"];
+							if (
+								detail["has_more"] === true &&
+								typeof nextCursor === "string" &&
+								nextCursor
+							) {
+								cursor = nextCursor;
+							} else {
+								break;
+							}
+						}
+						if (threadStatus === "completed" || threadStatus === "abandoned") {
+							run.ended = true;
+							run.members[0].status = "done";
+							delete run.question;
+							unsubscribe?.();
+							unsubscribe = undefined;
+							onServerEnded?.();
+							ctx.ui.setStatus("agents-swarm", undefined);
+						}
+						render();
+					} while (
+						refreshServerDirty &&
+						run &&
+						!run.ended &&
+						run.thread === thread
+					);
+				} catch {
+					// Ignore transient server board read failures; next invalidation retries.
+				} finally {
+					refreshingServer = false;
+				}
+			};
+			const offServerBoard =
+				boardMode === "server"
+					? bridge?.onBoardInvalidation?.(() => {
+							void refreshServerThread();
+						})
+					: undefined;
 			const offBoard = swarm.subscribe((event) => {
 				if (!run || event.thread !== run.thread) return;
 				if (event.post) {
@@ -220,6 +388,8 @@ export function registerSwarmDashboard(
 			});
 			unsubscribe = () => {
 				offFleet();
+				offExternal?.();
+				offServerBoard?.();
 				offBoard();
 			};
 			render();
@@ -232,6 +402,16 @@ export function registerSwarmDashboard(
 				status: "unknown",
 				...(machine === "local" ? {} : { machine }),
 			});
+			render();
+		},
+		stop(ctx: ExtensionContext) {
+			if (!run) return;
+			run.ended = true;
+			run.members[0].status = "done";
+			delete run.question;
+			unsubscribe?.();
+			unsubscribe = undefined;
+			ctx.ui.setStatus("agents-swarm", undefined);
 			render();
 		},
 	};

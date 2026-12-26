@@ -86,7 +86,7 @@ export async function describeAgentsActions(
 				: {}),
 			send: "message → blocker, ownership conflict or actionable handoff. No new supervision. Act first → report outcomes that affect peer work. Plans only for advance coordination. Skip acknowledgements, status-only updates, standby reminders. task → delegate and supervise. Active task → keep existing wait. Idle target → wake",
 			external:
-				"Local AGY or Claude (Core or Rex), plus remote Rex AGY/Claude via a non-loopback Agent Comms Hub. Local direct workers report Stop turns by default; watch enabled:true|false toggles automatic Stop steering without affecting read latest, idle wake, direct messages, or explicit task completion (no replay on re-enable). Send task with optional wait:true requires explicit external-peer-cli.mjs complete --task <uuid> --status done|blocked (Stop never settles tasks); single active generation per worker, no blind resend. Remote Rex external workers coordinate via the linked Board thread and terminal reads. No resume. Read visible/recent for terminal output.",
+				"Local AGY or Claude (Core or Rex), plus remote Rex AGY/Claude via a non-loopback Agent Comms Hub. Hub-connected workers report Stop turns by default; watch enabled:true|false toggles automatic Stop steering without affecting read latest, idle wake, direct messages, or explicit task completion (no replay on re-enable). Send task with optional wait:true requires explicit task_complete MCP tool or agent-comms task complete CLI call (Stop never settles tasks); single active generation per worker, no blind resend. No resume. Read visible/recent for terminal output.",
 			external_board: serverEnabled
 				? "Read latest gets the last turn. Use Board for shared discussion. Legacy Board routes post and read the thread."
 				: "Server Board disabled: direct hooks and terminal reads only.",
@@ -174,7 +174,7 @@ function compactExternalAgent(
 	hasRequiredIdentity: boolean,
 ): Record<string, unknown> {
 	const monitored = Boolean(
-		assignment.direct && assignment.stopId && assignment.watched !== false,
+		assignment.direct && assignment.workerId && assignment.watched !== false,
 	);
 	const status: AgentStatus =
 		assignment.task?.state === "active"
@@ -207,22 +207,22 @@ function compactExternalAgent(
 					? ["visible", "recent", "latest"]
 					: ["visible", "recent"],
 			send:
-				assignment.direct && assignment.stopId && hasRequiredIdentity
+				assignment.direct && assignment.workerId && hasRequiredIdentity
 					? ["message", "task"]
-					: assignment.direct && assignment.stopId
+					: assignment.direct && assignment.workerId
 						? "message"
 						: assignment.thread
 							? "message"
 							: false,
 			route: assignment.direct
-				? "direct"
+				? "hub"
 				: assignment.thread
 					? "board"
 					: undefined,
-			turn_notification: assignment.stopId ? "stop_hook" : false,
+			turn_notification: assignment.workerId ? "hub_stop_hook" : false,
 			completion:
-				assignment.direct && assignment.stopId && hasRequiredIdentity
-					? "external_complete"
+				assignment.direct && assignment.workerId && hasRequiredIdentity
+					? "hub_task_complete"
 					: false,
 		},
 	};

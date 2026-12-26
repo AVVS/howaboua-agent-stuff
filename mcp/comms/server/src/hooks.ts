@@ -118,6 +118,8 @@ interface HookAction {
 	rawSessionId: string;
 	isSubagent?: boolean;
 	deregister?: boolean;
+	bindWorkerId?: string;
+	bindToken?: string;
 	stop?: {
 		transcriptPath?: string;
 		terminationReason?: string;
@@ -257,6 +259,37 @@ function parseCodexHook(event: unknown): HookAction | undefined {
 	return undefined;
 }
 
+const INITIAL_PROFILE_BLOCK_RE =
+	/<initial_worker_profile>[\s\S]*?<\/initial_worker_profile>/gi;
+const HERDR_COORDINATION_TAG_RE = /<herdr_coordination\b([^>]*)>/gi;
+const WORKER_ID_ATTR_RE =
+	/\bworker_id="([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/i;
+const BIND_TOKEN_ATTR_RE = /\bbind_token="([0-9a-f]{32,128})"/i;
+
+function extractAgyBindCredentials(
+	record: Record<string, unknown>,
+): { workerId: string; bindToken?: string } | undefined {
+	const input = record["lastUserInput"];
+	if (typeof input !== "string" || !input) return undefined;
+	// Strip profile prompts and arbitrary task bodies so quoted tags never hijack binding.
+	const withoutProfile = input.replace(INITIAL_PROFILE_BLOCK_RE, "");
+	const taskStart = withoutProfile.search(/<herdr_agent_task\b/i);
+	const stripped =
+		taskStart === -1 ? withoutProfile : withoutProfile.slice(0, taskStart);
+	let found: { workerId: string; bindToken?: string } | undefined;
+	for (const match of stripped.matchAll(HERDR_COORDINATION_TAG_RE)) {
+		const attrs = match[1] ?? "";
+		const idMatch = WORKER_ID_ATTR_RE.exec(attrs);
+		if (!idMatch?.[1]) continue;
+		const tokenMatch = BIND_TOKEN_ATTR_RE.exec(attrs);
+		found = {
+			workerId: idMatch[1].toLowerCase(),
+			...(tokenMatch?.[1] ? { bindToken: tokenMatch[1].toLowerCase() } : {}),
+		};
+	}
+	return found;
+}
+
 function parseAntigravityHook(event: unknown): HookAction | undefined {
 	if (
 		typeof event !== "object" ||
@@ -279,6 +312,10 @@ function parseAntigravityHook(event: unknown): HookAction | undefined {
 			: undefined;
 	const isSubagent =
 		rootConversationId !== undefined && rootConversationId !== conversationId;
+	const bindCreds =
+		!isSubagent && hookEventName === "PreInvocation"
+			? extractAgyBindCredentials(record)
+			: undefined;
 	return {
 		host: "antigravity",
 		harness: "agy",
@@ -286,6 +323,8 @@ function parseAntigravityHook(event: unknown): HookAction | undefined {
 		sessionId: conversationId,
 		rawSessionId: conversationId,
 		...(isSubagent ? { isSubagent: true } : {}),
+		...(bindCreds ? { bindWorkerId: bindCreds.workerId } : {}),
+		...(bindCreds?.bindToken ? { bindToken: bindCreds.bindToken } : {}),
 		...(hookEventName === "Stop"
 			? {
 					stop: {
@@ -446,9 +485,13 @@ async function bindHubWorkerIfApplicable(
 ): Promise<string | undefined> {
 	if (action.isSubagent) return undefined;
 	// Never trust env worker ID for AGY: shared `agy server` daemons inherit one env across all TUIs.
-	const workerId = action.harness === "agy" ? undefined : workerIdFromEnv();
+	const workerId =
+		action.harness === "agy" ? action.bindWorkerId : workerIdFromEnv();
 	const payload = {
 		...(workerId ? { worker_id: workerId } : {}),
+		...(action.harness === "agy" && action.bindToken
+			? { bind_token: action.bindToken }
+			: {}),
 		harness: action.harness,
 		harness_session_id: action.rawSessionId,
 	};
@@ -743,7 +786,12 @@ export async function runCommsHook(host: HookHost): Promise<void> {
 		}
 
 		let workerBoardId: string | undefined;
-		if (action.hookEventName === "SessionStart") {
+		if (
+			action.hookEventName === "SessionStart" ||
+			(action.harness === "agy" &&
+				action.hookEventName === "PreInvocation" &&
+				action.bindWorkerId !== undefined)
+		) {
 			workerBoardId = await bindHubWorkerIfApplicable(
 				backend,
 				action,
