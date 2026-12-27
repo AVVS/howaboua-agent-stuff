@@ -73,7 +73,7 @@ import {
 } from "./contract.ts";
 import { encodeKeepalive, KEEPALIVE_HEADER } from "./cache/plan.ts";
 import { COMPACTION_HEADER, encodeCompaction } from "./compaction/policy.ts";
-import { subscriptionModels } from "./daybreak/models.ts";
+import { subscriptionModels } from "./responses/subscription-models.ts";
 import {
 	QuotaRegistry,
 	QuotaRunner,

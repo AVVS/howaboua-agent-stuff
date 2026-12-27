@@ -13,6 +13,8 @@ type InFlightCatalog = {
 };
 const catalogs = new Map<string, CachedCatalog>();
 const inFlightCatalogs = new Map<string, InFlightCatalog>();
+/** Codex leaves models newer than this version out of the catalog. Raise it with each new model. */
+export const CODEX_CATALOG_VERSION = "0.177.1";
 const MAX_CATALOG_BYTES = 2 * 1024 * 1024;
 
 async function discover(

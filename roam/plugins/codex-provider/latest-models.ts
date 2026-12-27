@@ -2,7 +2,7 @@ const NUMBERED = /^gpt-(\d+(?:\.\d+)*)(?:-(.+))?$/i;
 
 /**
  * Keeps the newest version of each numbered GPT line: `gpt-6.3-astra` replaces `gpt-6.2-astra`, never `gpt-6.2-sol`.
- * Models without a version of that shape, such as Daybreak and `gpt-4o`, stay.
+ * Models without a version of that shape, such as `gpt-4o`, stay.
  */
 export function latestModels<T extends { readonly model: string }>(
 	models: readonly T[],

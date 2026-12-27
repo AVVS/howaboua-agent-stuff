@@ -68,7 +68,7 @@ import { createDiagnostics } from "./diagnostics/worker.ts";
 import type { CacheDiagnostics } from "./diagnostics/contract.ts";
 import { installPersistent } from "./persistent/worker.ts";
 import { applyDaybreakAccess } from "./daybreak/access.ts";
-import { subscriptionModels } from "./daybreak/models.ts";
+import { subscriptionModels } from "./responses/subscription-models.ts";
 import { cacheKeepalive } from "./cache/keepalive.ts";
 import { codexCheckpoints, isSummary } from "./compaction/checkpoint.ts";
 import {

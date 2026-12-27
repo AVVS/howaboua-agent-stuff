@@ -1,4 +1,4 @@
-import { daybreakProgram } from "../../daybreak.ts";
+import { CODEX_CATALOG_VERSION, daybreakProgram } from "../../daybreak.ts";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import {
 	buildCodexModelDiscoveryHeaders,
@@ -30,7 +30,7 @@ export async function resolveDaybreakAccess(
 	);
 	const url = new URL(resolveCodexUrl(model.baseUrl));
 	url.pathname = url.pathname.replace(/\/responses$/, "/models");
-	url.searchParams.set("client_version", "0.162.0");
+	url.searchParams.set("client_version", CODEX_CATALOG_VERSION);
 	const cyber = await daybreakProgram(
 		url.toString(),
 		headers,

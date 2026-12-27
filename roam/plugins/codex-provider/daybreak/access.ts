@@ -1,10 +1,11 @@
-import { daybreakProgram } from "../shared/daybreak.ts";
+import { CODEX_CATALOG_VERSION, daybreakProgram } from "../shared/daybreak.ts";
 import { chatgptAccountId } from "../shared/codex-auth/account.ts";
 import type { Provider } from "@earendil-works/pi-roam/v1";
 
 type Options = Parameters<Provider["stream"]>[2];
 const catalogUrl =
-	"https://chatgpt.com/backend-api/codex/models?client_version=0.162.0";
+	"https://chatgpt.com/backend-api/codex/models?client_version=" +
+	CODEX_CATALOG_VERSION;
 
 function record(value: unknown): value is Record<string, unknown> {
 	return !!value && typeof value === "object" && !Array.isArray(value);

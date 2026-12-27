@@ -5,6 +5,7 @@
 **BREAKING**
 
 - Persistent moved out of the thinking level menu. Use the infinity button next to the model picker to turn it on or off without changing your thinking level.
+- Daybreak Blue and Daybreak Red are gone from your ChatGPT account’s models. Chats and defaults that use them need another model. For Daybreak, turn on **Daybreak** in the account’s settings and keep your usual model.
 
 **FEATURES**
 
@@ -16,6 +17,7 @@
 
 **FIXES**
 
+- **Daybreak** now checks access as a current Codex version. It asked as an old one, which could leave out GPT-6.2 and GPT-6.3 Astra.
 - Codex usage sits closer to the model picker and no longer makes the message box jump when you switch chats.
 - Persistent waits for your saved choice before showing On or Off and checks the main conversation again before saving.
 - When Codex drops the connection or is overloaded while an agent is writing a tool call, the agent tries again instead of stopping.
