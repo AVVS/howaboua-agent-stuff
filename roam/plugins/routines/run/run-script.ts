@@ -31,6 +31,10 @@ const NO_USAGE = {
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
+// PCC throws this before starting a cell. Script output, even identical text, is not a refusal.
+const PCC_SCOPE_ERROR =
+	"You can’t run code on this model. The user can allow it under PCC model scope.";
+
 export const RunScript = defineTask<Input, Checkpoint, ScriptRun>({
 	name: routinesPlugin.id("run-script"),
 	version: 1,
@@ -92,8 +96,24 @@ export const RunScript = defineTask<Input, Checkpoint, ScriptRun>({
 						)
 					: undefined;
 			const message = entry?.model?.[0];
-			const run =
-				message?.role === "toolResult"
+			const refused =
+				message?.role === "toolResult" &&
+				message.toolName === "exec" &&
+				message.isError &&
+				message.details === undefined &&
+				entry?.data.diagnostics.some(
+					({ code, message }) =>
+						code === "tool_error" && message === PCC_SCOPE_ERROR,
+				);
+			const run: ScriptRun = refused
+				? {
+						ending: {
+							kind: "failed",
+							error: PCC_SCOPE_ERROR,
+							outOfScope: true,
+						},
+					}
+				: message?.role === "toolResult"
 					? readRun(
 							message.content
 								.flatMap((part) => (part.type === "text" ? [part.text] : []))

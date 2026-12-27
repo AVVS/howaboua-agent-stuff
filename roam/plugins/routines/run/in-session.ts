@@ -12,9 +12,6 @@ import type { OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { RunScript } from "./run-script.ts";
 import type { CellTool, ScriptRun } from "./script.ts";
 
-/** PCC's cells refuse a model outside its scope. Roam's Code Mode takes over there. */
-const OUT_OF_SCOPE = /can.t run code on this model/i;
-
 type Job = {
 	readonly script: string;
 	readonly memory: string;
@@ -38,17 +35,28 @@ export async function runInSession(
 	await open.ready(context);
 	const own = await ownConversation(open, main, job.conversation, context);
 	const has = new Set((await own.agent(context)).tools.map(({ name }) => name));
-	const tools = job.tool
-		? [job.tool]
-		: (["exec", "codemode"] as const).filter((name) => has.has(name));
-	for (const [index, tool] of tools.entries()) {
-		const run = await runOnce(open, own, tool, job, context);
-		const refused =
-			run.ending.kind === "failed" && OUT_OF_SCOPE.test(run.ending.error);
-		if (!refused || index === tools.length - 1)
-			return { run, tool, conversation: own.id };
+	// The two languages and tool names differ. Only a first trial can choose between them.
+	if (job.tool && !has.has(job.tool))
+		throw new Error(
+			`This routine needs ${job.tool}. Restore it or adapt and save the script again.`,
+		);
+	const tool = job.tool ?? (has.has("exec") ? "exec" : "codemode");
+	if (!has.has(tool))
+		throw new Error("Routines need Code Mode in this session");
+	const run = await runOnce(open, own, tool, job, context);
+	if (run.ending.kind === "failed" && run.ending.outOfScope) {
+		if (job.tool)
+			throw new Error(
+				`${run.ending.error} Restore the original model or adapt and save the script again.`,
+			);
+		if (has.has("codemode"))
+			return {
+				run: await runOnce(open, own, "codemode", job, context),
+				tool: "codemode",
+				conversation: own.id,
+			};
 	}
-	throw new Error("Routines need Code Mode in this session");
+	return { run, tool, conversation: own.id };
 }
 
 async function ownConversation(

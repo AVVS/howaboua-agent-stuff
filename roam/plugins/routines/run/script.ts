@@ -5,7 +5,11 @@ type Ending =
 	| { readonly kind: "quiet" }
 	| { readonly kind: "post"; readonly text: string }
 	| { readonly kind: "wake"; readonly text: string }
-	| { readonly kind: "failed"; readonly error: string };
+	| {
+			readonly kind: "failed";
+			readonly error: string;
+			readonly outOfScope?: true;
+	  };
 
 export type ScriptRun = {
 	readonly ending: Ending;
