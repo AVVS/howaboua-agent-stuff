@@ -166,7 +166,8 @@ export function spoken(
 		if (startsTurn(entry)) elsewhere = true;
 		const line = spokenBy(entry, agent);
 		if (!line) continue;
-		if (!line.own && !isAside(entry)) elsewhere = false;
+		// Chat-only messages appear during a turn without changing who gets its answer.
+		if (!line.own && !ChatEntry.is(entry) && !isAside(entry)) elsewhere = false;
 		if (!line.own) lines.push(line);
 		else if (!elsewhere)
 			lines.push(
