@@ -73,7 +73,7 @@ export function readExtensionCommands(): Record<string, string> {
 	}
 }
 
-export function readRemoteHubUrls(): Record<string, string> {
+function readRemoteHubUrls(): Record<string, string> {
 	const loaded = readConfigDocument();
 	if (!loaded) return {};
 	const { path, document } = loaded;

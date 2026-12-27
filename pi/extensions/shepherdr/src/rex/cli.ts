@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 
-export const MIN_REX_API_REVISION = 31;
-export const DEFAULT_REX_TIMEOUT_MS = 10_000;
+const MIN_REX_API_REVISION = 31;
+const DEFAULT_REX_TIMEOUT_MS = 10_000;
 const MAX_CLI_OUTPUT_BYTES = 8 * 1024 * 1024;
 
 export type RexErrorKind = "not_found" | "session_not_found" | "unavailable";
@@ -42,7 +42,7 @@ export interface RexBlockSummary {
 	window_id?: string;
 }
 
-export interface RexViewWindow {
+interface RexViewWindow {
 	window_id: string;
 	label?: string;
 	tiled_zoomed_block_id?: string;
@@ -60,7 +60,7 @@ export interface RexViewWindow {
 	}>;
 }
 
-export interface RexViewBlock {
+interface RexViewBlock {
 	block_id: string;
 	rect: [number, number, number, number];
 }
@@ -155,7 +155,7 @@ function formatServerArg(server: string): string {
 	return `--server=${trimmed}`;
 }
 
-export function runRex(
+function runRex(
 	args: string[],
 	options: {
 		server?: string;
@@ -617,7 +617,7 @@ export async function rexCloseBlock(
 	}
 }
 
-export function parseRexEventLine(line: string): RexEventEnvelope | undefined {
+function parseRexEventLine(line: string): RexEventEnvelope | undefined {
 	const trimmed = line.trim();
 	if (!trimmed) return undefined;
 	let parsed: unknown;

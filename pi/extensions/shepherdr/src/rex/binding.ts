@@ -12,8 +12,8 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ExternalHarnessKind } from "../harness.js";
 import { rexServerStatus } from "./cli.js";
 
-export const REX_BLOCK_BINDING_PROTOCOL = 1;
-export const REX_EXTERNAL_BINDING_PROTOCOL = 1;
+const REX_BLOCK_BINDING_PROTOCOL = 1;
+const REX_EXTERNAL_BINDING_PROTOCOL = 1;
 
 export interface RexExternalBinding {
 	protocol: typeof REX_EXTERNAL_BINDING_PROTOCOL;
@@ -35,7 +35,7 @@ export interface RexBlockBinding {
 	pid: number;
 }
 
-export function rexBlockHash(blockId: string): string {
+function rexBlockHash(blockId: string): string {
 	return createHash("sha256").update(blockId).digest("hex").slice(0, 16);
 }
 
@@ -47,11 +47,11 @@ export function rexBlockBindingPath(blockId: string): string {
 	return join(rexBlockBindingDir(), `${rexBlockHash(blockId)}.json`);
 }
 
-export function rexExternalBindingDir(): string {
+function rexExternalBindingDir(): string {
 	return join(getAgentDir(), "shepherdr", "rex", "external");
 }
 
-export function rexExternalBindingPath(blockId: string): string {
+function rexExternalBindingPath(blockId: string): string {
 	return join(rexExternalBindingDir(), `${rexBlockHash(blockId)}.json`);
 }
 
@@ -65,9 +65,7 @@ function isPidAlive(pid: number): boolean {
 	}
 }
 
-export function parseRexBlockBinding(
-	value: unknown,
-): RexBlockBinding | undefined {
+function parseRexBlockBinding(value: unknown): RexBlockBinding | undefined {
 	if (!value || typeof value !== "object" || Array.isArray(value))
 		return undefined;
 	const record = value as Record<string, unknown>;
@@ -216,7 +214,7 @@ export async function publishRexBlockBinding(input: {
 	};
 }
 
-export function parseRexExternalBinding(
+function parseRexExternalBinding(
 	value: unknown,
 ): RexExternalBinding | undefined {
 	if (!value || typeof value !== "object" || Array.isArray(value))
