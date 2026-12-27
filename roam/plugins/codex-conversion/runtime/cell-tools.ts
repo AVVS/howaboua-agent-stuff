@@ -54,7 +54,8 @@ function isArguments(value: unknown): value is JsonObject {
 function nestedToolInput(target: string, input: JsonObject): JsonObject {
 	switch (target) {
 		case "pi__subagents__tools__spawn": {
-			const { wait: _wait, once: _once, ...args } = input;
+			// Roam accepts a reply schema only for a waiting or one-shot spawn.
+			const { wait: _wait, once: _once, schema: _schema, ...args } = input;
 			return args;
 		}
 		case "pi__subagents__tools__send": {
