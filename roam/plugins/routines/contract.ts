@@ -33,6 +33,9 @@ export const RoutinesKind = routinesPlugin.thing(
 	toolSwitches(SWITCHES, "Routines"),
 );
 
+/** The routines page: the plugin's app, which the rail's Routines row opens. */
+export const RoutinesApp = routinesPlugin.app("page");
+
 export const EndingKind = oneOf("quiet", "post", "wake", "failed");
 export const PostTarget = oneOf("chat", "feed", "both");
 const CellTool = oneOf("exec", "codemode");
