@@ -53,16 +53,15 @@ export function createPersistent(
 	},
 ) {
 	const Doc = persistentDoc(id);
-	let open: OpenHarness | undefined;
+	let open: { harness: OpenHarness; selected?: boolean } | undefined;
 	let main: ConversationKey | undefined;
 	let choice: ModelChoice | null = null;
-	let selected = false;
 	let requested = false;
 	let checkedInput: SubmissionId | undefined;
 	const listeners = new Set<() => void>();
 	const refreshes = new Set<() => void>();
 	const offered = () => !!choice && offers(choice);
-	const active = () => (selected || requested) && offered();
+	const active = () => (open?.selected || requested) && offered();
 	function setRequested(enabled: boolean) {
 		if (requested === enabled) return;
 		requested = enabled;
@@ -87,13 +86,16 @@ export function createPersistent(
 			changed();
 		});
 		part.on(part.registry(SessionHarness), async ({ value }, ctx) => {
-			open = value;
-			selected = false;
+			// Until this harness has loaded its selection, neither report off nor accept a write.
+			const current = value && { harness: value };
+			open = current;
 			requested = false;
 			checkedInput = undefined;
-			const state = await value?.durable.snapshot(Doc, ctx);
-			if (open === value) {
-				selected = state?.enabled ?? false;
+			changed();
+			if (!value) return;
+			const state = await value.durable.snapshot(Doc, ctx);
+			if (open && open === current) {
+				open.selected = state?.enabled ?? false;
 				changed();
 			}
 		});
@@ -106,15 +108,17 @@ export function createPersistent(
 		({ conversation }, _principal, _admitted, obj) => {
 			const status = obj.writable<"hidden" | "on" | "paused" | "off">("hidden");
 			function sync() {
-				const next = !isMain(conversation)
-					? "hidden"
-					: !offered()
-						? selected
-							? "paused"
-							: "hidden"
-						: selected
-							? "on"
-							: "off";
+				const selected = open?.selected;
+				const next =
+					selected === undefined || !isMain(conversation)
+						? "hidden"
+						: !offered()
+							? selected
+								? "paused"
+								: "hidden"
+							: selected
+								? "on"
+								: "off";
 				if (status.value !== next) status.set(next);
 			}
 			obj.onLive(async (ctx) => {
@@ -129,17 +133,30 @@ export function createPersistent(
 			return {
 				status: () => obj.derive([status], ([v]) => v),
 				select: async ({ enabled }, ctx) => {
-					if (!open || !isMain(conversation) || (enabled && !offered()))
-						return false;
-					const ok = await open.durable.commit(async (tx) => {
-						if ((await tx.doc(LiveDoc, conversationId(conversation))).run)
+					const current = open;
+					if (current?.selected === undefined) return false;
+					const target = choice;
+					const valid = () =>
+						open === current &&
+						!current.harness.closing &&
+						isMain(conversation) &&
+						choice?.provider === target?.provider &&
+						choice?.model === target?.model &&
+						(!enabled || offered()) &&
+						!ctx.abortSignal?.aborted;
+					if (!valid()) return false;
+					const ok = await current.harness.durable.commit(async (tx) => {
+						const key = conversationId(conversation);
+						const record = await tx.conversation(key);
+						if (!record || record.owner || (await tx.doc(LiveDoc, key)).run)
 							return false;
 						const state = await tx.doc(Doc);
+						if (!valid()) return false;
 						state.enabled = enabled;
 						return true;
 					}, ctx);
-					if (ok) {
-						selected = enabled;
+					if (ok && open === current) {
+						current.selected = enabled;
 						changed();
 					}
 					return ok;
@@ -171,8 +188,8 @@ export function createPersistent(
 						async beforeRequest({ messages }, api, ctx) {
 							if (!inUse() || !open || !main) return;
 							if (api.conversationId !== conversationId(main)) return;
-							if (!selected && !requested) {
-								const { durable } = open;
+							if (!open.selected && !requested) {
+								const { durable } = open.harness;
 								const live = await api.snapshot(
 									LiveDoc,
 									api.conversationId,
@@ -193,7 +210,7 @@ export function createPersistent(
 								}
 							}
 							if (
-								!selected &&
+								!open.selected &&
 								!requested &&
 								!messages.some(
 									(m) =>
@@ -208,7 +225,7 @@ export function createPersistent(
 							return persistentMessages(
 								Doc,
 								Reminder,
-								open.durable,
+								open.harness.durable,
 								api,
 								ctx,
 								messages,

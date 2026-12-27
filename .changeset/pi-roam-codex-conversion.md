@@ -11,9 +11,11 @@
 **FEATURES**
 
 - Another agent can send `/persistent <task>` to use Persistent for one turn, even in a reply. Your chat's Persistent setting stays as you left it.
+- Other Roam plugins can read and switch Persistent mode when PCC offers it.
 
 **FIXES**
 
+- Persistent waits for your saved choice before showing On or Off and checks the main conversation again before saving.
 - PCC no longer asks bots to rename their home chat after the first task.
 - Steering during `exec` or `wait` lets the agent see your message sooner. Running commands keep their session IDs and output. Follow-ups still wait for the turn to end.
 - Turning off shell commands keeps Roam’s file reader available. If the agent lacks `apply_patch`, it keeps any Roam editing tools you gave it.
