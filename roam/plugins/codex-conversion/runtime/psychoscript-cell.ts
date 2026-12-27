@@ -95,8 +95,9 @@ export async function waitForShell(
 	const unknown = new Error("Unknown cell_id: " + id);
 	if (!shells || !/^\d+$/.test(id)) throw unknown;
 	const steer = watchHumanSteer(api, context);
-	const result = await shells
-		.invoke(
+	let result;
+	try {
+		result = await shells.invoke(
 			"write_stdin",
 			{
 				session_id: Number(id),
@@ -106,12 +107,13 @@ export async function waitForShell(
 			api,
 			context.abortSignal ?? new AbortController().signal,
 			steer.received,
-		)
-		.finally(steer.stop)
-		.catch((error: unknown) => {
-			context.abortSignal?.throwIfAborted();
-			throw new Error(unknown.message, { cause: error });
-		});
+		);
+	} catch (error) {
+		context.abortSignal?.throwIfAborted();
+		throw new Error(unknown.message, { cause: error });
+	} finally {
+		await steer.stop();
+	}
 	const running = typeof result === "object" && "session_id" in result;
 	const notice = running ? formatRunningShellGuidance([Number(id)]) : "";
 	const text = formatCellTextValue(
