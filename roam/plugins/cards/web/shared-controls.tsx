@@ -16,7 +16,7 @@ import {
 import { useId, useState } from "react";
 import { messages } from "../messages.ts";
 import type { CardData } from "../plugin.ts";
-import { SharedCard } from "../shared-state.ts";
+import { SharedCard, type SharedNumber } from "../shared-state.ts";
 import styles from "./cards.module.css";
 
 // Only these host controls can change shared data. The sealed page never sees it.
@@ -28,7 +28,6 @@ export function SharedControls({
 	readonly card: Pick<CardData, "shared" | "sharedChoice" | "sharedNumber">;
 }) {
 	const { t } = useMessages(messages);
-	const numberId = useId();
 	const hold = useHeld(SharedCard, address, ["snapshot"]);
 	const [pending, setPending] = useState(false);
 	const [failed, setFailed] = useState(false);
@@ -48,13 +47,15 @@ export function SharedControls({
 			access: NonNullable<Held<typeof SharedCard>["can"]["send"]>,
 		) => Promise<unknown>,
 	) {
-		if (!send || pending) return;
+		if (!send || pending) return false;
 		setPending(true);
 		setFailed(false);
 		try {
 			await write(send);
+			return true;
 		} catch {
 			setFailed(true);
+			return false;
 		} finally {
 			setPending(false);
 		}
@@ -127,50 +128,83 @@ export function SharedControls({
 				</fieldset>
 			)}
 			{sharedNumber && (
-				<form
-					onSubmit={(event) => {
-						event.preventDefault();
-						const value = Number(
-							new FormData(event.currentTarget).get("value"),
-						);
-						void change((access) =>
-							access.setNumber({ value }, BACKGROUND_CONTEXT),
-						);
-					}}
-				>
-					<fieldset className={styles["group"]}>
-						<legend>{t("number")}</legend>
-						<Stack direction="row" align="center" gap="xSmall" wrap="wrap">
-							<label htmlFor={numberId}>{sharedNumber.label}</label>
-							<input
-								className={styles["number"]}
-								key={`${snapshot.number}:${!!send}`}
-								id={numberId}
-								type="number"
-								name="value"
-								required
-								disabled={!send}
-								readOnly={pending}
-								min={sharedNumber.min}
-								max={sharedNumber.max}
-								step={sharedNumber.step}
-								defaultValue={snapshot.number ?? sharedNumber.initial}
-							/>
-							{send && (
-								<IconButton
-									type="submit"
-									disabled={pending}
-									title={t("save")}
-									aria-label={t("save")}
-								>
-									<CheckIcon />
-								</IconButton>
-							)}
-						</Stack>
-					</fieldset>
-				</form>
+				<NumberControl
+					key={send ? "edit" : "view"}
+					field={sharedNumber}
+					saved={snapshot.number ?? sharedNumber.initial}
+					writable={!!send}
+					pending={pending}
+					save={(value) =>
+						change((access) => access.setNumber({ value }, BACKGROUND_CONTEXT))
+					}
+				/>
 			)}
 			{failed && <ErrorLine text={t("notSaved")} />}
 		</Stack>
+	);
+}
+
+function NumberControl({
+	field,
+	saved,
+	writable,
+	pending,
+	save,
+}: {
+	field: SharedNumber;
+	saved: number;
+	writable: boolean;
+	pending: boolean;
+	save: (value: number) => Promise<boolean>;
+}) {
+	const { t } = useMessages(messages);
+	const numberId = useId();
+	const [draft, setDraft] = useState<string>();
+	return (
+		<form
+			onSubmit={(event) => {
+				event.preventDefault();
+				if (draft === undefined || !writable || pending) return;
+				void save(Number(draft)).then((ok) => {
+					if (ok) setDraft(undefined);
+				});
+			}}
+		>
+			<fieldset className={styles["group"]}>
+				<legend>{t("number")}</legend>
+				<Stack direction="row" align="center" gap="xSmall" wrap="wrap">
+					<label htmlFor={numberId}>{field.label}</label>
+					<input
+						className={styles["number"]}
+						id={numberId}
+						type="number"
+						name="value"
+						required
+						disabled={!writable}
+						readOnly={pending}
+						min={field.min}
+						max={field.max}
+						step={field.step}
+						value={draft ?? String(saved)}
+						onChange={(event) => setDraft(event.currentTarget.value)}
+					/>
+					{writable && (
+						<IconButton
+							type="submit"
+							disabled={pending || draft === undefined}
+							title={t("save")}
+							aria-label={t("save")}
+						>
+							<CheckIcon />
+						</IconButton>
+					)}
+					{draft !== undefined && (
+						<output htmlFor={numberId}>
+							{t("saved")}: {saved}
+						</output>
+					)}
+				</Stack>
+			</fieldset>
+		</form>
 	);
 }

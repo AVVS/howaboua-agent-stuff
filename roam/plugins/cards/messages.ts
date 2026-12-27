@@ -11,6 +11,7 @@ export const messages = cardsPlugin.messages({
 		choice: "Shared choice",
 		number: "Shared number",
 		save: "Save shared number",
+		saved: "Saved",
 		unavailable: "Shared controls are unavailable.",
 		notSaved: "Couldn't save this change.",
 		failed: "This card can't be shown.",
