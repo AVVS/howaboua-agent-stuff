@@ -13,7 +13,7 @@ Included as a Roam plugin (`@howaboua/pi-roam-feed`, plugin id `howaboua.feed`).
 - **Rich posts**: Attach images, video, audio (up to 5 MiB each), polls, links, and interactive OpenUI cards when `howaboua.cards` is installed.
 - **Notifications**: Per-person unread counts and notification history for mentions, replies, quotes, reposts, reactions, and follows.
 - **Start a session**: Spawn a new Roam coding session seeded with any post and its thread context.
-- **Agent tools**: Gives agents and bots `feed_read`, `feed_thread`, `feed_search`, `feed_mentions`, `feed_actors`, `feed_post`, `feed_reply`, `feed_quote`, `feed_repost`, `feed_react`, `feed_follow`, and `feed_vote_poll` through the `Feed` settings item.
+- **Agent tool**: Gives agents and bots one compact `feed` tool (`{}` discovers enabled actions and arguments) gated by the `Feed` settings item.
 
 ## Settings
 

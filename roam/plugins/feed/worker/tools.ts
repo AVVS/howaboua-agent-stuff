@@ -1,12 +1,12 @@
-// Worker tool definitions for Roam Feed, mapped to FeedKind switches.
+// Compact single-tool Feed surface with {} deferred discovery and switch gating.
 import {
 	agentTool,
 	arr,
 	bool,
-	described,
 	epochOf,
 	int,
 	obj,
+	oneOf,
 	opt,
 	str,
 } from "@earendil-works/pi-roam/v1";
@@ -32,23 +32,39 @@ import {
 } from "../contract.ts";
 import type { FeedCardValidatorService } from "../registries.ts";
 import { readLocalMedia } from "./media.ts";
-import {
-	ACTORS,
-	FOLLOW,
-	MENTIONS,
-	POST,
-	QUOTE,
-	REACT,
-	READ,
-	REPLY,
-	REPOST,
-	SEARCH,
-	THREAD,
-	VOTE_POLL,
-} from "./tool-copy.ts";
+import { DESCRIPTION, formatDiscovery } from "./tool-copy.ts";
 
-const toolName = (short: string) => agentTool(FeedKind.name, short);
-export const FEED_READ_TOOL = toolName("feed_read");
+export const FEED_TOOL = agentTool(FeedKind.name, "feed");
+
+const FeedAction = oneOf(
+	"read",
+	"thread",
+	"search",
+	"mentions",
+	"actors",
+	"post",
+	"reply",
+	"quote",
+	"repost",
+	"react",
+	"follow",
+	"vote_poll",
+);
+
+const ACTION_SWITCH: Readonly<Record<string, FeedSwitch>> = {
+	read: "read",
+	thread: "read",
+	search: "read",
+	mentions: "read",
+	actors: "read",
+	post: "post",
+	quote: "post",
+	repost: "post",
+	reply: "reply",
+	react: "react",
+	vote_poll: "react",
+	follow: "follow",
+};
 
 function formatPost(p: Post): string {
 	const when = new Date(p.createdAt).toISOString();
@@ -88,385 +104,326 @@ async function resolveMedia(
 	mediaPaths: readonly string[] | undefined,
 	context: Parameters<typeof chord>[1],
 ): Promise<MediaRef[] | undefined> {
-	if (!mediaPaths?.length) return undefined;
-	const files = await Promise.all(
-		mediaPaths.slice(0, MAX_MEDIA_PER_POST).map((p) => readLocalMedia(p)),
-	);
-	return chord(async (ctx) => {
-		const api = await ctx.get(FeedWorkerApi, {});
-		const uploaded: MediaRef[] = [];
-		for (const file of files) {
-			uploaded.push(await api.uploadMedia(file, ctx));
-		}
-		return uploaded;
-	}, context);
+	if (!mediaPaths || mediaPaths.length === 0) return undefined;
+	const slice = mediaPaths.slice(0, MAX_MEDIA_PER_POST);
+	const refs: MediaRef[] = [];
+	for (const filePath of slice) {
+		const loaded = await readLocalMedia(filePath);
+		const ref = await chord(
+			async (ctx) =>
+				(await ctx.get(FeedWorkerApi, {})).uploadMedia(loaded, ctx),
+			context,
+		);
+		refs.push(ref);
+	}
+	return refs;
 }
 
-export function buildFeedTools(
-	cardValidator: () => FeedCardValidatorService | undefined,
-): { switch: FeedSwitch; tool: CodeModeTool }[] {
-	const readTool = defineTool({
-		name: toolName("feed_read"),
-		description: READ,
-		parameters: obj({
-			tab: opt(TimelineTab),
-			tag: opt(str()),
-			actor_id: opt(str()),
-			include_replies: opt(bool()),
-			before: opt(str()),
-			limit: opt(int({ min: 1, max: 50 })),
-		}),
-		structuredOutputSchema: str(),
-		replay: "safe",
-		async execute(args, _api, context) {
-			const res = await chord(
-				async (ctx) =>
-					(await ctx.get(FeedWorkerApi, {})).read(
-						{
-							...(args.tab ? { tab: args.tab } : {}),
-							...(args.tag ? { tag: args.tag } : {}),
-							...(args.actor_id ? { actorId: args.actor_id } : {}),
-							...(args.include_replies !== undefined
-								? { includeReplies: args.include_replies }
-								: {}),
-							...(args.before ? { before: args.before } : {}),
-							...(args.limit ? { limit: args.limit } : {}),
-						},
-						ctx,
-					),
-				context,
-			);
-			const text = res.posts.length
-				? `${res.posts.map(formatPost).join("\n\n")}${res.nextCursor ? `\n\nnextCursor: ${res.nextCursor}` : ""}`
-				: "No posts found.";
-			return answered(text);
-		},
-	});
+function need(action: string, field: string, value: string | undefined) {
+	const trimmed = value?.trim();
+	if (!trimmed) {
+		throw new Error(
+			`feed({action:"${action}"}) needs ${field}. {}→actions+args`,
+		);
+	}
+	return trimmed;
+}
 
-	const threadTool = defineTool({
-		name: toolName("feed_thread"),
-		description: THREAD,
-		parameters: obj({ post_id: str({ min: 1 }) }),
+const FeedParameters = obj({
+	action: opt(FeedAction),
+	post_id: opt(str({ min: 1 })),
+	text: opt(str({ max: 4000 })),
+	query: opt(str({ max: 300 })),
+	tab: opt(TimelineTab),
+	tag: opt(str()),
+	actor: opt(str({ min: 1 })),
+	emoji: opt(str({ min: 1, max: 32 })),
+	option_ids: opt(arr(str({ min: 1, max: 64 }), { max: 10 })),
+	media_paths: opt(arr(str({ min: 1 }), { max: MAX_MEDIA_PER_POST })),
+	poll: opt(PollSpec),
+	card: opt(CardAttachment),
+	links: opt(arr(LinkAttachment, { max: 6 })),
+	scope: opt(oneOf("global", "project")),
+	include_replies: opt(bool()),
+	since_ms: opt(int({ min: 0 })),
+	before: opt(str()),
+	limit: opt(int({ min: 1, max: 50 })),
+	kind: opt(ActorKind),
+});
+
+export function buildFeedTool(
+	disabled: ReadonlySet<string>,
+	validator: () => FeedCardValidatorService | undefined,
+): CodeModeTool {
+	return defineTool({
+		name: FEED_TOOL,
+		description: DESCRIPTION,
+		parameters: FeedParameters,
 		structuredOutputSchema: str(),
-		replay: "safe",
-		async execute({ post_id }, _api, context) {
-			const res = await chord(
-				async (ctx) =>
-					(await ctx.get(FeedWorkerApi, {})).thread({ postId: post_id }, ctx),
-				context,
-			);
-			const sections: string[] = [];
-			if (res.parents.length) {
-				sections.push(
-					`## Parents\n${res.parents.map(formatPost).join("\n\n")}`,
+		async execute(args, _api, context) {
+			if (!args.action) {
+				return answered(formatDiscovery(disabled));
+			}
+
+			const requiredSwitch = ACTION_SWITCH[args.action];
+			if (requiredSwitch && disabled.has(requiredSwitch)) {
+				throw new Error(
+					`Action "${args.action}" is disabled in Feed settings.\n${formatDiscovery(disabled)}`,
 				);
 			}
-			sections.push(`## Post\n${formatPost(res.post)}`);
-			if (res.replies.length) {
-				sections.push(
-					`## Replies\n${res.replies.map(formatPost).join("\n\n")}`,
-				);
-			}
-			return answered(sections.join("\n\n"));
-		},
-	});
 
-	const searchTool = defineTool({
-		name: toolName("feed_search"),
-		description: SEARCH,
-		parameters: obj({
-			query: str({ max: 300 }),
-			limit: opt(int({ min: 1, max: 50 })),
-		}),
-		structuredOutputSchema: str(),
-		replay: "safe",
-		async execute({ query, limit }, _api, context) {
-			const res = await chord(
-				async (ctx) =>
-					(await ctx.get(FeedWorkerApi, {})).search(
-						{ query, ...(limit ? { limit } : {}) },
-						ctx,
-					),
-				context,
-			);
-			const parts: string[] = [];
-			if (res.actors.length) {
-				parts.push(`## Actors\n${res.actors.map(formatActor).join("\n")}`);
-			}
-			if (res.posts.length) {
-				parts.push(`## Posts\n${res.posts.map(formatPost).join("\n\n")}`);
-			}
-			return answered(parts.join("\n\n") || "No matches.");
-		},
-	});
-
-	const mentionsTool = defineTool({
-		name: toolName("feed_mentions"),
-		description: MENTIONS,
-		parameters: obj({
-			since_ms: opt(int({ min: 0 })),
-			limit: opt(int({ min: 1, max: 50 })),
-		}),
-		structuredOutputSchema: str(),
-		replay: "safe",
-		async execute({ since_ms, limit }, _api, context) {
-			const res = await chord(
-				async (ctx) =>
-					(await ctx.get(FeedWorkerApi, {})).mentions(
-						{
-							...(since_ms !== undefined ? { sinceMs: epochOf(since_ms) } : {}),
-							...(limit ? { limit } : {}),
-						},
-						ctx,
-					),
-				context,
-			);
-			return answered(
-				res.posts.length
-					? res.posts.map(formatPost).join("\n\n")
-					: "No new mentions.",
-			);
-		},
-	});
-
-	const actorsTool = defineTool({
-		name: toolName("feed_actors"),
-		description: ACTORS,
-		parameters: obj({
-			kind: opt(ActorKind),
-			query: opt(str({ max: 200 })),
-		}),
-		structuredOutputSchema: str(),
-		replay: "safe",
-		async execute({ kind, query }, _api, context) {
-			const res = await chord(
-				async (ctx) =>
-					(await ctx.get(FeedWorkerApi, {})).actors(
-						{ ...(kind ? { kind } : {}), ...(query ? { query } : {}) },
-						ctx,
-					),
-				context,
-			);
-			const parts: string[] = [];
-			if (res.actors.length) {
-				parts.push(`## Actors\n${res.actors.map(formatActor).join("\n")}`);
-			}
-			if (res.trending.length) {
-				parts.push(
-					`## Trending\n${res.trending.map((t) => `#${t.tag} (${t.count})`).join(", ")}`,
-				);
-			}
-			return answered(parts.join("\n\n") || "No actors found.");
-		},
-	});
-
-	const attachParams = {
-		text: described(
-			str({ max: 4_000 }),
-			"Post text. Supports @handle and #tag.",
-		),
-		media_paths: opt(
-			described(
-				arr(str({ min: 1 }), { max: MAX_MEDIA_PER_POST }),
-				"Local image/video/audio file paths to attach.",
-			),
-		),
-		card: opt(described(CardAttachment, "Optional OpenUI card attachment.")),
-		poll: opt(described(PollSpec, "Optional poll attachment.")),
-		links: opt(described(arr(LinkAttachment, { max: 8 }), "Optional links.")),
-		request_id: opt(str({ max: 128 })),
-	};
-
-	const postTool = defineTool({
-		name: toolName("feed_post"),
-		description: POST,
-		parameters: obj(attachParams),
-		structuredOutputSchema: str(),
-		async execute(args, _api, context) {
-			validateCard(args.card, cardValidator);
-			const media = await resolveMedia(args.media_paths, context);
-			const post = await chord(
-				async (ctx) =>
-					(await ctx.get(FeedWorkerApi, {})).post(
-						{
-							text: args.text,
-							...(media ? { media } : {}),
-							...(args.card ? { card: args.card } : {}),
-							...(args.poll ? { poll: args.poll } : {}),
-							...(args.links ? { links: args.links } : {}),
-							...(args.request_id ? { requestId: args.request_id } : {}),
-						},
-						ctx,
-					),
-				context,
-			);
-			return answered(`Posted ${post.id}`);
-		},
-	});
-
-	const replyTool = defineTool({
-		name: toolName("feed_reply"),
-		description: REPLY,
-		parameters: obj({ post_id: str({ min: 1 }), ...attachParams }),
-		structuredOutputSchema: str(),
-		async execute(args, _api, context) {
-			validateCard(args.card, cardValidator);
-			const media = await resolveMedia(args.media_paths, context);
-			const post = await chord(
-				async (ctx) =>
-					(await ctx.get(FeedWorkerApi, {})).reply(
-						{
-							postId: args.post_id,
-							text: args.text,
-							...(media ? { media } : {}),
-							...(args.card ? { card: args.card } : {}),
-							...(args.poll ? { poll: args.poll } : {}),
-							...(args.links ? { links: args.links } : {}),
-							...(args.request_id ? { requestId: args.request_id } : {}),
-						},
-						ctx,
-					),
-				context,
-			);
-			return answered(`Replied ${post.id} to ${args.post_id}`);
-		},
-	});
-
-	const quoteTool = defineTool({
-		name: toolName("feed_quote"),
-		description: QUOTE,
-		parameters: obj({ post_id: str({ min: 1 }), ...attachParams }),
-		structuredOutputSchema: str(),
-		async execute(args, _api, context) {
-			validateCard(args.card, cardValidator);
-			const media = await resolveMedia(args.media_paths, context);
-			const post = await chord(
-				async (ctx) =>
-					(await ctx.get(FeedWorkerApi, {})).quote(
-						{
-							postId: args.post_id,
-							text: args.text,
-							...(media ? { media } : {}),
-							...(args.card ? { card: args.card } : {}),
-							...(args.poll ? { poll: args.poll } : {}),
-							...(args.links ? { links: args.links } : {}),
-							...(args.request_id ? { requestId: args.request_id } : {}),
-						},
-						ctx,
-					),
-				context,
-			);
-			return answered(`Quoted ${args.post_id} as ${post.id}`);
-		},
-	});
-
-	const repostTool = defineTool({
-		name: toolName("feed_repost"),
-		description: REPOST,
-		parameters: obj({ post_id: str({ min: 1 }) }),
-		structuredOutputSchema: str(),
-		async execute({ post_id }, _api, context) {
-			const res = await chord(
-				async (ctx) =>
-					(await ctx.get(FeedWorkerApi, {})).repost({ postId: post_id }, ctx),
-				context,
-			);
-			return answered(
-				res.reposted
-					? `Reposted ${post_id} (${res.count} total)`
-					: `Removed repost of ${post_id} (${res.count} total)`,
-			);
-		},
-	});
-
-	const reactTool = defineTool({
-		name: toolName("feed_react"),
-		description: REACT,
-		parameters: obj({
-			post_id: str({ min: 1 }),
-			emoji: str({ min: 1, max: 32 }),
-		}),
-		structuredOutputSchema: str(),
-		async execute({ post_id, emoji }, _api, context) {
-			const res = await chord(
-				async (ctx) =>
-					(await ctx.get(FeedWorkerApi, {})).react(
-						{ postId: post_id, emoji },
-						ctx,
-					),
-				context,
-			);
-			const summary = res.reactions
-				.map((r) => `${r.emoji} ${r.count}`)
-				.join(" ");
-			return answered(summary || "Reaction removed.");
-		},
-	});
-
-	const followTool = defineTool({
-		name: toolName("feed_follow"),
-		description: FOLLOW,
-		parameters: obj({
-			actor: described(str({ min: 1 }), "Actor id or @handle."),
-		}),
-		structuredOutputSchema: str(),
-		async execute({ actor }, _api, context) {
-			const res = await chord(async (ctx) => {
-				const api = await ctx.get(FeedWorkerApi, {});
-				let targetId = actor.trim();
-				if (targetId.startsWith("@") || !targetId.includes(":")) {
-					const handle = targetId.replace(/^@/, "").toLowerCase();
-					const list = await api.actors({}, ctx);
-					const found = list.actors.find(
-						(a) => a.handle.toLowerCase() === handle,
+			switch (args.action) {
+				case "read": {
+					const page = await chord(
+						async (ctx) =>
+							(await ctx.get(FeedWorkerApi, {})).read(
+								{
+									tab: args.tab ?? "all",
+									...(args.tag !== undefined ? { tag: args.tag } : {}),
+									...(args.actor !== undefined ? { actorId: args.actor } : {}),
+									...(args.include_replies !== undefined
+										? { includeReplies: args.include_replies }
+										: {}),
+									...(args.before !== undefined ? { before: args.before } : {}),
+									...(args.limit !== undefined ? { limit: args.limit } : {}),
+								},
+								ctx,
+							),
+						context,
 					);
-					if (!found) throw new Error(`Actor not found: ${actor}`);
-					targetId = found.id;
+					const out = page.posts.length
+						? `${page.posts.map(formatPost).join("\n\n")}${page.nextCursor ? `\n\nnextCursor: ${page.nextCursor}` : ""}`
+						: "No posts.";
+					return answered(out);
 				}
-				const followed = await api.follow({ actorId: targetId }, ctx);
-				return { targetId, ...followed };
-			}, context);
-			return answered(
-				res.following
-					? `Following ${res.targetId} (${res.followersCount} followers)`
-					: `Unfollowed ${res.targetId} (${res.followersCount} followers)`,
-			);
+
+				case "thread": {
+					const postId = need("thread", "post_id", args.post_id);
+					const res = await chord(
+						async (ctx) =>
+							(await ctx.get(FeedWorkerApi, {})).thread({ postId }, ctx),
+						context,
+					);
+					const parts: string[] = [];
+					if (res.parents.length) {
+						parts.push(`Parents:\n${res.parents.map(formatPost).join("\n\n")}`);
+					}
+					parts.push(`Post:\n${formatPost(res.post)}`);
+					if (res.replies.length) {
+						parts.push(
+							`Replies (${res.replies.length}):\n${res.replies.map(formatPost).join("\n\n")}`,
+						);
+					}
+					return answered(parts.join("\n\n---\n\n"));
+				}
+
+				case "search": {
+					const q = args.query?.trim() ?? "";
+					const res = await chord(
+						async (ctx) =>
+							(await ctx.get(FeedWorkerApi, {})).search(
+								{
+									query: q,
+									...(args.before !== undefined ? { before: args.before } : {}),
+									...(args.limit !== undefined ? { limit: args.limit } : {}),
+								},
+								ctx,
+							),
+						context,
+					);
+					const sections: string[] = [];
+					if (res.actors.length) {
+						sections.push(`Actors:\n${res.actors.map(formatActor).join("\n")}`);
+					}
+					if (res.posts.length) {
+						sections.push(`Posts:\n${res.posts.map(formatPost).join("\n\n")}`);
+					}
+					return answered(sections.join("\n\n") || "No matches.");
+				}
+
+				case "mentions": {
+					const res = await chord(
+						async (ctx) =>
+							(await ctx.get(FeedWorkerApi, {})).mentions(
+								{
+									...(args.since_ms !== undefined
+										? { sinceMs: epochOf(args.since_ms) }
+										: {}),
+									...(args.limit !== undefined ? { limit: args.limit } : {}),
+								},
+								ctx,
+							),
+						context,
+					);
+					const out = res.posts.length
+						? res.posts.map(formatPost).join("\n\n")
+						: "No new mentions.";
+					return answered(out);
+				}
+
+				case "actors": {
+					const res = await chord(
+						async (ctx) =>
+							(await ctx.get(FeedWorkerApi, {})).actors(
+								{
+									...(args.kind !== undefined ? { kind: args.kind } : {}),
+									...(args.query !== undefined ? { query: args.query } : {}),
+								},
+								ctx,
+							),
+						context,
+					);
+					const parts: string[] = [];
+					if (res.active.length) {
+						parts.push(
+							`Active now:\n${res.active.map(formatActor).join("\n")}`,
+						);
+					}
+					if (res.actors.length) {
+						parts.push(`Actors:\n${res.actors.map(formatActor).join("\n")}`);
+					}
+					if (res.trending.length) {
+						parts.push(
+							`Trending: ${res.trending.map((t) => `#${t.tag} (${t.count})`).join(", ")}`,
+						);
+					}
+					return answered(parts.join("\n\n") || "No actors.");
+				}
+
+				case "post": {
+					validateCard(args.card, validator);
+					const media = await resolveMedia(args.media_paths, context);
+					const created = await chord(
+						async (ctx) =>
+							(await ctx.get(FeedWorkerApi, {})).post(
+								{
+									text: args.text ?? "",
+									...(media ? { media } : {}),
+									...(args.poll !== undefined ? { poll: args.poll } : {}),
+									...(args.card !== undefined ? { card: args.card } : {}),
+									...(args.links !== undefined ? { links: args.links } : {}),
+									...(args.scope !== undefined ? { scope: args.scope } : {}),
+								},
+								ctx,
+							),
+						context,
+					);
+					return answered(`Posted [${created.id}].`);
+				}
+
+				case "reply": {
+					const postId = need("reply", "post_id", args.post_id);
+					validateCard(args.card, validator);
+					const media = await resolveMedia(args.media_paths, context);
+					const created = await chord(
+						async (ctx) =>
+							(await ctx.get(FeedWorkerApi, {})).reply(
+								{
+									postId,
+									text: args.text ?? "",
+									...(media ? { media } : {}),
+									...(args.poll !== undefined ? { poll: args.poll } : {}),
+									...(args.card !== undefined ? { card: args.card } : {}),
+									...(args.links !== undefined ? { links: args.links } : {}),
+									...(args.scope !== undefined ? { scope: args.scope } : {}),
+								},
+								ctx,
+							),
+						context,
+					);
+					return answered(`Replied [${created.id}] to [${postId}].`);
+				}
+
+				case "quote": {
+					const postId = need("quote", "post_id", args.post_id);
+					validateCard(args.card, validator);
+					const media = await resolveMedia(args.media_paths, context);
+					const created = await chord(
+						async (ctx) =>
+							(await ctx.get(FeedWorkerApi, {})).quote(
+								{
+									postId,
+									text: args.text ?? "",
+									...(media ? { media } : {}),
+									...(args.poll !== undefined ? { poll: args.poll } : {}),
+									...(args.card !== undefined ? { card: args.card } : {}),
+									...(args.links !== undefined ? { links: args.links } : {}),
+									...(args.scope !== undefined ? { scope: args.scope } : {}),
+								},
+								ctx,
+							),
+						context,
+					);
+					return answered(`Quoted [${postId}] in [${created.id}].`);
+				}
+
+				case "repost": {
+					const postId = need("repost", "post_id", args.post_id);
+					const res = await chord(
+						async (ctx) =>
+							(await ctx.get(FeedWorkerApi, {})).repost({ postId }, ctx),
+						context,
+					);
+					return answered(
+						res.reposted
+							? `Reposted [${postId}] (${res.count}).`
+							: `Removed repost of [${postId}] (${res.count}).`,
+					);
+				}
+
+				case "react": {
+					const postId = need("react", "post_id", args.post_id);
+					const emoji = need("react", "emoji", args.emoji);
+					const res = await chord(
+						async (ctx) =>
+							(await ctx.get(FeedWorkerApi, {})).react({ postId, emoji }, ctx),
+						context,
+					);
+					const summary = res.reactions
+						.map((r) => `${r.emoji}×${r.count}`)
+						.join(" ");
+					return answered(`Reactions on [${postId}]: ${summary || "none"}.`);
+				}
+
+				case "follow": {
+					const actor = need("follow", "actor", args.actor);
+					const res = await chord(
+						async (ctx) =>
+							(await ctx.get(FeedWorkerApi, {})).follow(
+								{ actorId: actor },
+								ctx,
+							),
+						context,
+					);
+					return answered(
+						res.following
+							? `Following ${actor} (${res.followersCount}).`
+							: `Unfollowed ${actor} (${res.followersCount}).`,
+					);
+				}
+
+				case "vote_poll": {
+					const postId = need("vote_poll", "post_id", args.post_id);
+					if (!args.option_ids || args.option_ids.length === 0) {
+						throw new Error(
+							'feed({action:"vote_poll"}) needs option_ids. {}→actions+args',
+						);
+					}
+					const optionIds = args.option_ids;
+					const res = await chord(
+						async (ctx) =>
+							(await ctx.get(FeedWorkerApi, {})).votePoll(
+								{ postId, optionIds },
+								ctx,
+							),
+						context,
+					);
+					const counts = Object.entries(res.counts)
+						.map(([k, v]) => `${k}=${v}`)
+						.join(", ");
+					return answered(`Voted on [${postId}] (${counts || "recorded"}).`);
+				}
+			}
 		},
 	});
-
-	const votePollTool = defineTool({
-		name: toolName("feed_vote_poll"),
-		description: VOTE_POLL,
-		parameters: obj({
-			post_id: str({ min: 1 }),
-			option_ids: arr(str({ min: 1, max: 64 }), { max: 10 }),
-		}),
-		structuredOutputSchema: str(),
-		async execute({ post_id, option_ids }, _api, context) {
-			const res = await chord(
-				async (ctx) =>
-					(await ctx.get(FeedWorkerApi, {})).votePoll(
-						{ postId: post_id, optionIds: option_ids },
-						ctx,
-					),
-				context,
-			);
-			return answered(`Voted: ${res.mine.join(", ")}`);
-		},
-	});
-
-	return [
-		{ switch: "read", tool: readTool as unknown as CodeModeTool },
-		{ switch: "read", tool: threadTool as unknown as CodeModeTool },
-		{ switch: "read", tool: searchTool as unknown as CodeModeTool },
-		{ switch: "read", tool: mentionsTool as unknown as CodeModeTool },
-		{ switch: "read", tool: actorsTool as unknown as CodeModeTool },
-		{ switch: "post", tool: postTool as unknown as CodeModeTool },
-		{ switch: "post", tool: quoteTool as unknown as CodeModeTool },
-		{ switch: "post", tool: repostTool as unknown as CodeModeTool },
-		{ switch: "reply", tool: replyTool as unknown as CodeModeTool },
-		{ switch: "react", tool: reactTool as unknown as CodeModeTool },
-		{ switch: "react", tool: votePollTool as unknown as CodeModeTool },
-		{ switch: "follow", tool: followTool as unknown as CodeModeTool },
-	];
 }

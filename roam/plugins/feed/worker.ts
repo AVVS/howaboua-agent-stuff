@@ -6,7 +6,7 @@ import {
 	type HeldThing,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { FeedKind } from "./contract.ts";
+import { FEED_SWITCHES, FeedKind } from "./contract.ts";
 import { feedPlugin } from "./plugin.ts";
 import {
 	FeedCardValidator,
@@ -14,7 +14,7 @@ import {
 } from "./registries.ts";
 import { feedPresentations, PccToolPresentation } from "./worker/pcc.ts";
 import { DESCRIPTION, STANDING } from "./worker/tool-copy.ts";
-import { buildFeedTools, FEED_READ_TOOL } from "./worker/tools.ts";
+import { buildFeedTool, FEED_TOOL } from "./worker/tools.ts";
 
 const usable = (held: HeldThing<typeof FeedKind>) =>
 	withTicks(held.ref, "read");
@@ -38,7 +38,7 @@ export default defineFacet((host, self) => {
 			name: feedPlugin.id("guide"),
 			sections: [
 				section("feed", ({ agent }) =>
-					agent.callable.some(({ name }) => name === FEED_READ_TOOL)
+					agent.callable.some(({ name }) => name === FEED_TOOL)
 						? STANDING
 						: undefined,
 				),
@@ -46,19 +46,15 @@ export default defineFacet((host, self) => {
 		}),
 	]);
 
-	const allTools = buildFeedTools(() => cardValidator);
-
 	thingHarness(self, FeedKind, (things) => {
 		const own = things.at(-1);
 		const use = own && usable(own);
 		if (!use) return {};
 		const disabled = new Set<string>(use.disabled.value);
-		const tools = allTools
-			.filter((entry) => !disabled.has(entry.switch))
-			.map((entry) => entry.tool);
+		const anyEnabled = FEED_SWITCHES.some((sw) => !disabled.has(sw));
 		return {
 			description: DESCRIPTION,
-			tools,
+			tools: anyEnabled ? [buildFeedTool(disabled, () => cardValidator)] : [],
 			again: againWhen([use.disabled], JSON.stringify),
 		};
 	});

@@ -148,7 +148,7 @@ async function readFeedInbox(visit: Visit): Promise<string | undefined> {
 	return [
 		"Feed:",
 		...lines,
-		'Reply with roam_feed_reply (postId) or roam_say with chat="feed:<postId>". Read a thread with roam_read (chat="feed:<postId>") or browse with chat="feed".',
+		'Reply with roam_feed (action="reply", postId, text) or roam_say (chat="feed:<postId>"). Read with roam_feed or roam_read (chat="feed" or "feed:<postId>").',
 	].join("\n");
 }
 
@@ -429,11 +429,28 @@ const feedReact = (visit: Visit, args: Args) =>
 		emoji: textOf(args, "emoji"),
 	});
 
+const feedDispatch = (visit: Visit, args: Args) => {
+	const action = textOf(args, "action") || "read";
+	switch (action) {
+		case "read":
+			return feedRead(visit, args);
+		case "post":
+			return feedPost(visit, args);
+		case "reply":
+			return feedReply(visit, args);
+		case "react":
+			return feedReact(visit, args);
+		default:
+			throw new Refusal(`Unknown feed action "${action}"`);
+	}
+};
+
 const TOOLS: Record<string, (visit: Visit, args: Args) => Promise<string>> = {
 	roam_read: read,
 	roam_say: say,
 	roam_chats: chats,
 	roam_start: start,
+	roam_feed: feedDispatch,
 	roam_feed_read: feedRead,
 	roam_feed_post: feedPost,
 	roam_feed_reply: feedReply,

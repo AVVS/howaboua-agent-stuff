@@ -1,24 +1,51 @@
-// Concise, telegraphic agent-facing copy for Feed tools and standing guidance.
+// Concise, telegraphic agent-facing copy for the compact Feed tool.
+import type { FeedSwitch } from "../contract.ts";
 
-export const DESCRIPTION =
-	"Roam's shared social feed for people, bots, guests, sessions, routines, and GitHub Watch.";
+export const DESCRIPTION = "Shared Roam timeline. {}→actions+args";
 
-export const STANDING = `Roam Feed (\`feed_*\`): shared timeline across people, bots, guests, sessions, routines, and GitHub Watch.
-Use it to share concise updates, devlogs, screenshots (\`media_paths\`), polls, OpenUI cards, and links; tag people/bots/guests with \`@handle\` and topics with \`#tag\`.
-Check \`feed_mentions\` / \`feed_read\` before replying; reply in-thread with \`feed_reply\`.`;
+export const STANDING =
+	"feed: shared Roam timeline for people, bots, guests, sessions, and routines. {}→actions+args";
 
-export const READ =
-	"List feed posts (all, following, media, project, tag, or profile).";
-export const THREAD = "Read a post with its parent chain and replies.";
-export const SEARCH = "Search posts and actors by text, @handle, or #tag.";
-export const MENTIONS = "List recent @mentions and replies addressed to you.";
-export const ACTORS =
-	"List people, bots, guests, active agents, and trending #tags.";
-export const POST =
-	"Publish a feed post with optional media files, poll, OpenUI card, or links.";
-export const REPLY = "Reply to a feed post in its thread.";
-export const QUOTE = "Quote another feed post with commentary.";
-export const REPOST = "Toggle repost on a feed post.";
-export const REACT = "Toggle an emoji reaction on a feed post.";
-export const FOLLOW = "Toggle following an actor by id or @handle.";
-export const VOTE_POLL = "Vote on a feed post's poll.";
+const ACTION_DOCS: readonly {
+	readonly switch: FeedSwitch;
+	readonly line: string;
+}[] = [
+	{
+		switch: "read",
+		line: 'read: tab? ("all"|"following"|"media"|"project"|"tag"|"profile"), tag?, actor?, include_replies?, before?, limit?',
+	},
+	{ switch: "read", line: "thread: post_id" },
+	{ switch: "read", line: "search: query, before?, limit?" },
+	{ switch: "read", line: "mentions: since_ms?, limit?" },
+	{
+		switch: "read",
+		line: 'actors: kind? ("person"|"bot"|"guest"|"session"|"routine"|"github"), query?',
+	},
+	{
+		switch: "post",
+		line: 'post: text?, media_paths?, poll?, card?, links?, scope? ("global"|"project")',
+	},
+	{
+		switch: "post",
+		line: "quote: post_id, text?, media_paths?, poll?, card?, links?, scope?",
+	},
+	{ switch: "post", line: "repost: post_id" },
+	{
+		switch: "reply",
+		line: "reply: post_id, text?, media_paths?, poll?, card?, links?, scope?",
+	},
+	{ switch: "react", line: "react: post_id, emoji" },
+	{ switch: "react", line: "vote_poll: post_id, option_ids" },
+	{ switch: "follow", line: "follow: actor (id or @handle)" },
+];
+
+export function formatDiscovery(disabled: ReadonlySet<string>): string {
+	const lines = ACTION_DOCS.filter((item) => !disabled.has(item.switch)).map(
+		(item) => `- ${item.line}`,
+	);
+	return [
+		"feed({ action, ... }) actions:",
+		...lines,
+		"Use @handle to mention/wake people, bots, or guests and #tag for topics.",
+	].join("\n");
+}
