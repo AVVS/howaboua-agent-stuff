@@ -147,6 +147,8 @@ export function discovery(
 			"Filter large output at source. tty:true for input. Shell exits auto-reported; don’t poll. session_id→write_stdin, not wait. Stop: only session_id and terminate:true",
 		);
 	}
+	const send = references("pi__subagents__tools__send");
+	const peer = references("pi__agent_to_agent__messages__send");
 	const prompt = [
 		PSYCHOSCRIPT_ENVIRONMENT,
 		"exec: await tools.NAME(args); text(value)→output. Direct signatures:",
@@ -155,6 +157,10 @@ export function discovery(
 			? "Groups: " + groups.join(", ") + ". Call with {action,...args}"
 			: "",
 		deferred.length ? "Deferred: " + deferred.join(", ") : "",
+		send &&
+			send +
+				" always steers the next step. wait:true blocks you for a subagent’s answer; delivery is no faster. Otherwise end your turn for the report; never poll.",
+		peer && peer + " cross-session: follow-up after the run unless steer:true.",
 		"Call known signatures directly. All callable names: text(api()). Search ALL_TOOLS by name or description. Deferred: text(api(name)). Group actions: text(api(group)). Full action contract: text(api(group,action))",
 	]
 		.filter(Boolean)

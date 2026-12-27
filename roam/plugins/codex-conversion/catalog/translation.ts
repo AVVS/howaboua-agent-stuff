@@ -334,8 +334,7 @@ export function describeTool(
 			...(tool.name === patchToolName
 				? notes.map((note) => note.replace(/^input: /, "patch: "))
 				: notes),
-			// A group explains itself once, in its own listing.
-			...(grouped ? [] : instructions([tool as Native])),
+			tool.namespace?.instructions ?? "",
 		].map(references),
 	]
 		.filter(Boolean)
