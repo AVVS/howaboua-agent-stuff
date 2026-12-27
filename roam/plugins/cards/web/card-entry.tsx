@@ -9,6 +9,7 @@ import {
 import type { EntryRendererProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useRef, useState } from "react";
 import { messages } from "../messages.ts";
+import type { CardData } from "../plugin.ts";
 import { CardFrame } from "./card-frame.tsx";
 import styles from "./cards.module.css";
 import { rendererCode } from "./renderer-code.ts";
@@ -20,7 +21,7 @@ export function CardEntry({
 	conversation,
 	entry,
 	session,
-}: EntryRendererProps<{ card: string }>) {
+}: EntryRendererProps<CardData>) {
 	const { t } = useMessages(messages);
 	const place = useRef<HTMLDivElement>(null);
 	const [seen, setSeen] = useState(false);
@@ -28,6 +29,9 @@ export function CardEntry({
 	const [error, setError] = useState<string>();
 	const talk = useHeld(AgentConversation, { session, conversation }, NO_FIELDS);
 	const send = talk.kind === "ready" ? talk.held.can.send : undefined;
+	const images = entry.data.images;
+	const read =
+		images?.length && talk.kind === "ready" ? talk.held.can.read : undefined;
 
 	useEffect(() => {
 		const element = place.current;
@@ -74,9 +78,11 @@ export function CardEntry({
 	};
 	return (
 		<div className={styles["place"]} ref={place}>
-			{code && committed && (
+			{code && committed && !(images?.length && talk.kind === "loading") && (
 				<CardFrame
 					card={entry.data.card}
+					images={images}
+					read={read}
 					code={code}
 					host={{
 						say,
