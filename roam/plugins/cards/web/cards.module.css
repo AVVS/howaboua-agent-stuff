@@ -11,7 +11,7 @@
 	background: transparent;
 }
 
-.checklist {
+.group {
 	min-inline-size: 0;
 	margin: 0;
 	padding: 0;
@@ -19,7 +19,18 @@
 	overflow-wrap: anywhere;
 }
 
-.checklist legend {
+.group legend {
 	padding: 0;
 	font-weight: 600;
+}
+
+.number {
+	min-width: 0;
+	width: 12ch;
+	font: inherit;
+	color: var(--semantic-color-text-primary);
+	background: var(--semantic-color-background-canvas);
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 0.4em;
+	padding: 0.35em 0.5em;
 }

@@ -15,7 +15,7 @@ import { CardEntities } from "./card-entities.tsx";
 import { CardFrame } from "./card-frame.tsx";
 import styles from "./cards.module.css";
 import { rendererCode } from "./renderer-code.ts";
-import { SharedChecklist } from "./shared-checklist.tsx";
+import { SharedControls } from "./shared-controls.tsx";
 
 const NO_FIELDS = [] as const;
 
@@ -32,7 +32,7 @@ export function CardEntry({
 	const [error, setError] = useState<string>();
 	const talk = useHeld(AgentConversation, { session, conversation }, NO_FIELDS);
 	const send = talk.kind === "ready" ? talk.held.can.send : undefined;
-	const { images, refs, shared } = entry.data;
+	const { images, refs, shared, sharedChoice, sharedNumber } = entry.data;
 	const me = useMe();
 	const viewer = me?.kind === "person" ? me.person : me?.session;
 	const id = JSON.stringify([
@@ -110,11 +110,11 @@ export function CardEntry({
 			{seen && committed && refs?.length && read ? (
 				<CardEntities refs={refs} read={read} />
 			) : null}
-			{seen && committed && shared?.length ? (
-				<SharedChecklist
+			{seen && committed && (shared?.length || sharedChoice || sharedNumber) ? (
+				<SharedControls
 					key={`shared:${id}`}
 					address={{ session, conversation, entry: committed.id }}
-					items={shared}
+					card={entry.data}
 				/>
 			) : null}
 			{error !== undefined && <ErrorLine text={error} />}
