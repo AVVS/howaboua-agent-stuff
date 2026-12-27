@@ -84,6 +84,7 @@ export async function discoverVisibleSkills(
 		options.excludeUserAgentsSkills,
 	);
 	return discoverCatalog(files, {
+		standaloneMarkdown: true,
 		sessionRoot,
 		projectCwd: options.includeProjectSkills ? cwd : undefined,
 		excludedAgentsRoot: options.excludeUserAgentsSkills

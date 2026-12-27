@@ -11,6 +11,7 @@ export interface CatalogSkill {
 	readonly directory: string;
 	readonly path: string;
 	readonly body?: string;
+	readonly standalone?: boolean;
 }
 
 interface DirectoryCatalog {
@@ -39,13 +40,18 @@ async function loadSkill(
 	packageName: string,
 	category: string | undefined,
 	hiddenNames: Set<string>,
+	standalonePath?: string,
 ): Promise<CatalogSkill | null | undefined> {
-	const path = await files.join(directory, SKILL_FILENAME);
+	const path = standalonePath ?? (await files.join(directory, SKILL_FILENAME));
 	if (!(await files.exists(path))) return undefined;
 	try {
 		const document = await files.document(path, packageName);
-		const folder = packageName.split("/").at(-1) ?? "";
-		const name = document.frontmatter.name || folder;
+		if (standalonePath && !document.frontmatter.description?.trim())
+			return null;
+		const folder = standalonePath
+			? directory.split(/[\\/]/).at(-1)
+			: packageName.split("/").at(-1);
+		const name = document.frontmatter.name || folder || "";
 		if (document.frontmatter.disableModelInvocation) {
 			if (name) hiddenNames.add(name);
 			return null;
@@ -58,13 +64,15 @@ async function loadSkill(
 			directory,
 			path,
 			body: document.body,
+			...(standalonePath && { standalone: true }),
 		};
 		validateSkill(skill);
 		return skill;
 	} catch (error) {
 		if (!(error instanceof InvalidSkillDocument) || !files.invalidSkill)
 			throw error;
-		files.invalidSkill(path, error.message);
+		// Ordinary Markdown beside skills need not have skill frontmatter.
+		if (!standalonePath) files.invalidSkill(path, error.message);
 		return null;
 	}
 }
@@ -72,15 +80,28 @@ async function loadSkill(
 async function discoverDirectoryCatalog(
 	files: SkillFiles,
 	root: string,
-	{ isValidCategory }: SkillRoots,
+	{ isValidCategory, standaloneMarkdown }: SkillRoots,
 ): Promise<DirectoryCatalog> {
 	if (!(await files.exists(root)))
 		return { skills: [], hiddenNames: new Set() };
 	const hiddenNames = new Set<string>();
 	const skills: CatalogSkill[] = [];
+	const standalone: CatalogSkill[] = [];
 	for (const entry of await visibleEntries(files, root)) {
 		const directory = await files.join(root, entry.name);
-		if ((await files.kind(entry, directory)) !== "directory") continue;
+		const kind = await files.kind(entry, directory);
+		if (standaloneMarkdown && kind === "file" && entry.name.endsWith(".md")) {
+			const skill = await loadSkill(
+				files,
+				root,
+				entry.name,
+				undefined,
+				hiddenNames,
+				directory,
+			);
+			if (skill) standalone.push(skill);
+		}
+		if (kind !== "directory") continue;
 		const direct = await loadSkill(
 			files,
 			directory,
@@ -121,6 +142,12 @@ async function discoverDirectoryCatalog(
 		}
 		names.set(skill.name, skill.packageName);
 	}
+	// A loose document must not displace an existing package of the same name.
+	for (const skill of standalone) {
+		if (names.has(skill.name)) continue;
+		names.set(skill.name, skill.packageName);
+		skills.push(skill);
+	}
 	return { skills: sortSkills(skills), hiddenNames };
 }
 
@@ -149,8 +176,23 @@ async function discoverProjectAgentsCatalog(
 		for (const entry of await visibleEntries(files, directory)) {
 			if (entry.name === "node_modules") continue;
 			const path = await files.join(directory, entry.name);
-			if ((await files.kind(entry, path)) === "directory")
-				await visit(path, entry.name);
+			const kind = await files.kind(entry, path);
+			if (kind === "directory") await visit(path, entry.name);
+			else if (
+				directory === root &&
+				kind === "file" &&
+				entry.name.endsWith(".md")
+			) {
+				const skill = await loadSkill(
+					files,
+					root,
+					entry.name,
+					"session",
+					hiddenNames,
+					path,
+				);
+				if (skill) skills.push(skill);
+			}
 		}
 	}
 	await visit(root, "skills");
@@ -183,6 +225,7 @@ async function projectAgentsSkillDirs(
 }
 
 interface SkillRoots {
+	standaloneMarkdown?: boolean;
 	sessionRoot: string | undefined;
 	projectCwd: string | undefined;
 	excludedAgentsRoot: string | undefined;
