@@ -126,6 +126,10 @@ export function Composer({
 	);
 
 	const mention = useMemo(() => findMentionQuery(text, caret), [text, caret]);
+	const mentionOpen = mention !== null;
+	useEffect(() => {
+		if (mentionOpen) directory.reload();
+	}, [mentionOpen, directory]);
 
 	const mentionSuggestions = useMemo(() => {
 		if (!mention) return [];
@@ -137,8 +141,12 @@ export function Composer({
 					actor.handle.toLowerCase().includes(q) ||
 					actor.name.toLowerCase().includes(q),
 			)
-			.slice(0, 6);
-	}, [directory.actors, mention]);
+			.sort((a, b) => {
+				const aMe = a.id === meActorId ? 1 : 0;
+				const bMe = b.id === meActorId ? 1 : 0;
+				return aMe - bMe;
+			});
+	}, [directory.actors, meActorId, mention]);
 
 	const insertMention = (handle: string) => {
 		if (!mention) return;

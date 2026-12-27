@@ -87,6 +87,8 @@
 	z-index: 30;
 	min-inline-size: 220px;
 	max-inline-size: 320px;
+	max-block-size: 320px;
+	overflow-y: auto;
 	background: var(--semantic-color-background-surface);
 	border: 1px solid var(--semantic-color-border-secondary);
 	border-radius: 12px;

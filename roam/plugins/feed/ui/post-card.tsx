@@ -323,7 +323,7 @@ export function PostCard({
 								<span>{t("muteAuthor", displayAuthor.handle)}</span>
 							</Menu.Item>
 						) : null}
-						{post.tags.slice(0, 3).map((tag) => (
+						{post.tags.map((tag) => (
 							<Menu.Item key={tag} onClick={() => void handleMuteTag(tag)}>
 								<HashIcon size={16} />
 								<span>{t("muteTag", tag)}</span>

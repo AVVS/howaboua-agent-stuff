@@ -63,6 +63,7 @@ export default defineFacet((host, self) => {
 	host.serve(FeedActors, {
 		compose(table) {
 			actorProviders = table.flatMap(({ value }) => (value ? [value] : []));
+			service?.invalidateActors();
 			return actorProviders;
 		},
 	});

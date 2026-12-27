@@ -266,7 +266,7 @@ export async function querySearch(
 					a.name.toLowerCase().includes(needle) ||
 					a.about.toLowerCase().includes(needle),
 			)
-		: allActors.slice(0, 12);
+		: allActors;
 
 	const matchedPosts: PostRow[] = [];
 	for (const row of rawPosts) {
@@ -285,7 +285,7 @@ export async function querySearch(
 	const last = pageRows[pageRows.length - 1];
 	return {
 		posts: await hydratePosts(env, pageRows, viewerId, access, ctx),
-		actors: matchedActors.slice(0, 20),
+		actors: matchedActors,
 		nextCursor: hasMore && last ? encodeCursor(last.createdAt, last.id) : null,
 	};
 }

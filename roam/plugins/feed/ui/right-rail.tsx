@@ -41,7 +41,7 @@ export function RightRail() {
 							actor.kind === "guest" ||
 							actor.kind === "person"),
 				)
-				.slice(0, 3),
+				.slice(0, 5),
 		[directory.actors, followedIds, meActorId],
 	);
 
@@ -83,7 +83,7 @@ export function RightRail() {
 					<section className={styles["railCard"]}>
 						<h2 className={styles["railCardTitle"]}>{t("awakeNow")}</h2>
 						<div className={styles["awakeList"]}>
-							{directory.active.slice(0, 6).map((actor) => (
+							{directory.active.map((actor) => (
 								<button
 									className={styles["awakeRow"]}
 									key={actor.id}
@@ -113,7 +113,7 @@ export function RightRail() {
 					<section className={styles["railCard"]}>
 						<h2 className={styles["railCardTitle"]}>{t("trending")}</h2>
 						<div className={styles["trendingList"]}>
-							{directory.trending.slice(0, 6).map((item) => (
+							{directory.trending.map((item) => (
 								<button
 									className={styles["trendingItem"]}
 									key={item.tag}

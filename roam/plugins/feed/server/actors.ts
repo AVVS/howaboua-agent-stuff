@@ -146,6 +146,7 @@ export async function allKnownActors(
 	env: StoreEnv,
 	viewerId: string,
 	ctx: RoamContext,
+	force = false,
 ): Promise<Actor[]> {
 	const [profiles, externals, followRows, postRows] = await Promise.all([
 		env.tx(
@@ -159,7 +160,7 @@ export async function allKnownActors(
 				).items,
 			ctx,
 		),
-		env.loadExternalActors(ctx),
+		env.loadExternalActors(ctx, force),
 		env.tx(
 			async (tx) =>
 				(

@@ -264,6 +264,10 @@ export function serveFeedService(
 
 		const service: FeedService = {
 			getRevision: () => revision,
+			invalidateActors: () => {
+				externalCache = { at: 0, items: [] };
+				bumpRevision();
+			},
 			subscribeRevision: (fn) => {
 				revisionListeners.add(fn);
 				return () => revisionListeners.delete(fn);
@@ -293,7 +297,7 @@ export function serveFeedService(
 				queryBookmarks(env, caller, viewerId, args, ctx),
 			actors: async (viewerId, args, ctx) => {
 				const [all, trending] = await Promise.all([
-					allKnownActors(env, viewerId, ctx),
+					allKnownActors(env, viewerId, ctx, true),
 					computeTrending(env, ctx),
 				]);
 				const q = args.query?.trim().toLowerCase();

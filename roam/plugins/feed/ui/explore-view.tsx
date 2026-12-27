@@ -204,7 +204,7 @@ export function ExploreView() {
 						<>
 							{searchActors.length > 0 ? (
 								<section className={styles["sectionBlock"]}>
-									{searchActors.slice(0, 6).map((actor) => (
+									{searchActors.map((actor) => (
 										<ActorRow
 											actor={actor}
 											key={actor.id}
@@ -225,7 +225,7 @@ export function ExploreView() {
 						<section className={styles["sectionBlock"]}>
 							<h2 className={styles["sectionTitle"]}>{t("trending")}</h2>
 							<div className={styles["trendingList"]}>
-								{directory.trending.slice(0, 8).map((item) => (
+								{directory.trending.map((item) => (
 									<button
 										className={styles["trendingItem"]}
 										key={item.tag}
