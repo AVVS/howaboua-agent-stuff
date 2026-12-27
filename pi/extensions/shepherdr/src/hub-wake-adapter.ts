@@ -11,7 +11,7 @@ const DEFAULT_WAKE_COOLDOWN_MS = 1_500;
 const POST_STOP_NOT_EMPTY_RETRY_DELAYS_MS = [150, 350, 750, 1_500] as const;
 
 const EMPTY_CLAUDE_PROMPT_RE =
-	/\n─+\n❯[ \u00a0]*\n─+\n(?:[^\n]*\n)?(?:[ \t]*⏵⏵ auto mode on(?: \(shift\+tab to cycle\)(?: · ← for[^\n]*)?)?|[^\n]*(?:shift\+tab to cycle\)|\? for shortcuts))\s*$/;
+	/\n─+\n❯[ \u00a0]*\n─+\n(?:(?![^\n]*esc to interrupt)[^\n]*\n){0,4}(?:[ \t]*⏵⏵ auto mode on(?: \(shift\+tab to cycle\)(?: · ← for[^\n]*)?)?|(?![^\n]*esc to interrupt)[^\n]*(?:shift\+tab to cycle\)|\? for shortcuts))\s*$/;
 
 const NON_CONTINUABLE_STOP_REASONS = new Set<string>([
 	"ERROR",
