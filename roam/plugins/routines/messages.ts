@@ -27,6 +27,7 @@ export const messages = routinesPlugin.messages({
 		active: "Active",
 		paused: "Paused",
 		done: "Done",
+		feedBadge: "Feed",
 		quiet: "Nothing new",
 		quietRuns: (count: number) => `Nothing new in the last ${count} runs`,
 		woke: "Woke the agent",

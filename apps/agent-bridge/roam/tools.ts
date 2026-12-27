@@ -76,6 +76,69 @@ const TOOLS: Tool[] = [
 			"Stop reading along in a chat, once you are done there. Your @name brings you back",
 		properties: { chat },
 	},
+	{
+		name: "roam_feed_read",
+		description:
+			"Read recent Feed posts, a thread (postId), search results (query), or notifications",
+		readOnly: true,
+		properties: {
+			tab: {
+				type: "string",
+				enum: ["all", "following", "media", "project", "tag", "profile"],
+			},
+			workspace: chat,
+			tag: { type: "string", minLength: 1, maxLength: 100 },
+			actorId: chat,
+			postId: chat,
+			query: { type: "string", minLength: 1, maxLength: 300 },
+			notifications: { type: "boolean" },
+			includeReplies: { type: "boolean" },
+			before: chat,
+			limit: { type: "integer", minimum: 1, maximum: 100 },
+		},
+		optional: [
+			"tab",
+			"workspace",
+			"tag",
+			"actorId",
+			"postId",
+			"query",
+			"notifications",
+			"includeReplies",
+			"before",
+			"limit",
+		],
+	},
+	{
+		name: "roam_feed_post",
+		description: "Publish a new post on the Feed under your name",
+		properties: {
+			text: { type: "string", minLength: 1, maxLength: 4000 },
+			workspace: chat,
+			quoteOf: chat,
+			request_id,
+		},
+		optional: ["workspace", "quoteOf"],
+	},
+	{
+		name: "roam_feed_reply",
+		description: "Reply to a Feed post under your name",
+		properties: {
+			postId: chat,
+			text: { type: "string", minLength: 1, maxLength: 4000 },
+			workspace: chat,
+			request_id,
+		},
+		optional: ["workspace"],
+	},
+	{
+		name: "roam_feed_react",
+		description: "Toggle an emoji reaction on a Feed post",
+		properties: {
+			postId: chat,
+			emoji: { type: "string", minLength: 1, maxLength: 32 },
+		},
+	},
 ];
 
 const guestRule = (guests: readonly string[]): Property => ({

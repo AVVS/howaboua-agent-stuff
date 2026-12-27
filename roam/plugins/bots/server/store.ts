@@ -7,13 +7,23 @@ import {
 	nul,
 	obj,
 	oneOf,
+	opt,
 	reportError,
 	SessionId,
 	str,
 	untilAborted,
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { Idea, Job, JobChange, Line, May, Rules, Tag } from "../contract.ts";
+import {
+	FeedWakeData,
+	Idea,
+	Job,
+	JobChange,
+	Line,
+	May,
+	Rules,
+	Tag,
+} from "../contract.ts";
 import { botsPlugin, type RoamContext, type RoamFacetHost } from "../plugin.ts";
 import { NO_IDEAS, NO_JOB, ONE_IDEA } from "../tool-copy.ts";
 import { deliver, isWorking, stop } from "./deliver.ts";
@@ -26,6 +36,7 @@ import {
 	isTaken,
 	leave,
 	nobody,
+	queueFeedWake,
 	State,
 	untag,
 	upgrade,
@@ -40,7 +51,7 @@ const LONGEST_TIMER = 2 ** 31 - 1;
 const ALL = "all";
 
 const Stored = botsPlugin.document("chats", {
-	version: 7,
+	version: 8,
 	migrate: upgrade,
 	keyed: true,
 	persist: true,
@@ -60,7 +71,7 @@ const Shared = botsPlugin.document("shared-rules", {
 
 const Pair = obj({ bot: SessionId, chat: SessionId });
 export const BotStore = botsPlugin.local("store", {
-	version: 4,
+	version: 5,
 	params: {},
 	members: {
 		known: State,
@@ -125,7 +136,12 @@ export const BotStore = botsPlugin.local("store", {
 		/** Somebody decided. */
 		forgetIdea: method(obj({ id: str() }), nul()),
 		/** The bot gets a turn of its own. */
-		wake: method(obj({ bot: SessionId }), nul()),
+		wake: method(obj({ bot: SessionId, digest: opt(str()) }), nul()),
+		/** Queue an idempotent turn for Feed activity involving this bot. */
+		feedWake: method(
+			obj({ bot: SessionId, event: FeedWakeData }),
+			oneOf("queued", "skipped"),
+		),
 		setFree: method(obj({ bots: arr(SessionId) }), nul()),
 	},
 });
@@ -361,7 +377,15 @@ export function serveStore(host: RoamFacetHost) {
 				}, ctx),
 			setFree: ({ bots }, ctx) =>
 				change((draft) => jobs.setFree(draft, bots, Date.now()), ctx),
-			wake: ({ bot }, ctx) => change((draft) => wakeBot(draft, bot), ctx),
+			wake: ({ bot, digest }, ctx) =>
+				change((draft) => wakeBot(draft, bot, digest), ctx),
+			feedWake: async ({ bot, event }, ctx) => {
+				let result: "queued" | "skipped" = "skipped";
+				await change((draft) => {
+					result = queueFeedWake(draft, bot, event);
+				}, ctx);
+				return result;
+			},
 		};
 	});
 }

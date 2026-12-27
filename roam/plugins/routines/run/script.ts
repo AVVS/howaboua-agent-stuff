@@ -11,12 +11,18 @@ type Ending =
 			readonly outOfScope?: true;
 	  };
 
+type PostTarget = "chat" | "feed" | "both";
+
 export type ScriptRun = {
 	readonly ending: Ending;
 	/** What the script keeps for its next run, as JSON text. Absent: it keeps what it had. */
 	readonly memory?: string;
 	/** It has nothing left to do and never runs again. */
 	readonly done?: boolean;
+	/** Text to publish to the Feed. */
+	readonly feedText?: string;
+	/** Where a script post should go. */
+	readonly postTo?: PostTarget;
 };
 
 const MARK = "routine-result:";
@@ -56,9 +62,27 @@ export function readRun(output: string, isError: boolean): ScriptRun {
 	}
 	if (typeof result !== "object" || result === null || Array.isArray(result))
 		return failed(
-			"The script has to return { post, wake, memory, done } or nothing",
+			"The script has to return { post, wake, feed, postTo, memory, done } or nothing",
 		);
-	const { post, wake, memory, done } = result as Record<string, unknown>;
+	const { post, wake, feed, postTo, memory, done } = result as Record<
+		string,
+		unknown
+	>;
+	if (
+		postTo !== undefined &&
+		postTo !== "chat" &&
+		postTo !== "feed" &&
+		postTo !== "both"
+	)
+		return failed("postTo has to be chat, feed or both");
+	if (
+		feed !== undefined &&
+		feed !== null &&
+		feed !== "" &&
+		typeof feed !== "string"
+	)
+		return failed("feed has to be text");
+	const hasFeed = typeof feed === "string" && feed !== "";
 	const text = memory === undefined ? undefined : JSON.stringify(memory);
 	if (text && text.length > MAX_MEMORY)
 		return failed("memory is over 64 KB. Keep ids or dates, not whole pages");
@@ -66,13 +90,43 @@ export function readRun(output: string, isError: boolean): ScriptRun {
 		...(text === undefined ? {} : { memory: text }),
 		...(done === true ? { done } : {}),
 	};
-	for (const [kind, said] of [
-		["wake", wake],
-		["post", post],
-	] as const) {
-		if (said === undefined || said === null || said === "") continue;
-		if (typeof said !== "string") return failed(`${kind} has to be text`);
-		return { ending: { kind, text: said }, ...kept };
+	if (wake !== undefined && wake !== null && wake !== "") {
+		if (typeof wake !== "string") return failed("wake has to be text");
+		return {
+			ending: { kind: "wake", text: wake },
+			...(hasFeed ? { feedText: feed } : {}),
+			...(postTo !== undefined ? { postTo } : {}),
+			...kept,
+		};
 	}
+	if (post !== undefined && post !== null && post !== "") {
+		if (typeof post !== "string") return failed("post has to be text");
+		if (hasFeed)
+			return {
+				ending: { kind: "post", text: post },
+				feedText: feed,
+				postTo: postTo ?? "both",
+				...kept,
+			};
+		if (postTo === "feed" || postTo === "both")
+			return {
+				ending: { kind: "post", text: post },
+				feedText: post,
+				postTo,
+				...kept,
+			};
+		return {
+			ending: { kind: "post", text: post },
+			...(postTo !== undefined ? { postTo } : {}),
+			...kept,
+		};
+	}
+	if (hasFeed)
+		return {
+			ending: { kind: "post", text: feed },
+			feedText: feed,
+			postTo: postTo ?? "feed",
+			...kept,
+		};
 	return { ending: { kind: "quiet" }, ...kept };
 }

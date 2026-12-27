@@ -11,7 +11,16 @@ import {
 	str,
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
-import { Idea, Job, Line, MAY, May, type Tag } from "../contract.ts";
+import {
+	FeedWakeData,
+	type FeedWakeNews,
+	Idea,
+	Job,
+	Line,
+	MAY,
+	May,
+	type Tag,
+} from "../contract.ts";
 import { AGENT, cut, isNothing, wake as wakeText } from "../tool-copy.ts";
 
 const MAX_LINES = 60;
@@ -59,6 +68,8 @@ const Outgoing = obj({
 	job: nullable(obj({ title: str(), why: str() })),
 	/** It wakes up by itself. `chat` is then its own. */
 	woke: bool(),
+	/** A turn triggered by Feed activity. `chat` is then its own. */
+	feed: nullable(FeedWakeData),
 });
 export type Outgoing = Static<typeof Outgoing>;
 
@@ -85,6 +96,8 @@ export const State = obj({
 	free: arr(SessionId),
 	/** Bots busy with one of those right now. */
 	own: arr(SessionId),
+	/** Recently queued Feed wake keys, so retries never double-wake. */
+	seenFeed: arr(str()),
 });
 export type State = Static<typeof State>;
 export const nobody = (): State => ({
@@ -96,10 +109,11 @@ export const nobody = (): State => ({
 	ideas: [],
 	free: [],
 	own: [],
+	seenFeed: [],
 });
-/** Version 1 woke the chat's agent for everything a bot said. Version 2 had no jobs, version 3 slept until called, version 4 worked at any time, version 5 suggested nobody and had no switches. */
+/** Version 1 woke the chat's agent for everything a bot said. Version 2 had no jobs, version 3 slept until called, version 4 worked at any time, version 5 suggested nobody and had no switches, version 7 had no feed wakes. */
 export function upgrade(old: unknown): State {
-	const { bots, follows, outgoing, jobs, ideas, free, own, ...rest } =
+	const { bots, follows, outgoing, jobs, ideas, free, own, seenFeed, ...rest } =
 		old as State;
 	return {
 		...rest,
@@ -110,11 +124,13 @@ export function upgrade(old: unknown): State {
 			wake: item.wake ?? !item.toBot,
 			job: item.job ?? null,
 			woke: item.woke ?? false,
+			feed: item.feed ?? null,
 		})),
 		jobs: (jobs ?? []).map((job) => ({ ...job, own: job.own ?? false })),
 		ideas: ideas ?? [],
 		free: free ?? [],
 		own: own ?? [],
+		seenFeed: seenFeed ?? [],
 	};
 }
 
@@ -244,6 +260,7 @@ function hand(state: State) {
 			wake: true,
 			job: null,
 			woke: false,
+			feed: null,
 		});
 		// To the back of the queue.
 		state.follows.push({
@@ -297,6 +314,7 @@ export function answered(
 			wake,
 			job: null,
 			woke: false,
+			feed: null,
 		});
 	}
 	hand(state);
@@ -314,7 +332,7 @@ export const isTaken = ({ bots }: State, name: string, except?: SessionId) => {
 	);
 };
 
-export function wakeBot(state: State, bot: SessionId) {
+export function wakeBot(state: State, bot: SessionId, feedDigest = "") {
 	state.own.push(bot);
 	const may = state.bots.find(({ session }) => session === bot)?.may;
 	state.outgoing.push({
@@ -326,11 +344,48 @@ export function wakeBot(state: State, bot: SessionId) {
 		by: null,
 		before: [],
 		older: null,
-		text: wakeText(may?.curious ?? true),
+		text: wakeText(may?.curious ?? true, feedDigest),
 		wake: true,
 		job: null,
 		woke: true,
+		feed: null,
 	});
+}
+
+const MAX_SEEN_FEED = 200;
+
+/** Queues an idempotent wake for a Feed mention, reply, or quote. */
+export function queueFeedWake(
+	state: State,
+	bot: SessionId,
+	event: FeedWakeNews,
+): "queued" | "skipped" {
+	const found = state.bots.find(({ session }) => session === bot);
+	if (!found) return "skipped";
+	if (event.authorKind !== "person" && !found.may.agents) return "skipped";
+	const key = `${bot}:${event.id}`;
+	if (
+		state.seenFeed.includes(key) ||
+		state.outgoing.some((item) => item.id === key)
+	)
+		return "skipped";
+	state.seenFeed = [...state.seenFeed, key].slice(-MAX_SEEN_FEED);
+	state.outgoing.push({
+		id: key,
+		bot,
+		chat: bot,
+		toBot: true,
+		lines: [],
+		by: null,
+		before: [],
+		older: null,
+		text: "",
+		wake: true,
+		job: null,
+		woke: false,
+		feed: event,
+	});
+	return "queued";
 }
 
 /** The bot leaves. What it still says in this turn is posted. */

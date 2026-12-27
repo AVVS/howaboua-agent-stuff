@@ -21,6 +21,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { Routine, saveConflict } from "../contract.ts";
+import type { FeedBridgeService } from "../feed.ts";
 import {
 	type RoamContext,
 	type RoamFacetHost,
@@ -63,7 +64,10 @@ export const RoutineStore = routinesPlugin.local("store", {
 	},
 });
 
-export function serveStore(host: RoamFacetHost) {
+export function serveStore(
+	host: RoamFacetHost,
+	getFeedBridge?: () => FeedBridgeService | undefined,
+) {
 	host.serve(RoutineStore, (_params, self) => {
 		const rows = self.table(Rows);
 		const runtime = self.registry(ServerRuntime);
@@ -105,9 +109,14 @@ export function serveStore(host: RoamFacetHost) {
 			const routine = shown(row);
 			const work =
 				routine.state === "on"
-					? runRoutine(routine, slot, row.failures, runtime.value, ctx).then(
-							(run) => ran(row, run, ctx),
-						)
+					? runRoutine(
+							routine,
+							slot,
+							row.failures,
+							runtime.value,
+							ctx,
+							getFeedBridge,
+						).then((run) => ran(row, run, ctx))
 					: self.tx(async (tx) => {
 							// Older versions could resume a suggestion. Take it off the clock unless just approved.
 							const current = await tx.get(rows, { id: row.id });

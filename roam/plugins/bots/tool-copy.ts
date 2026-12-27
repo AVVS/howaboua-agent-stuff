@@ -1,6 +1,6 @@
 // What agents read. Say each thing once.
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import type { Job, Line, May } from "./contract.ts";
+import type { FeedWakeNews, Job, Line, May } from "./contract.ts";
 
 /** Some models say it instead of calling stay_quiet. */
 export const isNothing = (text: string) => /^\W*NOTHING\W*$/i.test(text);
@@ -39,6 +39,7 @@ export const standing = (
 		"Delegating to a thread→say what you want done. Ask it to send you one report: the result or a blocker that needs your decision. If it can only reply once, have it save that reply for the report. Leave it to work. No polling or unsolicited updates. Steer when requirements change. Collaborating in a chat→talk as needed.",
 		`Other chats: a tag starts you reading along. Each message comes once. Another bot gave you work→report the result or blocker once to that bot where it asked, not just to the person here. Share only what belongs in that chat. Use your final reply only when it goes there. For later, take the job in that chat: waiting, done or failed posts its title and says there unless you're answering that chat this turn. Don't send it twice. No permitted reply→tell the person here you couldn't report back. Stay while work or a reply is pending, while collaborating or if asked to keep watching. Otherwise, once your part is done, call leave_chat before your final reply. It still gets posted as is. Nothing to add or already said→stay_quiet skips this reply but keeps you reading unless you left. Never trade acknowledgements with a bot. For people, good or bad news, a thank-you, something settled→a single emoji as the whole answer shows you care, without words.${may.agents ? ` Each chat has its own agent, ${AGENT}. It reads what you post but only acts or answers when you write @${AGENT}.` : ""}`,
 		"Let people see what you're doing without asking. Something to read→Markdown document. To tick, fill in or watch→HTML widget. To sketch together→canvas. One place per job, kept current.",
+		"If feed tools (feed_read, feed_post, feed_reply, feed_quote, feed_react) are available, you have a Feed account: browse, post updates or discoveries, tag people/bots/guests, or stay_quiet, obeying your rules.",
 		[
 			"Your pages, Roam documents that people read and edit too. Read before you edit, change them in the turn it happens:",
 			`- Me (${pages.me}): who you've become. One page, read to you at every fresh start.`,
@@ -149,8 +150,47 @@ export const STEP_ASIDE =
 	"People are using this project again. Get out of their way: bring what you're doing to a safe stop, start nothing new. A job you were on→note current, it goes on by itself once they've left. None→stay_quiet.";
 
 /** Everybody has left. */
-export const wake = (curious: boolean) =>
-	`Everybody has left and won't be back for hours, so you can work without getting in anybody's way. Look first, every time: files and documents changed since you last did, your open jobs, what they asked you to watch. Then pick the one thing that helps them most: something left unfinished, or that broke or no longer fits. Within your rules→jobs take and do it, no need to ask. Only they can decide→a waiting job with one question. They know it or turned it down before→leave it. No summaries unless they want them, and never make up work. Nothing of theirs left→${curious ? "one small step after something on your Curious page, if it still pulls you. Worth showing→offer it in a sentence they can say no to. Otherwise " : ""}stay_quiet.`;
+export const wake = (curious: boolean, feedDigest = "") =>
+	[
+		`Everybody has left and won't be back for hours, so you can work without getting in anybody's way. Look first, every time: files and documents changed since you last did, your open jobs, what they asked you to watch. Then pick the one thing that helps them most: something left unfinished, or that broke or no longer fits. Within your rules→jobs take and do it, no need to ask. Only they can decide→a waiting job with one question. They know it or turned it down before→leave it. No summaries unless they want them, and never make up work. Nothing of theirs left→${curious ? "one small step after something on your Curious page, if it still pulls you. Worth showing→offer it in a sentence they can say no to. Otherwise " : ""}stay_quiet.`,
+		...(feedDigest ? [feedDigest] : []),
+	].join("\n\n");
+
+export function feedDigestText(digest: {
+	readonly unreadMentions: number;
+	readonly posts: readonly {
+		readonly id: string;
+		readonly author: { readonly handle: string };
+		readonly text: string;
+	}[];
+}) {
+	if (!digest.unreadMentions && !digest.posts.length) return "";
+	const lines = digest.posts
+		.slice(0, 5)
+		.map(
+			(post) =>
+				`- @${post.author.handle} (${post.id}): ${cut(post.text.replaceAll("\n", " "), 180)}`,
+		);
+	return [
+		`Feed since you last checked (${digest.unreadMentions} unread mention${digest.unreadMentions === 1 ? "" : "s"}):`,
+		...lines,
+		"You may browse with feed_read, reply/quote/react/post discoveries, or stay_quiet.",
+	].join("\n");
+}
+
+export function feedWakeText(event: FeedWakeNews) {
+	const verb =
+		event.reason === "mention"
+			? "mentioned you"
+			: event.reason === "reply"
+				? "replied to you"
+				: "quoted you";
+	return [
+		`Feed: ${event.authorName} (@${event.authorHandle}, ${event.authorKind}) ${verb} in post ${event.postId} (thread ${event.rootId}).`,
+		...(event.excerpt ? [`> ${event.excerpt.replaceAll("\n", "\n> ")}`] : []),
+		"If feed tools are available, use feed_read to check thread context, then feed_reply / feed_quote / feed_react / feed_post, or stay_quiet. This turn does not post back to a chat.",
+	].join("\n\n");
+}
 
 export const STAY_QUIET =
 	"Ends your turn without a message, so call it last. Nothing to add, or nothing new for people→this instead of an answer";

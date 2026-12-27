@@ -24,6 +24,7 @@ import {
 import type { runInSession } from "./run/in-session.ts";
 import { parseSchedule, settle } from "./schedule.ts";
 import {
+	FEED,
 	IN_CHAT,
 	LIST,
 	PAUSE,
@@ -48,7 +49,13 @@ type RunNow = (
 const name = (verb: string) => agentTool(RoutinesKind.name, verb);
 export const SAVE_TOOL = name("save");
 const Name = str({ min: 1, max: 80 });
-const row = { name: str(), schedule: str(), next: str(), last: str() };
+const row = {
+	name: str(),
+	schedule: str(),
+	next: str(),
+	last: str(),
+	feed: opt(bool()),
+};
 const Shown = obj(row);
 const Whole = obj({
 	...row,
@@ -76,6 +83,7 @@ function shown(routine: Routine) {
 		last: last
 			? `${new Date(last.at).toISOString()} ${last.ending} ${last.text.slice(0, MAX_LAST)}`.trim()
 			: "never",
+		...(routine.feed ? { feed: true } : {}),
 	};
 }
 
@@ -85,6 +93,7 @@ const fields = {
 	script: opt(described(str({ min: 1, max: 50_000 }), SCRIPT)),
 	prompt: opt(described(str({ min: 1, max: 20_000 }), PROMPT)),
 	in_chat: opt(described(bool(), IN_CHAT)),
+	feed: opt(described(bool(), FEED)),
 	suggest: opt(described(str({ min: 1, max: 300 }), SUGGEST)),
 	zone: opt(described(str(), ZONE)),
 };
@@ -95,13 +104,14 @@ type Given = {
 	prompt?: string | undefined;
 	zone?: string | undefined;
 	in_chat?: boolean | undefined;
+	feed?: boolean | undefined;
 	suggest?: string | undefined;
 };
 
 /** Checks what the agent wrote and runs the script once. A routine without one has nothing to try. */
 async function tried(given: Given, runNow: RunNow, context: Context) {
 	const { name, script = "", prompt = "" } = given;
-	const { in_chat: inChat = false, suggest: why = "" } = given;
+	const { in_chat: inChat = false, feed = false, suggest: why = "" } = given;
 	const zone = given.zone ?? Temporal.Now.timeZoneId();
 	const schedule = settle(given.schedule, zone, Date.now());
 	const when = parseSchedule(schedule, zone);
@@ -126,6 +136,7 @@ async function tried(given: Given, runNow: RunNow, context: Context) {
 		zone,
 		memory,
 		inChat,
+		...(feed ? { feed: true } : {}),
 		why,
 	};
 	if (!script)

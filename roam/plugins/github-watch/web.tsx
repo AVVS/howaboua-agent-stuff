@@ -67,6 +67,7 @@ function GitHubWatchSettings({
 	const webhook = useWatch(readable?.webhookConfigured);
 	const repoFilter = useWatch(readable?.repoFilter);
 	const ghHost = useWatch(readable?.ghHost);
+	const postToFeed = useWatch(readable?.postToFeed);
 	const action = useAction(held);
 
 	const [filterDraft, setFilterDraft] = useDraft(repoFilter ?? "");
@@ -99,6 +100,17 @@ function GitHubWatchSettings({
 						onChange: (next) =>
 							void action.run((ctx) =>
 								configure.setEnabled({ enabled: next }, ctx),
+							),
+					})}
+				/>
+				<SwitchRow
+					checked={postToFeed ?? true}
+					description={t("postToFeedLine")}
+					label={t("postToFeed")}
+					{...(configure && {
+						onChange: (next) =>
+							void action.run((ctx) =>
+								configure.setConfig({ postToFeed: next }, ctx),
 							),
 					})}
 				/>

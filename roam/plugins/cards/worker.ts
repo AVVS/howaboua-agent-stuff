@@ -5,14 +5,19 @@ import {
 	switchedTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { CardsKind } from "./contract.ts";
+import { FeedCardValidator } from "./feed.ts";
 import { cardsPlugin } from "./plugin.ts";
 import { PccToolPresentation } from "./shared/tool-presentation.ts";
+import { checkCard } from "./worker/check-card.ts";
 import { DRAW_TOOL, drawTool } from "./worker/draw-tool.ts";
 import { serveSharedCards } from "./worker/shared-state.ts";
 import { DESCRIPTION, STANDING } from "./worker/tool-copy.ts";
 
 export default defineFacet((host, self) => {
 	serveSharedCards(host);
+	self.contribute(FeedCardValidator, {
+		validate: (code) => checkCard(code),
+	});
 	// A card is full of quotes and dollar signs, which a cell would need escaped.
 	contribute(host, cardsPlugin.id("pcc-tools"), (part) => {
 		part.contribute(PccToolPresentation, {

@@ -9,9 +9,11 @@ import {
 	entryRenderer,
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { GuestKind, GuestPost } from "./contract.ts";
+import { FeedActorFace } from "./feed.ts";
 import { messages } from "./messages.ts";
 import { guestsPlugin } from "./plugin.ts";
 import { besideSend } from "./shared/roam-readers/readers.tsx";
+import { Face } from "./ui/face.tsx";
 import { FollowingGuests, useIsFollowed } from "./ui/following.tsx";
 import { mentionGuests } from "./ui/mentions.tsx";
 import { Post } from "./ui/post.tsx";
@@ -21,6 +23,10 @@ export default defineFacet((host, self) => {
 	self.contribute(Translations, messages.translations);
 	mentionGuests(self);
 	entryRenderer(self, GuestPost, ({ entry }) => <Post {...entry.data} />);
+	self.contribute(FeedActorFace, {
+		kind: "guest",
+		render: ({ face, size }) => <Face face={face} size={size} />,
+	});
 	const useFacesNeeded = besideSend(
 		host,
 		guestsPlugin.id("following"),

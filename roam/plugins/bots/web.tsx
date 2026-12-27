@@ -27,6 +27,7 @@ import {
 	BotKind,
 	BotPost,
 	BotReaction,
+	FeedWake,
 	FromChat,
 	JobTurn,
 	NewBot,
@@ -36,11 +37,13 @@ import {
 	WakeUp,
 	Welcome,
 } from "./contract.ts";
+import { FeedActorFace } from "./feed.ts";
 import { messages } from "./messages.ts";
 import { botsPlugin } from "./plugin.ts";
 import { besideSend } from "./shared/roam-readers/readers.tsx";
 import { BotsSettingsRow } from "./ui/bots-settings.tsx";
 import { Companion } from "./ui/companion.tsx";
+import { Face } from "./ui/face.tsx";
 import { FollowingBots, useIsFollowed } from "./ui/following.tsx";
 import { FromChatNews } from "./ui/from-chat.tsx";
 import { JobsPane } from "./ui/jobs.tsx";
@@ -68,6 +71,21 @@ export default defineFacet((host, self) => {
 	entryRenderer(self, FromChat, ({ entry }) => (
 		<FromChatNews news={entry.data} />
 	));
+	entryRenderer(self, FeedWake, function FeedWoke({ entry }) {
+		const { t } = useMessages(messages);
+		const { authorName, reason, excerpt } = entry.data;
+		return (
+			<Notice line={t("feedWake", authorName, reason)}>
+				{excerpt ? <p>{excerpt}</p> : undefined}
+			</Notice>
+		);
+	});
+	self.contribute(FeedActorFace, {
+		kind: "bot",
+		render: ({ face, size, busy }) => (
+			<Face face={face} mood={busy ? "running" : "idle"} size={size} />
+		),
+	});
 	entryRenderer(self, Welcome, function Welcomed() {
 		return <Notice line={useMessages(messages).t("welcome")} />;
 	});

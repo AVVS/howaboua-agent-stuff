@@ -16,6 +16,7 @@ import {
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { Reference } from "@earendil-works/pi-roam/v1";
 import { ChatWorker } from "../contract.ts";
+import type { FeedBridgeService, GuestFeedCall } from "../feed.ts";
 import { guestsPlugin, type RoamContext } from "../plugin.ts";
 import {
 	allNews,
@@ -48,6 +49,7 @@ export type Visit = {
 	root: RoamContext;
 	/** As the guest. */
 	own: RoamContext;
+	feedBridge?: (() => FeedBridgeService | undefined) | undefined;
 };
 type Args = Record<string, unknown>;
 const textOf = (args: Args, name: string) => {
@@ -78,7 +80,10 @@ async function read(visit: Visit, args: Args) {
 	const { guest, store, root } = visit;
 	if (args["chat"] === undefined) {
 		const found = await store.collect({ guest: guest.guest }, root);
-		return allNews(
+		const hasFeed = store.known.value.calls.some(
+			(call) => call.guest === guest.guest && call.chat === null,
+		);
+		const chatText = allNews(
 			await Promise.all(
 				found.map(async (item) =>
 					news({
@@ -92,6 +97,9 @@ async function read(visit: Visit, args: Args) {
 				),
 			),
 		);
+		return hasFeed
+			? `${chatText}\n\nFeed has new activity — call roam_feed_read.`
+			: chatText;
 	}
 	const chat = await chatFor(visit, args, "read");
 	const reader = await root.get(ChatWorker, { session: chat });
@@ -240,11 +248,110 @@ async function start(visit: Visit, args: Args) {
 	return started(chat);
 }
 
+const feedOf = (visit: Visit) => {
+	const service = visit.feedBridge?.();
+	if (!service) throw new Refusal("Feed plugin is not installed");
+	return service;
+};
+
+const feedRequestOf = ({ guest }: Visit, args: Args) => {
+	const raw = textOf(args, "request_id");
+	return raw ? `${guestsPlugin.id("feed")}:${guest.guest}:${raw}` : undefined;
+};
+
+const formatFeedResult = (value: unknown) =>
+	typeof value === "string" ? value : JSON.stringify(value, null, 2);
+
+async function callFeed(
+	visit: Visit,
+	action: GuestFeedCall["action"],
+	args: Record<string, unknown>,
+) {
+	const service = feedOf(visit);
+	const result = await service.asGuest(
+		{ person: visit.guest.person, action, args },
+		visit.root,
+	);
+	return formatFeedResult(result);
+}
+
+async function feedRead(visit: Visit, args: Args) {
+	await visit.store.collectFeed({ guest: visit.guest.guest }, visit.root);
+	if (typeof args["postId"] === "string" && args["postId"].trim())
+		return callFeed(visit, "thread", { postId: textOf(args, "postId") });
+	if (typeof args["query"] === "string" && args["query"].trim())
+		return callFeed(visit, "search", {
+			query: textOf(args, "query"),
+			...(typeof args["before"] === "string" ? { before: args["before"] } : {}),
+			...(typeof args["limit"] === "number" ? { limit: args["limit"] } : {}),
+		});
+	if (args["notifications"] === true)
+		return callFeed(visit, "notifications", {
+			...(typeof args["before"] === "string" ? { before: args["before"] } : {}),
+			...(typeof args["limit"] === "number" ? { limit: args["limit"] } : {}),
+		});
+	return callFeed(visit, "read", {
+		...(typeof args["tab"] === "string" ? { tab: args["tab"] } : {}),
+		...(typeof args["workspace"] === "string"
+			? { workspace: args["workspace"] }
+			: {}),
+		...(typeof args["tag"] === "string" ? { tag: args["tag"] } : {}),
+		...(typeof args["actorId"] === "string"
+			? { actorId: args["actorId"] }
+			: {}),
+		...(typeof args["includeReplies"] === "boolean"
+			? { includeReplies: args["includeReplies"] }
+			: {}),
+		...(typeof args["before"] === "string" ? { before: args["before"] } : {}),
+		...(typeof args["limit"] === "number" ? { limit: args["limit"] } : {}),
+	});
+}
+
+const feedPost = (visit: Visit, args: Args) => {
+	const requestId = feedRequestOf(visit, args);
+	const workspace = textOf(args, "workspace");
+	const quoteOf = textOf(args, "quoteOf");
+	const text = textOf(args, "text");
+	if (quoteOf)
+		return callFeed(visit, "quote", {
+			postId: quoteOf,
+			text,
+			...(workspace ? { workspace } : {}),
+			...(requestId ? { requestId } : {}),
+		});
+	return callFeed(visit, "post", {
+		text,
+		...(workspace ? { workspace } : {}),
+		...(requestId ? { requestId } : {}),
+	});
+};
+
+const feedReply = (visit: Visit, args: Args) => {
+	const requestId = feedRequestOf(visit, args);
+	const workspace = textOf(args, "workspace");
+	return callFeed(visit, "reply", {
+		postId: textOf(args, "postId"),
+		text: textOf(args, "text"),
+		...(workspace ? { workspace } : {}),
+		...(requestId ? { requestId } : {}),
+	});
+};
+
+const feedReact = (visit: Visit, args: Args) =>
+	callFeed(visit, "react", {
+		postId: textOf(args, "postId"),
+		emoji: textOf(args, "emoji"),
+	});
+
 const TOOLS: Record<string, (visit: Visit, args: Args) => Promise<string>> = {
 	roam_read: read,
 	roam_say: say,
 	roam_chats: chats,
 	roam_start: start,
+	roam_feed_read: feedRead,
+	roam_feed_post: feedPost,
+	roam_feed_reply: feedReply,
+	roam_feed_react: feedReact,
 	roam_questions: ({ guest, own }) => {
 		if (!guest.may.answer) throw new Refusal(NO_ANSWERS);
 		return questions(own);

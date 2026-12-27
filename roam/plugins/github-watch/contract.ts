@@ -63,7 +63,7 @@ export type Dashboard = Static<typeof Dashboard>;
 /** GitHub Watch settings kind (`howaboua.github-watch.settings`). */
 export const GitHubWatchSettingsKind = githubWatchPlugin.thing("settings", {
 	implements: AgentTools,
-	version: 6,
+	version: 7,
 	make: { atLeast: { people: editor, agents: admin } },
 	override: true,
 	state: {
@@ -71,6 +71,7 @@ export const GitHubWatchSettingsKind = githubWatchPlugin.thing("settings", {
 		enabled: bool(),
 		repoFilter: str(),
 		ghHost: str(),
+		postToFeed: bool(),
 	},
 	methods: {
 		dashboard: method(obj({ session: SessionId }), Dashboard),
@@ -87,10 +88,12 @@ export const GitHubWatchSettingsKind = githubWatchPlugin.thing("settings", {
 			obj({
 				repoFilter: opt(str({ max: 2048 })),
 				ghHost: opt(str({ max: 256 })),
+				postToFeed: opt(bool()),
 			}),
 			obj({
 				repoFilter: str(),
 				ghHost: str(),
+				postToFeed: bool(),
 			}),
 		),
 		watch: method(
@@ -125,7 +128,15 @@ export const GitHubWatchSettingsKind = githubWatchPlugin.thing("settings", {
 		use: {
 			label: messages.message("tickUse"),
 			for: "agents",
-			gives: ["enabled", "repoFilter", "ghHost", "watch", "status", "cancel"],
+			gives: [
+				"enabled",
+				"repoFilter",
+				"ghHost",
+				"postToFeed",
+				"watch",
+				"status",
+				"cancel",
+			],
 			atLeast: viewer,
 		},
 		configure: {
@@ -136,6 +147,7 @@ export const GitHubWatchSettingsKind = githubWatchPlugin.thing("settings", {
 				"enabled",
 				"repoFilter",
 				"ghHost",
+				"postToFeed",
 				"setEnabled",
 				"setConfig",
 			],

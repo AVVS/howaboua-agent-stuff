@@ -208,6 +208,24 @@ export type ChatNews = {
 };
 export const FromChat = botsPlugin.entry<ChatNews>("from-chat");
 
+/** Something that happened on the Feed involving this bot. */
+export const FeedWakeData = obj({
+	id: str(),
+	reason: oneOf("mention", "reply", "quote"),
+	postId: str(),
+	rootId: str(),
+	authorId: str(),
+	authorName: str(),
+	authorHandle: str(),
+	authorKind: oneOf("person", "bot", "guest", "session", "routine", "github"),
+	excerpt: str(),
+	workspace: nullable(str()),
+	depth: int(),
+	createdAt: int(),
+});
+export type FeedWakeNews = Static<typeof FeedWakeData>;
+export const FeedWake = botsPlugin.entry<FeedWakeNews>("feed-wake");
+
 /** The first message in a new bot's chat. */
 export const Welcome = botsPlugin.entry<Record<string, never>>("welcome");
 

@@ -91,6 +91,12 @@ export const messages = botsPlugin.messages({
 		callBot: (name: string) => `Call ${name}`,
 		untag: (name: string) => `Remove ${name}`,
 		tagged: (who: string, chat: string) => `${who} tagged me in ${chat}`,
+		feedWake: (who: string, reason: "mention" | "reply" | "quote") =>
+			reason === "mention"
+				? `${who} mentioned me on the Feed`
+				: reason === "reply"
+					? `${who} replied to me on the Feed`
+					: `${who} quoted me on the Feed`,
 		openChat: "Open chat",
 	},
 });

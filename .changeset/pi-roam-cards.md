@@ -11,6 +11,7 @@
 - Cards can show recent images from the chat. Ask for a side-by-side comparison or a gallery you can pick from.
 - Cards can include recent mentions and attached files from the chat.
 - Ask for a shared checklist, choice or number so everyone in the chat sees changes as they happen. Other card inputs stay private by default.
+- With Feed installed, interactive cards validate and render inside Feed posts, with button actions posting replies on the thread.
 
 **FIXES**
 

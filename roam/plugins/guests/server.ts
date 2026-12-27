@@ -1,11 +1,12 @@
 import {
+	type PersonId,
+	type SessionId,
+	type ThingId,
 	allow,
 	constant,
 	contribute,
 	defineFacet,
 	deny,
-	type PersonId,
-	type SessionId,
 	untilAborted,
 } from "@earendil-works/pi-roam/v1";
 import {
@@ -15,6 +16,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import { type Faced, Following, Hub, Taggable } from "./contract.ts";
+import { FeedActors, FeedBridge, type FeedBridgeService } from "./feed.ts";
 import { guestsPlugin, type RoamContext } from "./plugin.ts";
 import { keyOf, mayCall, reachable } from "./server/access.ts";
 import { serveGuests } from "./server/guest.ts";
@@ -25,10 +27,53 @@ import { serveService, Service } from "./server/service.ts";
 import { GuestStore, serveStore } from "./server/store.ts";
 
 export default defineFacet((host, self) => {
+	let feedBridge: FeedBridgeService | undefined;
+	contribute(host, guestsPlugin.id("feed-bridge"), (part) => {
+		const bridge = part.registry(FeedBridge);
+		part.on(bridge, ({ value }) => {
+			feedBridge = value;
+		});
+		part.onLive(async (ctx) => {
+			feedBridge = bridge.value;
+			try {
+				await untilAborted(ctx);
+			} finally {
+				feedBridge = undefined;
+			}
+		});
+	});
 	serveStore(host);
 	serveReachability(host);
-	serveService(host);
+	serveService(host, () => feedBridge);
 	serveGuests(host);
+	contribute(host, guestsPlugin.id("feed-actors"), (part) => {
+		const store = part.get(GuestStore, {});
+		const reachability = part.get(Reachability, {});
+		part.contribute(FeedActors, {
+			kind: "guest",
+			async list() {
+				const { guests } = store.known.value;
+				const listening = reachability.listening.value;
+				return guests.map((guest) => ({
+					id: `guest:${guest.guest}`,
+					kind: "guest" as const,
+					handle: guest.name,
+					name: guest.name,
+					about: guest.about,
+					face: guest.face,
+					person: guest.person,
+					workspace: guest.place,
+					connected: listening.includes(guest.guest),
+					acceptsAuto: false,
+				}));
+			},
+			async wake(actorId, event, ctx) {
+				if (!actorId.startsWith("guest:")) return "skipped";
+				const id = actorId.slice("guest:".length) as ThingId;
+				return store.feedWake({ guest: id, authorKind: event.authorKind }, ctx);
+			},
+		});
+	});
 	contribute(host, guestsPlugin.id("seat"), (part) => {
 		// Held, so the service runs without anybody looking at it.
 		part.get(Service, {});
@@ -40,6 +85,7 @@ export default defineFacet((host, self) => {
 				part.get(GuestStore, {}),
 				part.get(Reachability, {}),
 				() => runtime.value,
+				() => feedBridge,
 			),
 		);
 		// Somebody took its person away: its key must not bring it back.

@@ -19,17 +19,19 @@ export async function runRoutine(
 	const checked: Outcome = job.script
 		? await check(open, main, job, context)
 		: { ending: "wake", text: "" };
-	if (checked.ending === "post")
+	if (checked.ending === "post" && checked.postTo !== "feed")
 		await post(open, main, { name, text: checked.text, request }, context);
 	if (checked.ending !== "wake") return checked;
 
 	const task = [prompt, checked.text && found(checked.text)]
 		.filter(Boolean)
 		.join("\n\n");
-	const { memory, done } = checked;
+	const { memory, done, feedText, postTo } = checked;
 	const kept = {
 		...(memory === undefined ? {} : { memory }),
 		...(done ? { done } : {}),
+		...(feedText === undefined ? {} : { feedText }),
+		...(postTo === undefined ? {} : { postTo }),
 	};
 	if (job.inChat) {
 		await open.submit(
@@ -61,7 +63,7 @@ async function check(
 		{ script, memory, tool, conversation },
 		context,
 	);
-	const { ending, memory: next, done } = run;
+	const { ending, memory: next, done, feedText, postTo } = run;
 	const text =
 		ending.kind === "quiet"
 			? ""
@@ -73,5 +75,7 @@ async function check(
 		text,
 		...(next === undefined ? {} : { memory: next }),
 		...(done ? { done } : {}),
+		...(feedText === undefined ? {} : { feedText }),
+		...(postTo === undefined ? {} : { postTo }),
 	};
 }

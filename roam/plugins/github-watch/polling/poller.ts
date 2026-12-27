@@ -2,7 +2,7 @@ import type { RoamContext } from "../plugin.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { type Stored, paused, nextCheck } from "./schedule.ts";
-import { poll } from "./updates.ts";
+import { type FeedHook, poll } from "./updates.ts";
 import { webhookConfigured } from "../webhook/webhook.ts";
 
 type Change = (apply: (items: Stored[]) => void) => Promise<void>;
@@ -34,6 +34,7 @@ export async function checkDue(
 	running: Map<string, AbortController>,
 	change: Change,
 	ctx: RoamContext,
+	feed?: FeedHook,
 ) {
 	const { id } = w;
 	const active = new AbortController();
@@ -46,7 +47,7 @@ export async function checkDue(
 				item.error = error;
 		});
 	try {
-		const outcome = await poll(w, ctx, job, pause);
+		const outcome = await poll(w, ctx, job, pause, feed);
 		if (!outcome) return;
 		await change((items) => {
 			const index = items.findIndex((item) => item.id === id);

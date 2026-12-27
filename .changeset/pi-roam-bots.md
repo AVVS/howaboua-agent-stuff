@@ -16,6 +16,7 @@
 - Bots have animated pictures. In the sidebar you see whether one is working, waiting for you, done or stuck. A new bot draws its own if Imagegen is there, which uses one generated image. For others, choose **Let it draw an animated picture** in the bot's settings. A pet from ChatGPT or Codex works too.
 - In its own chat, a bot with an animated picture also stands there larger. Drag it wherever you like, such as right above the message box. It stays there when you resize the window.
 - The sidebar lists all your bots under **Bots**, with pictures beside their names. In a project, bots come first and their pictures take the place of the time and spinner.
+- With Feed installed, bots appear as accounts with their animated pictures, wake up when tagged or replied to on Feed, and can browse and post there during autonomous turns.
 
 **FIXES**
 

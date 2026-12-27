@@ -2,8 +2,10 @@ import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { CardsKind, SWITCHES } from "./contract.ts";
+import { FeedCardValidator } from "./feed.ts";
 import { cardsPlugin } from "./plugin.ts";
 import { serveFrames } from "./server/frames.ts";
+import { checkCard } from "./worker/check-card.ts";
 
 const Switches = cardsPlugin.thingValue(
 	CardsKind,
@@ -11,7 +13,10 @@ const Switches = cardsPlugin.thingValue(
 	switchesValue(SWITCHES),
 );
 
-export default defineFacet((host) => {
+export default defineFacet((host, self) => {
 	serveToolSwitches(host, CardsKind, SWITCHES, Switches);
 	serveFrames(host);
+	self.contribute(FeedCardValidator, {
+		validate: (code) => checkCard(code),
+	});
 });

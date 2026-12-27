@@ -1,6 +1,7 @@
 import {
 	allow,
 	constant,
+	contribute,
 	defineFacet,
 	deny,
 	invalid,
@@ -16,6 +17,7 @@ import {
 	ServerRuntime,
 	serveRequestTypes,
 	SessionAccess,
+	Things,
 } from "@earendil-works/pi-roam/v1/server";
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import {
@@ -29,13 +31,15 @@ import {
 	Question,
 	Taggable,
 } from "./contract.ts";
+import { FeedActors, FeedBridge, type FeedBridgeService } from "./feed.ts";
 import { keyOf, mayWrite, personMay, reachable } from "./server/access.ts";
 import { followIdeas } from "./server/ideas.ts";
 import { readPet, takePet } from "./server/pets.ts";
 import { followQuestions } from "./server/questions.ts";
 import { talking } from "./server/state.ts";
 import { visibleTo } from "./server/visible.ts";
-import type { RoamContext } from "./plugin.ts";
+import { botsPlugin, type RoamContext } from "./plugin.ts";
+import { placeOf } from "./place.ts";
 import { agentIn, describe, linkTo } from "./server/deliver.ts";
 import { serveResidents } from "./server/resident.ts";
 import { BotStore, serveStore } from "./server/store.ts";
@@ -60,10 +64,25 @@ const noChat = () =>
 	);
 
 export default defineFacet((host, self) => {
+	let feedBridge: FeedBridgeService | undefined;
+	contribute(host, botsPlugin.id("feed-bridge"), (part) => {
+		const bridge = part.registry(FeedBridge);
+		part.on(bridge, ({ value }) => {
+			feedBridge = value;
+		});
+		part.onLive(async (ctx) => {
+			feedBridge = bridge.value;
+			try {
+				await untilAborted(ctx);
+			} finally {
+				feedBridge = undefined;
+			}
+		});
+	});
 	serveRequestTypes(self, [Question, NewBot]);
 	serveWatched(host);
 	serveStore(host);
-	serveWakes(host);
+	serveWakes(host, () => feedBridge);
 	followQuestions(host);
 	followIdeas(host);
 	self.contribute(SessionRemoved, async (session: SessionId, ctx) => {
@@ -71,6 +90,73 @@ export default defineFacet((host, self) => {
 	});
 
 	serveResidents(host);
+
+	contribute(host, botsPlugin.id("feed-actors"), (part) => {
+		const store = part.get(BotStore, {});
+		const runtime = part.registry(ServerRuntime);
+		part.contribute(FeedActors, {
+			kind: "bot",
+			async list(ctx) {
+				const { bots, work, own, jobs } = store.known.value;
+				if (!bots.length) return [];
+				return runtime.value.host.root(async (root) => {
+					const things = await root.get(Things, {});
+					const archived = await things.archivedOf(
+						{ workspaces: bots.map(({ session }) => placeOf(session)) },
+						root,
+					);
+					const live = new Set(
+						archived.filter((row) => !row.archived).map((row) => row.workspace),
+					);
+					return bots.flatMap((bot) => {
+						if (!live.has(placeOf(bot.session))) return [];
+						const workingJob = jobs.find(
+							(job) => job.bot === bot.session && job.state === "working",
+						);
+						const busy =
+							work.some((item) => item.bot === bot.session) ||
+							own.includes(bot.session) ||
+							!!workingJob;
+						return [
+							{
+								id: `bot:${bot.session}`,
+								kind: "bot" as const,
+								handle: bot.name,
+								name: bot.name,
+								about: bot.about,
+								face: bot.face,
+								session: bot.session,
+								workspace: placeOf(bot.session),
+								busy,
+								...(workingJob ? { activeJob: workingJob.title } : {}),
+								acceptsAuto: bot.may.curious,
+							},
+						];
+					});
+				}, ctx);
+			},
+			async wake(actorId, event, ctx) {
+				if (!actorId.startsWith("bot:")) return "skipped";
+				const session = actorId.slice("bot:".length) as SessionId;
+				const bot = store.known.value.bots.find(
+					(item) => item.session === session,
+				);
+				if (!bot) return "skipped";
+				if (event.authorKind !== "person" && !bot.may.agents) return "skipped";
+				const alive = await runtime.value.host.root(async (root) => {
+					const things = await root.get(Things, {});
+					const [state] = await things.archivedOf(
+						{ workspaces: [placeOf(session)] },
+						root,
+					);
+					return !!state && !state.archived;
+				}, ctx);
+				if (!alive) return "skipped";
+				const id = `feed:${event.postId}:${event.reason}:${event.authorId}`;
+				return store.feedWake({ bot: session, event: { ...event, id } }, ctx);
+			},
+		});
+	});
 
 	host.serve(
 		Hub,

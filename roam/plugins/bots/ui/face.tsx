@@ -10,6 +10,7 @@ export const Pet = ({
 	mood,
 	at,
 	className,
+	style: extraStyle,
 	onEnd,
 }: {
 	face: string;
@@ -17,10 +18,12 @@ export const Pet = ({
 	/** A drawing to stand still at. */
 	at?: string | undefined;
 	className: string | undefined;
+	style?: CSSProperties | undefined;
 	onEnd?: () => void;
 }) => {
 	const sheet = usePetSheet(face);
 	const style: CSSProperties = {
+		...extraStyle,
 		...(sheet ? { backgroundImage: `url("${sheet}")` } : {}),
 		...(at ? { backgroundPosition: at } : {}),
 	};
@@ -39,16 +42,36 @@ export function Face({
 	face,
 	large,
 	mood,
+	size,
 }: {
 	face: string;
 	large?: boolean;
 	mood?: Mood | undefined;
+	size?: number | undefined;
 }) {
-	if (!face) return <SmartToyIcon />;
-	const size = large ? "large" : "face";
-	return isPet(face) ? (
-		<Pet className={styles[`${size}Pet`]} face={face} mood={mood} />
-	) : (
-		<img alt="" className={styles[size]} src={face} />
+	if (!face)
+		return size ? (
+			<SmartToyIcon style={{ fontSize: size }} />
+		) : (
+			<SmartToyIcon />
+		);
+	const preset = large ? "large" : "face";
+	if (isPet(face)) {
+		return (
+			<Pet
+				className={size ? undefined : styles[`${preset}Pet`]}
+				face={face}
+				mood={mood}
+				style={size ? ({ "--pet": `${size}px` } as CSSProperties) : undefined}
+			/>
+		);
+	}
+	return (
+		<img
+			alt=""
+			className={styles[preset]}
+			src={face}
+			style={size ? { inlineSize: size, blockSize: size } : undefined}
+		/>
 	);
 }

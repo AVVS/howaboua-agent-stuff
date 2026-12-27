@@ -1,16 +1,28 @@
+import type { FeedBridgeService } from "../feed.ts";
 import type { RoamContext } from "../plugin.ts";
 import { retryDelay } from "../shared/retries.ts";
 import { changes, feedback } from "../shared/notifications.ts";
 
-import { type Context, withAbortSignal } from "@earendil-works/pi-roam/v1";
+import {
+	type Context,
+	reportError,
+	withAbortSignal,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
 import { GitHubReader } from "../protocol.ts";
 import type { Stored } from "./schedule.ts";
+
+export type FeedHook = {
+	readonly bridge: () => FeedBridgeService | undefined;
+	readonly postToFeed: (w: Stored, ctx: RoamContext) => Promise<boolean>;
+};
 
 export async function poll(
 	w: Stored,
 	ctx: RoamContext,
 	job: Context,
 	pause: (error: string) => Promise<void>,
+	feed?: FeedHook,
 ) {
 	const { session, conversation, host, settings, target, pin, timeoutSeconds } =
 		w;
@@ -32,12 +44,13 @@ export async function poll(
 	) {
 		const reader = await remote();
 		job.abortSignal?.throwIfAborted();
+		const summary = `${target.repo} · ${label} #${target.number} · ${event}`;
 		await reader.deliver(
 			{
 				input: kind !== "pause" ? { ...input, pin } : input,
 				text,
 				...(kind === "quota" && { noticeOnly: true as const }),
-				summary: `${target.repo} · ${label} #${target.number} · ${event}`,
+				summary,
 				requestId: `ghw-${w.id}-${w.nextCheckAt}-${kind}`,
 			},
 			withAbortSignal(
@@ -45,6 +58,51 @@ export async function poll(
 				job,
 			),
 		);
+		if (kind === "update" && feed) {
+			const bridge = feed.bridge();
+			if (bridge) {
+				try {
+					const enabled = await feed.postToFeed(w, ctx);
+					job.abortSignal?.throwIfAborted();
+					if (enabled) {
+						const slug =
+							target.repo
+								.toLowerCase()
+								.replace(/[^a-z0-9-]+/g, "-")
+								.replace(/^-+|-+$/g, "")
+								.slice(0, 29) || "repo";
+						const detail = text.trim();
+						const feedText = detail
+							? `${summary}\n\n${detail}\n\n#github`
+							: `${summary}\n\n#github`;
+						await bridge.publish(
+							{
+								requestId: `ghw:${w.id}:${w.nextCheckAt}:${kind}`,
+								authorKind: "github",
+								authorId: `github:${target.repo.toLowerCase()}`,
+								authorHandle: `gh-${slug}`,
+								authorName: target.repo,
+								authorAbout: `GitHub Watch (${target.repo})`,
+								sourceSession: session,
+								workspace: session as unknown as WorkspaceId,
+								text: feedText,
+								links: [
+									{
+										kind: "url",
+										label: `${target.repo} ${label} #${target.number}`,
+										url: target.url,
+									},
+								],
+							},
+							withAbortSignal(AbortSignal.timeout(10_000), job),
+						);
+					}
+				} catch (error) {
+					job.abortSignal?.throwIfAborted();
+					reportError("github-watch: feed publish failed", error, job);
+				}
+			}
+		}
 	}
 	let failure =
 		"Check failed. Verify the original machine, Work grant, gh account and repository access.";

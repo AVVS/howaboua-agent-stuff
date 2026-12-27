@@ -35,6 +35,9 @@ export const messages = githubWatchPlugin.messages({
 			"Let the agent watch pull requests, issues and Actions runs, and hear about changes in the conversation.",
 		repoFilter: "Repository filter",
 		ghHost: "GitHub host",
+		postToFeed: "Post updates to Feed",
+		postToFeedLine:
+			"Share pull request, issue and run updates in the Feed when Feed is installed.",
 		save: "Save",
 	},
 });

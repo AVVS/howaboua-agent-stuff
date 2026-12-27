@@ -1,8 +1,9 @@
-import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { reportError, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { type ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { author } from "../author.ts";
 import { type Outcome, type Routine, Runner } from "../contract.ts";
+import type { FeedBridgeService } from "../feed.ts";
 import type { RoamContext } from "../plugin.ts";
 import { failed } from "../tool-copy.ts";
 
@@ -15,6 +16,7 @@ export function runRoutine(
 	failures: number,
 	runtime: ServerRuntime,
 	ctx: RoamContext,
+	getFeedBridge?: () => FeedBridgeService | undefined,
 ): Promise<Outcome | "gone"> {
 	return runtime.host.root(async (root) => {
 		const { session, name } = routine;
@@ -29,6 +31,49 @@ export function runRoutine(
 			return { ending: "quiet", text: "Skipped: the session is archived" };
 		const request = `routine:${routine.id}:${slot}`;
 		const outcome = await attempt(routine, request, root);
+		const feedText =
+			outcome.feedText ??
+			(routine.feed && outcome.ending === "post" && outcome.postTo !== "chat"
+				? outcome.text
+				: undefined);
+		if (feedText) {
+			const bridge = getFeedBridge?.();
+			if (bridge) {
+				try {
+					const slug =
+						name
+							.toLowerCase()
+							.replace(/[^a-z0-9-]+/g, "-")
+							.replace(/^-+|-+$/g, "")
+							.slice(0, 24) || routine.id.slice(0, 24);
+					await bridge.publish(
+						{
+							requestId: `${request}:feed`,
+							authorKind: "routine",
+							authorId: `routine:${routine.id}`,
+							authorHandle: `routine-${slug}`,
+							authorName: name,
+							authorAbout: `Routine (${routine.schedule})`,
+							sourceSession: session,
+							workspace: session as unknown as WorkspaceId,
+							text: feedText,
+							links: [
+								{
+									kind: "session",
+									label: name,
+									session,
+									workspace: session as unknown as WorkspaceId,
+								},
+							],
+						},
+						root,
+					);
+				} catch (error) {
+					root.abortSignal?.throwIfAborted();
+					reportError(`routines: feed publish failed for ${name}`, error, root);
+				}
+			}
+		}
 		if (outcome.ending === "failed" && failures > 0) {
 			const control = await root.get(SessionControl, { session });
 			await control.send(

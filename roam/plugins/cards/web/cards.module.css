@@ -34,3 +34,10 @@
 	border-radius: 0.4em;
 	padding: 0.35em 0.5em;
 }
+
+.skeleton {
+	min-height: 4.5rem;
+	border-radius: var(--semantic-dimension-radius-medium, 0.5rem);
+	background: var(--semantic-color-background-secondary);
+	border: 1px solid var(--semantic-color-border-secondary);
+}

@@ -1,9 +1,11 @@
 import {
 	allow,
 	constant,
+	contribute,
 	defineFacet,
 	deny,
 	type SessionId,
+	untilAborted,
 } from "@earendil-works/pi-roam/v1";
 import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
 import {
@@ -21,6 +23,7 @@ import {
 	Suggestion,
 	SWITCHES,
 } from "./contract.ts";
+import { FeedBridge, type FeedBridgeService } from "./feed.ts";
 import { routinesPlugin } from "./plugin.ts";
 import { followSuggestions } from "./server/suggestions.ts";
 import { RoutineStore, serveStore } from "./server/store.ts";
@@ -66,9 +69,24 @@ function made(
 }
 
 export default defineFacet((host, self) => {
+	let feedBridge: FeedBridgeService | undefined;
+	contribute(host, routinesPlugin.id("feed-bridge"), (part) => {
+		const bridge = part.registry(FeedBridge);
+		part.on(bridge, ({ value }) => {
+			feedBridge = value;
+		});
+		part.onLive(async (ctx) => {
+			feedBridge = bridge.value;
+			try {
+				await untilAborted(ctx);
+			} finally {
+				feedBridge = undefined;
+			}
+		});
+	});
 	serveToolSwitches(host, RoutinesKind, SWITCHES, Switches);
 	serveRequestTypes(self, [Suggestion]);
-	serveStore(host);
+	serveStore(host, () => feedBridge);
 	followSuggestions(host);
 	self.contribute(SessionRemoved, async (session: SessionId, ctx) => {
 		const store = await ctx.get(RoutineStore, {});

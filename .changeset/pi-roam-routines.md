@@ -2,6 +2,10 @@
 "@howaboua/pi-roam-routines": patch
 ---
 
+**FEATURES**
+
+- With Feed installed, routines and routine scripts can publish directly to Feed without waking the agent.
+
 **FIXES**
 
 - A routine waiting in your Inbox can’t change under you. Pending and declined suggestions can no longer run on a schedule or through **Run now**.

@@ -32,6 +32,7 @@ import { type RoamFacetHost, githubWatchPlugin } from "../plugin.ts";
 import { GitHubReader } from "../protocol.ts";
 import { parseTarget } from "../shared/targets.ts";
 import { checkDue, due, reconcile, dispatch } from "./poller.ts";
+import type { FeedHook } from "./updates.ts";
 
 const bucket = obj({ items: arr(Stored) });
 const Watches = githubWatchPlugin.document("watches", {
@@ -112,7 +113,7 @@ function sameTarget(w: Stored, host: string, thread: string) {
 	);
 }
 
-export function serveStore(host: RoamFacetHost) {
+export function serveStore(host: RoamFacetHost, feed?: FeedHook) {
 	host.serve(WatchStore, (_params, self) => {
 		const docs = self.document(Watches);
 		const key = "global";
@@ -173,7 +174,9 @@ export function serveStore(host: RoamFacetHost) {
 				};
 				if (restart) await change(reconcile);
 				const ready = due(watches.value.items, running);
-				await Promise.all(ready.map((w) => checkDue(w, running, change, ctx)));
+				await Promise.all(
+					ready.map((w) => checkDue(w, running, change, ctx, feed)),
+				);
 				return ready.length;
 			},
 			watch: async (input, ctx) => {

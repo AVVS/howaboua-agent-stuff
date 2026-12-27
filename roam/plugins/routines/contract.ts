@@ -34,6 +34,7 @@ export const RoutinesKind = routinesPlugin.thing(
 );
 
 export const EndingKind = oneOf("quiet", "post", "wake", "failed");
+export const PostTarget = oneOf("chat", "feed", "both");
 const CellTool = oneOf("exec", "codemode");
 const Run = obj({
 	at: EpochMs,
@@ -59,6 +60,8 @@ const kept = {
 	prompt: str(),
 	/** The agent does it in the chat instead of aside. */
 	inChat: bool(),
+	/** Also publish posts from this routine to the Feed when Feed is installed. */
+	feed: opt(bool()),
 };
 /** `suggested` waits for a person in the Inbox. `declined` stays, so it isn't suggested again. */
 const State = oneOf("on", "suggested", "declined");
@@ -167,12 +170,16 @@ export const Outcome = obj({
 	cost: opt(num()),
 	/** It never runs again. */
 	done: opt(bool()),
+	/** Text to publish to the Feed, when different from `text` or explicitly requested. */
+	feedText: opt(str()),
+	/** Where a script post should be delivered. */
+	postTo: opt(PostTarget),
 });
 export type Outcome = Static<typeof Outcome>;
 
 /** Runs routines on the session's worker, for the server. */
 export const Runner = routinesPlugin.remote("runner", {
-	version: 1,
+	version: 2,
 	params: { session: SessionId },
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),

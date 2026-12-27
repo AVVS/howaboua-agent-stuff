@@ -60,7 +60,12 @@ export function RoutineRow({
 	return (
 		<details className={styles["routine"]} name="routine">
 			<summary>
-				<span className={styles["name"]}>{name}</span>
+				<span className={styles["nameRow"]}>
+					<span className={styles["name"]}>{name}</span>
+					{routine.feed ? (
+						<span className={styles["badge"]}>{t("feedBadge")}</span>
+					) : null}
+				</span>
 				<span className={styles["last"]}>
 					{suggested
 						? why

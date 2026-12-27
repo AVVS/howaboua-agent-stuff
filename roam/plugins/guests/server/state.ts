@@ -72,11 +72,11 @@ const Follow = obj({
 });
 type Follow = Static<typeof Follow>;
 
-/** Something new waits for a guest. Only the id leaves Roam: the guest comes and reads. */
+/** Something new waits for a guest. Only the id leaves Roam: the guest comes and reads. `chat` is null for Feed activity. */
 const Call = obj({
 	id: str(),
 	guest: ThingId,
-	chat: SessionId,
+	chat: nullable(SessionId),
 	/** When it was passed on. 0: nobody took it yet. */
 	rung: int(),
 });
@@ -111,6 +111,11 @@ export const nobody = (): State => ({
 	starts: [],
 	port: 8804,
 });
+
+/** Version 1 had only chat calls (`chat: SessionId`). */
+export function upgrade(old: unknown): State {
+	return old as State;
+}
 
 const find = (state: State, guest: ThingId, chat: SessionId) =>
 	state.follows.find((row) => row.guest === guest && row.chat === chat);
@@ -227,10 +232,40 @@ export function rung(
 		(item) => item.id === id && item.guest === guest,
 	);
 	if (!call) return;
-	const row = find(state, call.guest, call.chat);
-	if (row) row.failed = !reached;
+	if (call.chat !== null) {
+		const row = find(state, call.guest, call.chat);
+		if (row) row.failed = !reached;
+	}
 	if (reached) call.rung = Date.now();
 	else state.calls = state.calls.filter((item) => item.id !== id);
+}
+
+/** Queues a lightweight wake id for Feed activity without storing any post content. */
+export function wakeFeed(
+	state: State,
+	guest: ThingId,
+	authorKind: "person" | "bot" | "guest" | "session" | "routine" | "github",
+): "queued" | "skipped" {
+	const found = state.guests.find((item) => item.guest === guest);
+	if (!found) return "skipped";
+	if (authorKind !== "person" && !found.may.agents) return "skipped";
+	const open = state.calls.find(
+		(call) => call.guest === guest && call.chat === null,
+	);
+	if (open && (!open.rung || Date.now() - open.rung < CALL_AGAIN_MS))
+		return "skipped";
+	state.calls = state.calls.filter(
+		(call) => call.guest !== guest || call.chat !== null,
+	);
+	state.calls.push({ id: uuidv7(), guest, chat: null, rung: 0 });
+	return "queued";
+}
+
+/** Clears any pending Feed wake call once the guest reads its Feed. */
+export function collectFeed(state: State, guest: ThingId) {
+	state.calls = state.calls.filter(
+		(call) => call.guest !== guest || call.chat !== null,
+	);
 }
 
 /** The guest came and read what waited for it, in one chat or all of them. */
@@ -343,7 +378,7 @@ export function forgetGuest(state: State, id: ThingId) {
 }
 
 export function forgetChat(state: State, session: SessionId) {
-	const others = ({ chat }: { chat: SessionId }) => chat !== session;
+	const others = ({ chat }: { chat: SessionId | null }) => chat !== session;
 	state.follows = state.follows.filter(others);
 	state.calls = state.calls.filter(others);
 	state.outgoing = state.outgoing.filter(others);
