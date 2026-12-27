@@ -7,3 +7,4 @@ export type RoamContext = Parameters<Value["start"]>[2];
 
 export const FeedApp = feedPlugin.app("app");
 export const FeedWorkspaceView = feedPlugin.view("workspace");
+export const FeedThingView = feedPlugin.view("feed");

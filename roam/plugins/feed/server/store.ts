@@ -7,8 +7,13 @@ import {
 	until,
 	untilAborted,
 } from "@earendil-works/pi-roam/v1";
-import { People, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { FeedKind } from "../contract.ts";
+import {
+	makeThing,
+	People,
+	ServerRuntime,
+	Things,
+} from "@earendil-works/pi-roam/v1/server";
+import { DEFAULT_GUARDRAILS, FeedKind } from "../contract.ts";
 import { feedPlugin, type RoamContext, type RoamFacetHost } from "../plugin.ts";
 import type {
 	ExternalActor,
@@ -176,6 +181,26 @@ export function serveFeedService(
 						rootRow = listed.value.rows[0];
 					} finally {
 						await listed.stop();
+					}
+					if (!rootRow) {
+						try {
+							const things = await root.get(Things, {});
+							const made = await makeThing(
+								things,
+								FeedKind,
+								{
+									workspace: PI_WORKSPACE,
+									name: "Feed",
+									input: { disabled: [], ...DEFAULT_GUARDRAILS },
+									by: { kind: "plugin", plugin: feedPlugin.name },
+									key: "pi-feed",
+								},
+								root,
+							);
+							rootRow = { thing: made.thing, from: PI_WORKSPACE };
+						} catch {
+							// Ignore if already created concurrently or unavailable.
+						}
 					}
 					if (rootRow) {
 						const held = await root.get(FeedKind.contract, {

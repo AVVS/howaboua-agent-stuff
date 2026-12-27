@@ -9,7 +9,12 @@ import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { homePart } from "@earendil-works/pi-roam/v1/web/home";
 import { FeedKind } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { FeedApp, feedPlugin, FeedWorkspaceView } from "./plugin.ts";
+import {
+	FeedApp,
+	feedPlugin,
+	FeedThingView,
+	FeedWorkspaceView,
+} from "./plugin.ts";
 import { FeedActorFace, FeedCardRenderer } from "./registries.ts";
 import {
 	FeedHomeTile,
@@ -18,7 +23,7 @@ import {
 	ProjectFeedView,
 } from "./ui/roam-entries.tsx";
 import { feedRoute, SETTINGS_ROUTE } from "./ui/route.ts";
-import { FeedAppView } from "./ui/shell.tsx";
+import { CodingHostedFeedView, FeedAppView } from "./ui/shell.tsx";
 
 export default defineFacet((host, self) => {
 	self.contribute(Translations, messages.translations);
@@ -63,7 +68,16 @@ export default defineFacet((host, self) => {
 	thingPage(self, FeedKind, {
 		title: messages.message("title"),
 		icon: ForumIcon,
-		views: [],
+		views: [
+			{
+				id: FeedThingView,
+				title: messages.message("title"),
+				area: "main",
+				component: CodingHostedFeedView,
+				route: feedRoute,
+				read: [],
+			},
+		],
 		configuration: true,
 		settings: { component: FeedSettings },
 	});

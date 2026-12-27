@@ -4,18 +4,20 @@ import {
 	ErrorLine,
 	NotAvailable,
 	Settings,
+	type ThingViewProps,
 	useHeld,
 	useMessages,
+	type ViewRoute,
 } from "@earendil-works/pi-roam/v1/web";
 import { useMemo, useState } from "react";
-import { FeedApi } from "../contract.ts";
+import { FeedApi, type FeedKind } from "../contract.ts";
 import { BookmarksView } from "./bookmarks-view.tsx";
 import { ComposeSheet } from "./compose-sheet.tsx";
 import { type ComposeMode, FeedProvider, NO_READ } from "./context.tsx";
 import { ExploreView } from "./explore-view.tsx";
 import { HomeView } from "./home-view.tsx";
 import { webMessages } from "./messages.ts";
-import { DesktopNav, PhoneBottomBar } from "./nav.tsx";
+import { DesktopNav, EmbeddedTopNav, PhoneBottomBar } from "./nav.tsx";
 import { NotificationsView } from "./notifications-view.tsx";
 import { ProfileView } from "./profile-view.tsx";
 import { RightRail } from "./right-rail.tsx";
@@ -81,18 +83,16 @@ function FeedImageViewer({
 	);
 }
 
-export function FeedAppView({ focus, route }: AppProps<FeedRoute>) {
+function FeedExperience({
+	route,
+	embedded = false,
+}: {
+	readonly route: ViewRoute<FeedRoute>;
+	readonly embedded?: boolean;
+}) {
 	const hold = useHeld(FeedApi, {}, NO_READ);
 	const [composeMode, setComposeMode] = useState<ComposeMode | null>(null);
 	const viewer = useMemo(() => ImageViewer.createHandle(), []);
-
-	if (
-		route.value.kind === "settings" &&
-		focus &&
-		(focus.kind === "workspace" || focus.kind === "thing")
-	) {
-		return <Settings target={focus} />;
-	}
 
 	switch (hold.kind) {
 		case "loading":
@@ -120,14 +120,26 @@ export function FeedAppView({ focus, route }: AppProps<FeedRoute>) {
 						route={route.value}
 						viewer={viewer}
 					>
-						<div className={styles["shell"]}>
-							<DesktopNav />
-							<main className={styles["centerCol"]}>
-								<FeedRouteContent go={route.go} route={route.value} />
-							</main>
-							<RightRail />
-							<PhoneBottomBar />
-						</div>
+						{embedded ? (
+							<div className={styles["hostedShell"]}>
+								<div className={styles["hostedGrid"]}>
+									<main className={styles["centerCol"]}>
+										<EmbeddedTopNav />
+										<FeedRouteContent go={route.go} route={route.value} />
+									</main>
+									<RightRail />
+								</div>
+							</div>
+						) : (
+							<div className={styles["shell"]}>
+								<DesktopNav />
+								<main className={styles["centerCol"]}>
+									<FeedRouteContent go={route.go} route={route.value} />
+								</main>
+								<RightRail />
+								<PhoneBottomBar />
+							</div>
+						)}
 						<ComposeSheet
 							mode={composeMode}
 							onClose={() => setComposeMode(null)}
@@ -137,4 +149,21 @@ export function FeedAppView({ focus, route }: AppProps<FeedRoute>) {
 				</Tooltip.Provider>
 			);
 	}
+}
+
+export function CodingHostedFeedView({
+	route,
+}: ThingViewProps<typeof FeedKind, readonly [], FeedRoute>) {
+	return <FeedExperience embedded route={route} />;
+}
+
+export function FeedAppView({ focus, route }: AppProps<FeedRoute>) {
+	if (
+		route.value.kind === "settings" &&
+		focus &&
+		(focus.kind === "workspace" || focus.kind === "thing")
+	) {
+		return <Settings target={focus} />;
+	}
+	return <FeedExperience route={route} />;
 }

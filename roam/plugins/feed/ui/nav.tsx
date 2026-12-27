@@ -154,6 +154,93 @@ export function DesktopNav() {
 	);
 }
 
+export function EmbeddedTopNav() {
+	const { t } = useMessages(webMessages);
+	const { t: coreT } = useMessages(messages);
+	const { route, go, unreadCount, meActorId, openCompose } = useFeed();
+
+	const items = [
+		{
+			key: "home",
+			label: t("home"),
+			active: route.kind === "home" || route.kind === "tag",
+			icon: <HomeIcon />,
+			onClick: () => go({ kind: "home" }),
+		},
+		{
+			key: "explore",
+			label: coreT("explore"),
+			active: route.kind === "explore",
+			icon: <SearchIcon />,
+			onClick: () => go({ kind: "explore" }),
+		},
+		{
+			key: "notifications",
+			label: coreT("notifications"),
+			active: route.kind === "notifications",
+			icon: (
+				<span className={styles["navIconWrap"]}>
+					<BellIcon size={19} />
+					{unreadCount > 0 ? (
+						<span className={styles["navBadge"]}>
+							{unreadCount > 99 ? "99+" : unreadCount}
+						</span>
+					) : null}
+				</span>
+			),
+			onClick: () => go({ kind: "notifications" }),
+		},
+		{
+			key: "bookmarks",
+			label: coreT("bookmarks"),
+			active: route.kind === "bookmarks",
+			icon: <BookmarkIcon size={19} />,
+			onClick: () => go({ kind: "bookmarks" }),
+		},
+		{
+			key: "profile",
+			label: coreT("profile"),
+			active: route.kind === "profile" && route.actorId === meActorId,
+			icon: <PersonIcon />,
+			onClick: () => {
+				if (meActorId) go({ kind: "profile", actorId: meActorId });
+			},
+		},
+	] as const;
+
+	return (
+		<nav aria-label={coreT("title")} className={styles["embeddedNav"]}>
+			<div className={styles["embeddedNavItems"]}>
+				{items.map((item) => (
+					<button
+						aria-current={item.active ? "page" : undefined}
+						aria-label={item.label}
+						className={styles["embeddedNavItem"]}
+						data-active={item.active || undefined}
+						key={item.key}
+						onClick={item.onClick}
+						title={item.label}
+						type="button"
+					>
+						{item.icon}
+						<span className={styles["embeddedNavLabel"]}>{item.label}</span>
+					</button>
+				))}
+			</div>
+			<button
+				aria-label={t("compose")}
+				className={styles["embeddedComposeBtn"]}
+				onClick={() => openCompose({ kind: "new" })}
+				title={t("compose")}
+				type="button"
+			>
+				<EditSquareIcon />
+				<span>{t("compose")}</span>
+			</button>
+		</nav>
+	);
+}
+
 export function PhoneBottomBar() {
 	const { t } = useMessages(webMessages);
 	const { t: coreT } = useMessages(messages);

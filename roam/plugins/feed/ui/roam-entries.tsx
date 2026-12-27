@@ -6,6 +6,7 @@ import {
 	ErrorLine,
 	ForumIcon,
 	homePath,
+	inEffectOf,
 	InputRow,
 	navigate,
 	NotAvailable,
@@ -15,8 +16,10 @@ import {
 	type ThingSettingsProps,
 	useAction,
 	useHeld,
+	useLinks,
 	useMe,
 	useMessages,
+	useThings,
 	useWatch,
 	ValueRow,
 	type WorkspaceViewProps,
@@ -29,7 +32,7 @@ import { useLayoutEffect, useMemo, useState } from "react";
 import {
 	FEED_SWITCHES,
 	FeedApi,
-	type FeedKind,
+	FeedKind,
 	type FeedSwitch,
 } from "../contract.ts";
 import { messages } from "../messages.ts";
@@ -73,17 +76,31 @@ export function FeedHomeTile({ onTile }: HomeTileProps) {
 	return null;
 }
 
-export function FeedRailButton(_props: { readonly root: WorkspaceId }) {
+export function FeedRailButton({ root }: { readonly root: WorkspaceId }) {
 	const { t } = useMessages(messages);
 	const me = useMe();
 	const person = me?.kind === "person" ? me.person : undefined;
 	const unread = useFeedUnread(person);
+	const links = useLinks();
+	const listed = useThings(root, { kind: FeedKind });
+	const row =
+		listed.kind === "ready"
+			? inEffectOf(listed.rows, FeedKind.name)
+			: undefined;
+
+	const href = row
+		? links.href({
+				kind: "thing",
+				workspace: row.from ?? root,
+				thing: row.thing,
+			})
+		: homePath([], FeedApp);
 
 	return (
 		<a
 			aria-label={unread > 0 ? `${t("title")} (${unread})` : t("title")}
 			className={styles["railFeedBtn"]}
-			href={homePath([], FeedApp)}
+			href={href}
 			title={t("title")}
 		>
 			<span className={styles["railFeedIconWrap"]}>

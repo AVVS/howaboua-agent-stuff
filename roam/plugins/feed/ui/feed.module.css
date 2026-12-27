@@ -11,6 +11,125 @@
 	color: var(--semantic-color-text-primary);
 }
 
+/* Hosted inside Coding app (with Coding's LHS sidebar visible): container-aware 1-or-2 column layout */
+.hostedShell {
+	container-type: inline-size;
+	inline-size: 100%;
+	min-block-size: 100%;
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+}
+
+.hostedGrid {
+	display: grid;
+	grid-template-columns: minmax(0, 620px) minmax(250px, 310px);
+	justify-content: center;
+	min-block-size: 100%;
+}
+
+.hostedShell .centerCol {
+	min-block-size: 100%;
+}
+
+.hostedShell .rightRail {
+	block-size: auto;
+	max-block-size: 100dvh;
+}
+
+.embeddedNav {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 8px 12px;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+.embeddedNavItems {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	min-inline-size: 0;
+}
+
+.embeddedNavItem {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	border: none;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-primary);
+	font-size: 14px;
+	padding: 7px 10px;
+	border-radius: var(--semantic-dimension-radius-full);
+	cursor: pointer;
+	transition:
+		background 120ms ease,
+		color 120ms ease;
+}
+
+.embeddedNavItem:hover {
+	background: var(--semantic-color-background-fill-ghost-hover);
+	color: var(--semantic-color-text-primary);
+}
+
+.embeddedNavItem[data-active="true"] {
+	color: var(--semantic-color-text-primary);
+	font-weight: 700;
+	background: var(--semantic-color-background-fill-ghost-hover);
+}
+
+.embeddedNavLabel {
+	white-space: nowrap;
+}
+
+.embeddedComposeBtn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-block-size: 34px;
+	padding-inline: 14px;
+	border: none;
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-background-fill-primary);
+	color: var(--semantic-color-text-on-primary-fill);
+	font: var(--semantic-typography-ui-primary);
+	font-size: 13px;
+	font-weight: 700;
+	cursor: pointer;
+	flex-shrink: 0;
+	transition: opacity 120ms ease;
+}
+
+.embeddedComposeBtn:hover {
+	opacity: 0.9;
+}
+
+@container (max-width: 900px) {
+	.hostedGrid {
+		grid-template-columns: minmax(0, 620px);
+	}
+
+	.hostedGrid .rightRail {
+		display: none;
+	}
+}
+
+@container (max-width: 560px) {
+	.embeddedNavLabel {
+		display: none;
+	}
+
+	.embeddedNavItem {
+		padding: 8px;
+	}
+
+	.hostedShell .centerCol {
+		border-inline: none;
+	}
+}
+
 .workspaceFeed {
 	max-inline-size: 600px;
 	margin-inline: auto;
@@ -734,8 +853,13 @@
 	text-decoration: none;
 }
 
-.railFeedBtn:hover {
+.railFeedBtn:hover,
+.railFeedBtn[data-active="true"] {
 	background: var(--semantic-color-background-fill-ghost-hover);
+}
+
+.railFeedBtn[data-active="true"] {
+	font-weight: 600;
 }
 
 .railFeedIconWrap {
