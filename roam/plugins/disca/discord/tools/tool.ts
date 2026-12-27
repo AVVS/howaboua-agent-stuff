@@ -2,7 +2,9 @@ import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 import { unknown } from "@earendil-works/pi-roam/v1";
 import { requestIdForCurrentTool } from "../../turns/origin.ts";
 import {
-	discordToolSchema,
+	DISCORD_SEND_USAGE,
+	discordSendParameters,
+	parseDiscordToolInput,
 	type DiscordDeliveryResult,
 	type DiscordToolInput,
 } from "../delivery/send-schema.ts";
@@ -19,18 +21,18 @@ export function discordSendTool(send: Send) {
 		name: "discord_send",
 		direct: true,
 		scope: "main",
-		description: "Send a rich Discord post, reaction or DM",
-		parameters: discordToolSchema,
+		description: "Send a rich Discord post, reaction or DM. {}→args",
+		parameters: discordSendParameters,
 		structuredOutputSchema: unknown(),
 		replay: "unsafe",
-		async execute(input, api, context) {
-			if (!Object.keys(input).length) {
-				const usage = `Usage: tools.discord_send(args)\nSchema: ${JSON.stringify(discordToolSchema)}`;
+		async execute(raw, api, context) {
+			if (!Object.keys(raw).length) {
 				return {
-					output: [{ type: "text", text: usage }],
-					structuredOutput: usage,
+					output: [{ type: "text", text: DISCORD_SEND_USAGE }],
+					structuredOutput: DISCORD_SEND_USAGE,
 				};
 			}
+			const input = parseDiscordToolInput(raw);
 			const requestId = await requestIdForCurrentTool(api, context);
 			context.abortSignal?.throwIfAborted();
 			if (!requestId)

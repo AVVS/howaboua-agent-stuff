@@ -136,7 +136,31 @@ export function serveFeedService(
 			const lists = await Promise.all(
 				deps.actorProviders().map((p) => p.list(ctx).catch(() => [])),
 			);
-			const items = lists.flat();
+			const byId = new Map<string, ExternalActor>();
+			for (const actor of lists.flat()) {
+				const prev = byId.get(actor.id);
+				if (!prev) {
+					byId.set(actor.id, actor);
+					continue;
+				}
+				const activeJob = prev.activeJob || actor.activeJob;
+				const busy = Boolean(prev.busy || actor.busy);
+				const connected = prev.connected ?? actor.connected;
+				const acceptsAuto = Boolean(prev.acceptsAuto || actor.acceptsAuto);
+				byId.set(actor.id, {
+					...actor,
+					...prev,
+					handle: prev.handle || actor.handle,
+					name: prev.name || actor.name,
+					about: prev.about || actor.about,
+					face: prev.face || actor.face,
+					busy,
+					acceptsAuto,
+					...(activeJob ? { activeJob } : {}),
+					...(connected !== undefined ? { connected } : {}),
+				});
+			}
+			const items = [...byId.values()];
 			externalCache = { at: now, items };
 			return items;
 		};

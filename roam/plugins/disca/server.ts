@@ -16,12 +16,15 @@ import {
 	until,
 	untilAborted,
 	withAbortSignal,
+	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import {
 	ServerRuntime,
 	serveRequestTypes,
+	Things,
 	thingServer,
 } from "@earendil-works/pi-roam/v1/server";
+import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import {
@@ -33,6 +36,10 @@ import {
 } from "./contract.ts";
 import { defaults, upgradeSettings } from "./defaults.ts";
 import { discaPlugin } from "./plugin.ts";
+import {
+	FeedActors,
+	type FeedWakeEvent,
+} from "./shared/roam-feed-actors/actors.ts";
 import {
 	allowReading,
 	checkToken,
@@ -68,12 +75,29 @@ const Stored = discaPlugin.thingValue(DiscaKind, "agent", {
 	empty: { settings: defaults, home: null, bot: "", bridge: "" },
 });
 
+const AwakeState = obj({
+	items: arr(obj({ thing: DiscaId, session: SessionId })),
+});
+
+const NamesState = obj({
+	items: arr(obj({ thing: DiscaId, name: str() })),
+});
+
 /** The sessions whose agent has to be awake. Roam starts no session by itself, so the server holds these open. */
 const Awake = discaPlugin.document("awake", {
 	version: 1,
 	keyed: true,
 	persist: true,
-	schema: obj({ items: arr(obj({ thing: DiscaId, session: SessionId })) }),
+	schema: AwakeState,
+	initial: () => ({ items: [] }),
+	checkpointWhen: () => true,
+});
+/** Persisted names by thing id so Feed lists awake agents right after a restart. */
+const Names = discaPlugin.document("names", {
+	version: 1,
+	keyed: true,
+	persist: true,
+	schema: NamesState,
 	initial: () => ({ items: [] }),
 	checkpointWhen: () => true,
 });
@@ -81,17 +105,44 @@ const AwakeSessions = discaPlugin.local("awake-sessions", {
 	version: 1,
 	params: {},
 	members: {
-		set: method(obj({ thing: DiscaId, session: nullable(SessionId) }), nul()),
+		known: AwakeState,
+		names: NamesState,
+		set: method(
+			obj({
+				thing: DiscaId,
+				session: nullable(SessionId),
+				name: nullable(str()),
+			}),
+			nul(),
+		),
 		/** Its chat was deleted for good. */
 		forget: method(obj({ session: SessionId }), nul()),
 	},
 });
 
+const feedWakePrompt = (event: FeedWakeEvent) => {
+	const verb =
+		event.reason === "mention"
+			? "mentioned you"
+			: event.reason === "reply"
+				? "replied to you"
+				: "quoted you";
+	return [
+		`Feed: ${event.authorName} (@${event.authorHandle}) ${verb} on post ${event.postId}.`,
+		event.excerpt ? `> ${event.excerpt}` : "",
+		`Read the thread with feed({ action: "thread", postId: "${event.postId}" }) and reply on Feed if you want to answer. This is from Roam Feed, not Discord.`,
+	]
+		.filter(Boolean)
+		.join("\n");
+};
+
 export default defineFacet((host, self) => {
 	serveRequestTypes(self, [ConnectRequest]);
 	host.serve(AwakeSessions, (_params, self) => {
 		const documents = self.document(Awake);
+		const nameDocs = self.document(Names);
 		const list = documents.at("all");
+		const knownNames = nameDocs.at("all");
 		const runtime = self.registry(ServerRuntime);
 		const held = new Map<SessionId, AbortController>();
 		let live: Context | undefined;
@@ -156,13 +207,25 @@ export default defineFacet((host, self) => {
 			}
 		});
 		return {
-			set: async ({ thing, session }, ctx) => {
+			known: list,
+			names: knownNames,
+			set: async ({ thing, session, name }, ctx) => {
 				await documents.change(
 					"all",
 					(draft) => {
 						draft.items = [
 							...draft.items.filter((item) => item.thing !== thing),
 							...(session ? [{ thing, session }] : []),
+						];
+					},
+					ctx,
+				);
+				await nameDocs.change(
+					"all",
+					(draft) => {
+						draft.items = [
+							...draft.items.filter((item) => item.thing !== thing),
+							...(name ? [{ thing, name }] : []),
 						];
 					},
 					ctx,
@@ -190,6 +253,82 @@ export default defineFacet((host, self) => {
 		});
 	});
 
+	contribute(host, discaPlugin.id("feed-actors"), (part) => {
+		const awake = part.get(AwakeSessions, {});
+		const runtime = part.registry(ServerRuntime);
+		part.contribute(FeedActors, {
+			kind: "bot",
+			async list(ctx) {
+				const items = awake.known.value.items;
+				if (!items.length) return [];
+				return runtime.value.host.root(async (root) => {
+					const things = await root.get(Things, {});
+					const archived = await things.archivedOf(
+						{
+							workspaces: items.map(
+								({ session }) => session as unknown as WorkspaceId,
+							),
+						},
+						root,
+					);
+					const live = new Set(
+						archived.filter((row) => !row.archived).map((row) => row.workspace),
+					);
+					const active = items.filter(({ session }) =>
+						live.has(session as unknown as WorkspaceId),
+					);
+					const byThing = new Map(
+						awake.names.value.items.map(({ thing, name }) => [thing, name]),
+					);
+					return active.map(({ thing, session }) => {
+						const name = byThing.get(thing) || defaults.name;
+						return {
+							id: `bot:${session}`,
+							kind: "bot" as const,
+							handle: name,
+							name,
+							about: "Discord regular",
+							face: "",
+							session,
+							workspace: session as unknown as WorkspaceId,
+							acceptsAuto: false,
+						};
+					});
+				}, ctx);
+			},
+			async wake(actorId, event, ctx) {
+				if (!actorId.startsWith("bot:")) return "skipped";
+				const session = actorId.slice("bot:".length) as SessionId;
+				if (!awake.known.value.items.some((item) => item.session === session))
+					return "skipped";
+				const delivered = await runtime.value.host.root(async (root) => {
+					const things = await root.get(Things, {});
+					const [state] = await things.archivedOf(
+						{ workspaces: [session as unknown as WorkspaceId] },
+						root,
+					);
+					if (!state || state.archived) return false;
+					const control = await root.get(SessionControl, { session });
+					await control.send(
+						{
+							text: feedWakePrompt(event),
+							author: {
+								kind: "plugin",
+								plugin: discaPlugin.name,
+								name: "Feed",
+							},
+							requestId: `${discaPlugin.id("feed")}:${event.postId}:${event.reason}:${event.authorId}`,
+							whenBusy: "followUp",
+						},
+						root,
+					);
+					return true;
+				}, ctx);
+				return delivered ? "queued" : "skipped";
+			},
+		});
+	});
+
 	thingServer(host, DiscaKind, {
 		values: [Stored],
 		making: async ({ thing }, ctx) => {
@@ -202,7 +341,7 @@ export default defineFacet((host, self) => {
 		deleted: async (thing, ctx) => {
 			await (
 				await ctx.get(AwakeSessions, {})
-			).set({ thing, session: null }, ctx);
+			).set({ thing, session: null, name: null }, ctx);
 		},
 		implement: ({ self, thing }) => {
 			const stored = Stored.at(self, thing);
@@ -212,7 +351,11 @@ export default defineFacet((host, self) => {
 			const publish = async (ctx: Ctx) => {
 				const { settings, home } = stored.value.value;
 				await awake.set(
-					{ thing, session: settings.discord.enabled ? home : null },
+					{
+						thing,
+						session: settings.discord.enabled ? home : null,
+						name: settings.name,
+					},
 					ctx,
 				);
 			};

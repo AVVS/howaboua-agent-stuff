@@ -44,6 +44,8 @@ export function resting(
 	quietNote: () => string | undefined,
 	/** Whether people use the project right now. */
 	around: (context: Context) => Promise<boolean>,
+	/** True when another resident (e.g. Disca naps) owns quiet rest and rollover. */
+	delegated: () => boolean = () => false,
 ) {
 	async function begin(
 		{ answer, reason, at }: Plan,
@@ -51,6 +53,7 @@ export function resting(
 		now: number,
 		context: Context,
 	) {
+		if (delegated()) return;
 		const own = await conversation(id, context);
 		const set = settings();
 		if (!own || !set) return;
@@ -120,7 +123,7 @@ export function resting(
 	const hooks = hook(GenerationTask, {
 		async afterRun(run, api, context) {
 			const set = settings();
-			if (!set) return;
+			if (!set || delegated()) return;
 			const own = await conversation(api.conversationId, context);
 			const message = (await api.entry(run.answer, context))?.model?.[0];
 			if (!own || message?.role !== "assistant") return;

@@ -121,7 +121,11 @@ export function residentPrompt(
 			if (
 				main &&
 				!messages.some(
-					(m) => m.role === "system" && m.sections?.["who_you_are"],
+					(m) =>
+						m.role === "system" &&
+						(m.sections?.["who_you_are"] ||
+							m.sections?.["disca_identity"] ||
+							m.sections?.["disca_rules"]),
 				)
 			)
 				return;

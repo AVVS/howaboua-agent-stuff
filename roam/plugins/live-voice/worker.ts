@@ -124,11 +124,24 @@ export default defineFacet((host, self) => {
 	});
 	host.serve(VoicePersonas, {
 		compose: (table) => () => {
-			for (const { value } of table) {
-				const persona = value();
-				if (persona) return persona;
-			}
-			return undefined;
+			const active = table
+				.map(({ value }) => value())
+				.filter((persona): persona is NonNullable<typeof persona> => !!persona);
+			if (!active.length) return undefined;
+			if (active.length === 1) return active[0];
+			const name = active.find((p) => p.name.trim())?.name ?? active[0]!.name;
+			return {
+				name,
+				about: async () => {
+					const parts = await Promise.all(
+						active.map((p) => p.about().catch(() => "")),
+					);
+					return parts
+						.map((text) => text.trim())
+						.filter(Boolean)
+						.join("\n\n");
+				},
+			};
 		},
 	});
 	host.serve(VoiceTools, {

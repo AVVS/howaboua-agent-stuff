@@ -108,11 +108,19 @@ sharedSources.set(
 	new Map([
 		["shared/roam-floating", "roam-floating"],
 		["shared/roam-readers", "roam-readers"],
+		["shared/roam-voice", "roam-voice"],
+		["shared/roam-feed-actors", "roam-feed-actors"],
+		["shared/roam-resident", "roam-resident"],
 	]),
 );
 sharedSources.set(
 	"roam/plugins/disca",
-	new Map([["shared/agent-comms-core", "agent-comms-core"]]),
+	new Map([
+		["shared/agent-comms-core", "agent-comms-core"],
+		["shared/roam-voice", "roam-voice"],
+		["shared/roam-feed-actors", "roam-feed-actors"],
+		["shared/roam-resident", "roam-resident"],
+	]),
 );
 // The plugin runs Agent Bridge's own service for people without Agent Bridge.
 const bridge = "apps/agent-bridge/";

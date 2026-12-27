@@ -148,9 +148,12 @@ const KINDS = [
 	[RestTime.kind, "rest"],
 ] as const;
 /** News from a chat first: somebody waits there. */
-const kindOf = (items: readonly EntryRecord[]): TurnKind =>
+const kindOf = (
+	items: readonly EntryRecord[],
+	isOutside: (entry: EntryRecord) => boolean,
+): TurnKind =>
 	KINDS.find(([kind]) => items.some((entry) => entry.kind === kind))?.[1] ??
-	"person";
+	(items.some(isOutside) ? "chat" : "person");
 
 /** Runs after the rest, so a fresh start comes before the job's next turn. */
 export const keepsGoing = (
@@ -162,6 +165,7 @@ export const keepsGoing = (
 	/** Whether this chat is a bot at all. */
 	isBot: () => boolean,
 	report: (error: unknown) => void,
+	isOutside: (entry: EntryRecord) => boolean = () => false,
 ) =>
 	hook(GenerationTask, {
 		async onRunEnd(end, api, context) {
@@ -179,7 +183,7 @@ export const keepsGoing = (
 				undefined,
 				context,
 			);
-			const kind = kindOf(items);
+			const kind = kindOf(items, isOutside);
 			// Stopped or failed in somebody else's chat says nothing about its jobs.
 			const how =
 				end.kind === "answered" || kind === "chat"

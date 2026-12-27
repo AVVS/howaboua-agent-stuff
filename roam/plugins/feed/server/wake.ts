@@ -48,12 +48,15 @@ export class WakeDispatcher {
 				if (cooldownMs > 0 && now - prev < cooldownMs) continue;
 				this.lastWake.set(key, now);
 			}
-			const provider = providers.find((p) => p.kind === target.kind);
-			if (!provider) continue;
+			const matching = providers.filter((p) => p.kind === target.kind);
+			if (matching.length === 0) continue;
 			const fullEvent: FeedWakeEvent = { ...event, reason: target.reason };
-			const job = provider
-				.wake(target.actorId, fullEvent, ctx)
-				.then(() => {})
+			const job = (async () => {
+				for (const provider of matching) {
+					const outcome = await provider.wake(target.actorId, fullEvent, ctx);
+					if (outcome !== "skipped") return;
+				}
+			})()
 				.catch((error: unknown) => {
 					if (!this.closed && !ctx.abortSignal?.aborted) {
 						reportError(`feed wake ${target.actorId}`, error, ctx);

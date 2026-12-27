@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { isAbsolute, relative, resolve } from "node:path";
 import {
 	type Context,
 	contribute,
@@ -42,8 +44,15 @@ import { discaPlugin } from "./plugin.ts";
 import { createResidency } from "./residency.ts";
 import { serveSession } from "./session-remote.ts";
 import { SETUP, setupTool } from "./setup/tool.ts";
+import { BotPresent, RestOwners } from "./shared/roam-resident/resident.ts";
+import { VoicePersonas } from "./shared/roam-voice/personas.ts";
 import { PccToolPresentation } from "./shared/tool-presentation.ts";
-import { forPcc, registered, TOOLS } from "./tool-names.ts";
+import {
+	DEFERRED_TOOLS,
+	DIRECT_TOOLS,
+	forPcc,
+	registered,
+} from "./tool-names.ts";
 import { restoreEffort, thinkItOver } from "./turns/effort.ts";
 import { intermediateReplies, wakeSection } from "./turns/hooks.ts";
 
@@ -91,23 +100,75 @@ export default defineFacet((host, self) => {
 	contribute(host, discaPlugin.id("pcc-tools"), (part) => {
 		part.contribute(PccToolPresentation, {
 			...Object.fromEntries(
-				TOOLS.map((name) => [
+				DIRECT_TOOLS.map((name) => [
 					registered(name),
 					{ alias: name, exposure: "direct" as const },
+				]),
+			),
+			...Object.fromEntries(
+				DEFERRED_TOOLS.map((name) => [
+					registered(name),
+					{ alias: name, exposure: "deferred" as const },
 				]),
 			),
 			[SETUP]: { alias: "disca_setup", exposure: "deferred" },
 		});
 	});
 
+	const isResident = () =>
+		!!held && !!sessionId && homeOf(held)?.value === sessionId;
+
 	for (const { id, registry } of chatAgents)
 		contribute(host, discaPlugin.id(`agent-for-${id}`), (part) => {
 			part.contribute(registry, () =>
-				held && sessionId && homeOf(held)?.value === sessionId
+				isResident()
 					? { name: settings.name, outside: fromDiscord }
 					: undefined,
 			);
 		});
+
+	contribute(host, discaPlugin.id("rest-owner"), (part) => {
+		part.contribute(RestOwners, () => isResident() && settings.naps);
+	});
+
+	const readVoicePersona = async () => {
+		const dir = home ?? (await workingFolder());
+		if (!dir || !settings.files.length) return "";
+		const root = resolve(dir);
+		const texts = await Promise.all(
+			settings.files.map(async (file) => {
+				const target = resolve(root, file);
+				const rel = relative(root, target);
+				if (rel.startsWith("..") || isAbsolute(rel)) return "";
+				return (await readFile(target, "utf8").catch(() => "")).trim();
+			}),
+		);
+		return texts.filter(Boolean).join("\n\n");
+	};
+	contribute(host, discaPlugin.id("phone"), (part) => {
+		part.contribute(VoicePersonas, () =>
+			isResident()
+				? { name: settings.name, about: readVoicePersona }
+				: undefined,
+		);
+	});
+
+	let checkBotPresent: () => boolean = () => false;
+	contribute(host, discaPlugin.id("bots-watch"), (part) => {
+		const present = part.registry(BotPresent);
+		const sync = () => {
+			checkBotPresent = () => !!present.value?.();
+		};
+		part.on(present, sync);
+		part.onLive(async (context) => {
+			sync();
+			try {
+				await untilAborted(context);
+			} finally {
+				checkBotPresent = () => false;
+			}
+		});
+	});
 
 	let pcc = false;
 	// A cell session keeps the names it saw first, so they have to be right before the first turn.
@@ -197,6 +258,7 @@ export default defineFacet((host, self) => {
 		() => settings.files,
 		() => settings.timeZone,
 		onDiscord,
+		() => checkBotPresent(),
 	);
 	const wake = wakeSection(
 		() => open?.durable,

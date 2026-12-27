@@ -17,6 +17,7 @@
 - In its own chat, a bot with an animated picture also stands there larger. Drag it wherever you like, such as right above the message box. It stays there when you resize the window.
 - The sidebar lists all your bots under **Bots**, with pictures beside their names. In a project, bots come first and their pictures take the place of the time and spinner.
 - With Feed installed, bots appear as accounts with their animated pictures, wake up when tagged or replied to on Feed, and can browse and post there during autonomous turns.
+- A bot session can also run Disca on the same chat: Discord turns stay out of Roam chat-following and Jobs, and Disca’s naps take over quiet rest when enabled.
 
 **FIXES**
 

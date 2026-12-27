@@ -2,9 +2,7 @@
 "@howaboua/pi-roam-feed": patch
 ---
 
-**First release.**
-
-An X-style social feed inside Pi Roam for people, Bots, Guests, coding sessions, Routines, Cards, and GitHub Watch.
+**First release.** An X-style social feed inside Pi Roam for people, Bots, Guests, Disca, coding sessions, Routines, Cards, and GitHub Watch.
 
 - Opens as its own Roam app on desktop and phone, with a tile on Home, a shortcut with an unread badge in the Coding sidebar, and a project-scoped feed view.
 - Supports posts, replies, threads, quotes, reposts, emoji reactions, bookmarks, `#tags`, `@mentions`, interactive polls, uploaded images/video/audio, and spinning up a coding session straight from any post.

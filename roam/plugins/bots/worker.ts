@@ -34,7 +34,7 @@ import {
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { mentionExpander } from "@earendil-works/pi-roam/v1/worker/mentions";
-import { type ChatAgent, ChatAgents } from "./agent.ts";
+import { BotPresent, type ChatAgent, ChatAgents, RestOwners } from "./agent.ts";
 import { answers, catchUp } from "./bot/answers.ts";
 import {
 	introduceTool,
@@ -75,6 +75,7 @@ export default defineFacet((host, self) => {
 	let named = () => {};
 	let about = async (_ctx: RoamContext) => "";
 	let agent = (): ChatAgent | undefined => undefined;
+	let restDelegated = () => false;
 	const failed = (error: unknown) => reportError("bots", error);
 	const conversation = async (id: number | undefined, context: Context) =>
 		id !== undefined && id === main
@@ -97,6 +98,7 @@ export default defineFacet((host, self) => {
 		() => rest?.(),
 		quiet.note,
 		async (context) => !!(await turnHub.people(context))?.around,
+		() => restDelegated(),
 	);
 	self.contribute(HarnessPlugins, [
 		defineExtension({
@@ -115,7 +117,13 @@ export default defineFacet((host, self) => {
 				answers(conversation, turnHub, failed),
 				quiet.hooks((id) => id === main),
 				rests.hooks,
-				keepsGoing(conversation, turnHub, () => !!rest, failed),
+				keepsGoing(
+					conversation,
+					turnHub,
+					() => !!rest,
+					failed,
+					(entry) => !!agent()?.outside?.(entry),
+				),
 			],
 			// Always there, so a rest planned before a restart still happens.
 			tasks: [rests.task, quiet.task],
@@ -127,15 +135,33 @@ export default defineFacet((host, self) => {
 		home?.name ? { name: home.name, outside: startsTurn } : undefined;
 	host.serve(ChatAgents, {
 		compose: (table) => () => {
-			for (const { value } of table) {
-				const present = value();
-				if (present) return present;
-			}
-			return undefined;
+			const present = table
+				.map(({ value }) => value())
+				.filter((item): item is ChatAgent => !!item);
+			if (!present.length) return undefined;
+			if (present.length === 1) return present[0];
+			const name =
+				present.find((item) => item.name.trim())?.name ?? present[0]!.name;
+			const outsides = present.flatMap((item) =>
+				item.outside ? [item.outside] : [],
+			);
+			return {
+				name,
+				...(outsides.length
+					? { outside: (entry) => outsides.some((fn) => fn(entry)) }
+					: {}),
+			};
 		},
+	});
+	host.serve(RestOwners, {
+		compose: (table) => () => table.some(({ value }) => value()),
+	});
+	host.serve(BotPresent, {
+		compose: (table) => () => table.some(({ value }) => value()),
 	});
 	contribute(host, botsPlugin.id("resident"), (part) => {
 		part.contribute(ChatAgents, resident);
+		part.contribute(BotPresent, () => !!home);
 	});
 	contribute(host, botsPlugin.id("resident-for-guests"), (part) => {
 		part.contribute(GuestChatAgents, resident);
@@ -162,7 +188,9 @@ export default defineFacet((host, self) => {
 	});
 	contribute(host, botsPlugin.id("listening"), (part) => {
 		const agents = part.registry(ChatAgents);
+		const owners = part.registry(RestOwners);
 		agent = () => agents.value();
+		restDelegated = () => owners.value();
 		const harness = part.registry(SessionHarness);
 		const settings = part.registry(SessionSettings);
 		const runtime = part.registry(WorkerRuntime);
