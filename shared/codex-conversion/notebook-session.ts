@@ -85,6 +85,7 @@ export class LoadedNotebook {
 	#problem: string | undefined;
 	#worked = false;
 	#data: NotebookData = {};
+	#sessionOnly: NotebookData = {};
 
 	/** What the file declares, so a list of bindings can leave it out. */
 	get names(): ReadonlySet<string> {
@@ -108,8 +109,11 @@ export class LoadedNotebook {
 			const current = await readNotebookData(files);
 			const snapshot = { ...store.snapshot() };
 			// Keep session-only entries, not project keys another chat deleted.
-			if (!store.dirty)
+			if (!store.dirty) {
 				for (const key of Object.keys(this.#data)) delete snapshot[key];
+				for (const key of Object.keys(current)) delete snapshot[key];
+				this.#sessionOnly = snapshot;
+			}
 			store.hydrate(
 				store.dirty ? { ...current, ...snapshot } : { ...snapshot, ...current },
 			);
@@ -140,15 +144,19 @@ export class LoadedNotebook {
 
 	async save(store: NotebookStore, files: NotebookFiles) {
 		const after = store.snapshot();
-		const rejected = await saveNotebookData(files, this.#data, after);
+		const before = { ...this.#sessionOnly, ...this.#data };
+		const rejected = await saveNotebookData(files, before, after);
 		if (rejected) {
 			// Roll back the whole rejected save. A later cell must not retry it.
 			store.clear();
-			store.hydrate(rejected);
+			store.hydrate({ ...this.#sessionOnly, ...rejected });
 			this.#data = rejected;
 			throw new Error(STORE_FULL);
 		}
-		this.#data = after;
+		const project = { ...after };
+		for (const [key, value] of Object.entries(this.#sessionOnly))
+			if (project[key] === value) delete project[key];
+		this.#data = project;
 	}
 }
 
