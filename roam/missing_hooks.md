@@ -68,7 +68,6 @@ Roam's native Code Mode cannot pass a handoff on. Comms refuses the call there a
 - **Ask:** `/grill` and `/fold` appear in composer completions when enabled. Replies use Inbox rather than TUI panels, Herdr blocking or Shepherdr. The main agent can list pending subagent questions and answer them through Ask. Only a person can confirm a handoff.
 - **Skills:** discovery uses the conversation environment, not Pi's loaded package catalog and filters. PCC takes a command object rather than a bare string.
 - **Browser:** screenshots return JPEG images in the tool result. The TUI saves PNG files.
-- **Subdir Agents:** only literal command paths trigger discovery. Paths inferred from shell output do not.
 - **Web Run and Imagegen:** granted providers replace terminal credential configuration. Workers use native tool calls and networking rather than Pi's service bus and proxy dispatcher. Imagegen stores session Image Things rather than project files unless explicitly exported.
 
 ## Comms: control the manual compaction cut

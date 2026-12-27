@@ -1,6 +1,12 @@
 // A word the shell would expand keeps only the text before its first expansion.
 export type Word = { text: string; literal: boolean };
-type Command = { words: Word[]; pipeline: boolean; depth: number };
+type Command = {
+	words: Word[];
+	pipeline: boolean;
+	/** Reads the output of the command before it. */
+	piped: boolean;
+	depth: number;
+};
 
 // Index of the closing delimiter, so an expansion is skipped and never read.
 function skipExpansion(
@@ -39,7 +45,9 @@ function skipHeredocs(cmd: string, newline: number, delimiters: string[]) {
 // Deliberately a subset, not an evaluator. An expansion hides its own word;
 // the literal paths beside it still count.
 export function shellCommands(cmd: string) {
-	const groups: Command[] = [{ words: [], pipeline: false, depth: 0 }];
+	const groups: Command[] = [
+		{ words: [], pipeline: false, piped: false, depth: 0 },
+	];
 	const heredocs: string[] = [];
 	let word = "";
 	let started = false;
@@ -62,8 +70,9 @@ export function shellCommands(cmd: string) {
 		redirect = "";
 		const group = groups.at(-1)!;
 		if (pipeline) group.pipeline = true;
-		if (group.words.length) groups.push({ words: [], pipeline, depth });
-		else Object.assign(group, { pipeline, depth });
+		if (group.words.length)
+			groups.push({ words: [], pipeline, piped: pipeline, depth });
+		else group.depth = depth;
 	}
 	for (let i = 0; i < cmd.length; i++) {
 		const c = cmd[i]!;

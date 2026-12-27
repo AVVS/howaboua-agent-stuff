@@ -1,6 +1,15 @@
 import type { JsonValue } from "@earendil-works/pi-roam/v1";
 import type { ExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
-import { shellDiscovery } from "./shared/shell-commands.ts";
+import { searchResultPaths } from "./shared/search-results.ts";
+import { resolveWritten, shellDiscovery } from "./shared/shell-commands.ts";
+
+export function bashTargets(cmd: string, cwd: string, output: string) {
+	const { targets, searchBase } = shellDiscovery(cmd, cwd);
+	if (searchBase)
+		for (const path of searchResultPaths(output))
+			targets.add(resolveWritten(searchBase, path)!);
+	return targets;
+}
 
 export function pccShellTargets(
 	details: JsonValue | undefined,
@@ -38,6 +47,10 @@ export function pccShellTargets(
 		if (base !== env.cwd) paths.add(base);
 		for (const path of shellDiscovery(call["cmd"], base).targets)
 			paths.add(path);
+		const found = call["foundFolders"];
+		if (Array.isArray(found))
+			for (const folder of found)
+				if (typeof folder === "string") paths.add(folder);
 	}
 	return paths;
 }

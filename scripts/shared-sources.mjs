@@ -74,6 +74,9 @@ for (const name of paired) {
 		// These start from the settings already in effect where they are made.
 		if (host === "roam/plugins" && !ownSettingsStart.has(name))
 			sources.set("shared/roam-settings", "roam-settings");
+		// PCC sees a command's output. Nested AGENTS.md only gets the cell's record.
+		if (host === "roam/plugins" && name === "codex-conversion")
+			sources.set("shared/subdir-agents", "subdir-agents");
 		if (host === "roam/plugins" && name === "codex-provider")
 			sources.set("shared/codex-audio", "codex-audio");
 		if (host === "roam/plugins" && name === "live-voice") {

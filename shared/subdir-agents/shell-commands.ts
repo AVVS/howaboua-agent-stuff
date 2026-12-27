@@ -162,6 +162,17 @@ function operands(name: string, words: Word[], git: boolean) {
 	if (!pattern) return { paths, contentSearch };
 }
 
+// These keep or cut whole lines, so a result still starts with its path.
+const lineFilters = new Set([
+	"head",
+	"tail",
+	"sort",
+	"uniq",
+	"grep",
+	"rg",
+	"cut",
+]);
+
 const shellKeywords = new Set([
 	"do",
 	"then",
@@ -184,7 +195,7 @@ function dropPrefixes(words: Word[]) {
 
 // Join lexically: each host confirms existence on its own machine. After a
 // cd nobody can read, only absolute paths are known.
-function resolve(dir: string | undefined, path: string) {
+export function resolveWritten(dir: string | undefined, path: string) {
 	if (/^(?:\/|[a-z]:[\\/])/i.test(path)) return path;
 	return dir === undefined ? undefined : dir + "/" + path;
 }
@@ -195,10 +206,11 @@ export function shellDiscovery(cmd: string, base: string) {
 	const folders: (string | undefined)[] = [base];
 	let searchBase: string | undefined;
 	let outputSourceCount = 0;
+	let searching = false;
 	function add(path: string | undefined) {
 		if (path !== undefined) targets.add(path);
 	}
-	for (const { words, pipeline, depth } of shellCommands(cmd)) {
+	for (const { words, pipeline, piped, depth } of shellCommands(cmd)) {
 		folders.length = Math.min(folders.length, depth + 1);
 		while (folders.length <= depth) folders.push(folders.at(-1));
 		const cwd = folders[depth];
@@ -214,16 +226,18 @@ export function shellDiscovery(cmd: string, base: string) {
 				folder?.literal &&
 				folder.text &&
 				!folder.text.startsWith("-");
-			folders[depth] = known ? resolve(cwd, folder.text) : undefined;
+			folders[depth] = known ? resolveWritten(cwd, folder.text) : undefined;
 			add(folders[depth]);
 			continue;
 		}
+		if (piped && searching && lineFilters.has(name)) continue;
+		searching = false;
 		outputSourceCount++;
 		let dir = cwd;
 		const git = name === "git";
 		if (git) {
 			while (words[0]?.text === "-C" && words[1]) {
-				dir = words[1].literal ? resolve(dir, words[1].text) : undefined;
+				dir = words[1].literal ? resolveWritten(dir, words[1].text) : undefined;
 				words.splice(0, 2);
 			}
 			if (dir !== cwd) add(dir);
@@ -233,9 +247,12 @@ export function shellDiscovery(cmd: string, base: string) {
 		const found = operands(name, words, git);
 		if (!found) continue;
 		if (!found.paths.length) add(dir);
-		for (const path of found.paths) add(resolve(dir, path));
+		for (const path of found.paths) add(resolveWritten(dir, path));
 		// A host that inspects search results needs an unambiguous output source.
-		if (found.contentSearch && !pipeline) searchBase = dir;
+		if (found.contentSearch && !piped) {
+			searchBase = dir;
+			searching = true;
+		}
 	}
 	return {
 		targets,

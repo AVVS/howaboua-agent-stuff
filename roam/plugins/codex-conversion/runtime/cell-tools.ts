@@ -21,6 +21,7 @@ export type CellToolSettings = {
 };
 import { ExecutionMetadata } from "./execution-metadata.ts";
 import { watchHumanSteer } from "./human-steer.ts";
+import { searchFolders } from "./search-folders.ts";
 import { shellContracts } from "../shell/command.ts";
 import type { ShellCheck } from "../shell-check.ts";
 import type { ShellSessions } from "../shell/sessions.ts";
@@ -338,7 +339,21 @@ export class CellTools {
 			pending.add(call);
 			try {
 				const result = await call;
-				end(result, false);
+				const { cmd, workdir } = input;
+				const folders =
+					name === "exec_command" &&
+					api.env &&
+					typeof cmd === "string" &&
+					typeof result === "object"
+						? await searchFolders(
+								cmd,
+								typeof workdir === "string" && workdir ? workdir : api.env.cwd,
+								result.output,
+								api.env,
+								context,
+							)
+						: [];
+				end(result, false, undefined, folders);
 				return result;
 			} catch (error) {
 				end(undefined, true);

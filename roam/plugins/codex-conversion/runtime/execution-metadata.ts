@@ -105,7 +105,12 @@ export class ExecutionMetadata {
 		)
 			call["path"] = input["path"];
 		this.#calls.push(call);
-		return (result: unknown, failed: boolean, subject?: JsonObject) => {
+		return (
+			result: unknown,
+			failed: boolean,
+			subject?: JsonObject,
+			foundFolders: string[] = [],
+		) => {
 			track(result);
 			call["durationMs"] = Math.round(performance.now() - started);
 			call["failed"] = failed;
@@ -136,6 +141,7 @@ export class ExecutionMetadata {
 				if (typeof workdir === "string") call["workdir"] = workdir;
 				if (envId) call["envId"] = envId;
 				if (cwd) call["cwd"] = cwd;
+				if (foundFolders.length) call["foundFolders"] = foundFolders;
 			}
 		};
 	}
