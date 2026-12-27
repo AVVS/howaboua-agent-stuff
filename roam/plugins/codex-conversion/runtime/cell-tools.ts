@@ -51,6 +51,23 @@ function isArguments(value: unknown): value is JsonObject {
 	);
 }
 
+function nestedToolInput(target: string, input: JsonObject): JsonObject {
+	switch (target) {
+		case "pi__subagents__tools__spawn": {
+			const { wait: _wait, once: _once, ...args } = input;
+			return args;
+		}
+		case "pi__subagents__tools__send": {
+			const { wait: _wait, ...args } = input;
+			return args;
+		}
+		case "pi__agent_to_agent__messages__send":
+			return { ...input, steer: true };
+		default:
+			return input;
+	}
+}
+
 type Invocation = {
 	readonly api: ToolExecutionApi;
 	readonly context: Context;
@@ -327,14 +344,15 @@ export class CellTools {
 		if ("discovery" in resolved) return resolved.discovery;
 		if (this.#settings().toolExposure[resolved.target] === "disabled")
 			throw Host.fail("Error", "Unavailable tool: " + name);
+		const nativeInput = nestedToolInput(resolved.target, resolved.input);
 		const end = this.activity.start(
 			resolved.target,
-			resolved.input,
+			nativeInput,
 			route.grouped ? {} : { cellName: name },
 		);
 		const call = api.executeTool(
 			resolved.target,
-			resolved.input,
+			nativeInput,
 			withAbortSignal(activeSignal, context),
 		);
 		pending.add(call);
