@@ -2,7 +2,6 @@ import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import {
 	CodeIcon,
 	EditSquareIcon,
-	ForumIcon,
 	HomeIcon,
 	homePath,
 	PersonIcon,
@@ -94,17 +93,6 @@ export function DesktopNav() {
 	return (
 		<nav aria-label={coreT("title")} className={styles["leftNav"]}>
 			<div className={styles["leftNavInner"]}>
-				<button
-					aria-label={coreT("title")}
-					className={styles["brandMark"]}
-					onClick={() => go({ kind: "home" })}
-					title={coreT("title")}
-					type="button"
-				>
-					<ForumIcon />
-					<span className={styles["brandText"]}>{coreT("title")}</span>
-				</button>
-
 				<div className={styles["navList"]}>
 					{items.map((item) => (
 						<button

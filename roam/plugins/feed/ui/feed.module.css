@@ -42,30 +42,6 @@
 	block-size: 100%;
 }
 
-.brandMark {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	gap: 10px;
-	border: none;
-	background: transparent;
-	color: var(--semantic-color-text-primary);
-	font: var(--semantic-typography-heading-app-4);
-	padding: 10px 12px;
-	border-radius: var(--semantic-dimension-radius-full);
-	cursor: pointer;
-	align-self: flex-start;
-	transition: background 120ms ease;
-}
-
-.brandMark:hover {
-	background: var(--semantic-color-background-fill-ghost-hover);
-}
-
-.brandText {
-	font-weight: 700;
-}
-
 .navList {
 	display: flex;
 	flex-direction: column;
@@ -801,14 +777,12 @@
 	}
 
 	.navLabel,
-	.brandText,
 	.composePillLabel,
 	.navMeMeta,
 	.rightRail {
 		display: none;
 	}
 
-	.brandMark,
 	.navItem {
 		align-self: center;
 		inline-size: 46px;
