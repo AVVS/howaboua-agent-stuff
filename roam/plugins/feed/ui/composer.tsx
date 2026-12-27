@@ -1,4 +1,4 @@
-import { Button, Input, Switch, TextArea } from "@earendil-works/elanor-react";
+import { Button, Input, Switch } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	AddIcon,
@@ -30,7 +30,7 @@ import { messages } from "../messages.ts";
 import { ActorAvatar } from "./avatar.tsx";
 import { useFeed } from "./context.tsx";
 import { readFileAsBase64 } from "./format.ts";
-import { CardIcon, PollIcon } from "./icons.tsx";
+import { PollIcon } from "./icons.tsx";
 import { webMessages } from "./messages.ts";
 import styles from "./composer.module.css";
 import { FeedDraftSlot } from "./slots.ts";
@@ -90,10 +90,6 @@ export function Composer({
 	const [pollOptions, setPollOptions] = useState<string[]>(["", ""]);
 	const [pollMulti, setPollMulti] = useState(false);
 
-	const [cardOpen, setCardOpen] = useState(false);
-	const [cardTitle, setCardTitle] = useState("");
-	const [cardCode, setCardCode] = useState("");
-
 	const [scopeGlobal, setScopeGlobal] = useState(workspace === null);
 	const [caret, setCaret] = useState(0);
 	const [dragging, setDragging] = useState(false);
@@ -104,7 +100,6 @@ export function Composer({
 		text.length > 0 ||
 		media.length > 0 ||
 		pollOpen ||
-		cardOpen ||
 		Boolean(quoteOf);
 
 	const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -266,21 +261,10 @@ export function Composer({
 		};
 	}, [pollOpen, pollQuestion, pollOptions, pollMulti]);
 
-	const builtCard = useMemo(() => {
-		if (!cardOpen || !cardCode.trim()) return null;
-		return {
-			code: cardCode.trim(),
-			...(cardTitle.trim() ? { title: cardTitle.trim() } : {}),
-		};
-	}, [cardOpen, cardCode, cardTitle]);
-
 	const canSubmit =
 		!submitAction.pending &&
 		!uploadAction.pending &&
-		(text.trim().length > 0 ||
-			media.length > 0 ||
-			builtPoll !== null ||
-			builtCard !== null);
+		(text.trim().length > 0 || media.length > 0 || builtPoll !== null);
 
 	const submit = async () => {
 		if (!canSubmit) return;
@@ -293,7 +277,6 @@ export function Composer({
 					...(quoteOf ? { quoteOf: quoteOf.id } : {}),
 					...(media.length > 0 ? { media: media.map((m) => m.ref) } : {}),
 					...(builtPoll ? { poll: builtPoll } : {}),
-					...(builtCard ? { card: builtCard } : {}),
 				},
 				ctx,
 			),
@@ -306,9 +289,6 @@ export function Composer({
 			setPollQuestion("");
 			setPollOptions(["", ""]);
 			setPollMulti(false);
-			setCardOpen(false);
-			setCardTitle("");
-			setCardCode("");
 			notifyChanged();
 			onPosted?.(res.value);
 		}
@@ -501,33 +481,6 @@ export function Composer({
 					</div>
 				) : null}
 
-				{cardOpen ? (
-					<div className={styles["attachmentBox"]}>
-						<div className={styles["attachmentHead"]}>
-							<Input
-								aria-label={t("cardTitle")}
-								onChange={(event) => setCardTitle(event.currentTarget.value)}
-								placeholder={t("cardTitle")}
-								value={cardTitle}
-							/>
-							<TipIconButton
-								label={t("removeCard")}
-								onClick={() => setCardOpen(false)}
-							>
-								<CloseIcon />
-							</TipIconButton>
-						</div>
-						<TextArea
-							aria-label={t("cardCode")}
-							monospace
-							onChange={(event) => setCardCode(event.currentTarget.value)}
-							placeholder={t("cardCode")}
-							rows={4}
-							value={cardCode}
-						/>
-					</div>
-				) : null}
-
 				{quoteOf ? (
 					<div className={styles["quotePreview"]}>
 						<span className={styles["mentionName"]}>{quoteOf.author.name}</span>
@@ -566,14 +519,6 @@ export function Composer({
 								onClick={() => setPollOpen((v) => !v)}
 							>
 								<PollIcon />
-							</TipIconButton>
-							<TipIconButton
-								aria-pressed={cardOpen}
-								className={styles["toolBtn"]}
-								label={t("addCard")}
-								onClick={() => setCardOpen((v) => !v)}
-							>
-								<CardIcon />
 							</TipIconButton>
 							{workspace ? (
 								<button
