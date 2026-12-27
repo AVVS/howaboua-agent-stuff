@@ -13,6 +13,7 @@ import type { ToolExecutionApi } from "@earendil-works/pi-roam/v1/worker";
 import { Host, Runtime } from "psychoscript";
 import type { ShellSessions } from "../shell/sessions.ts";
 import type { CellOutput } from "./cell-output.ts";
+import { watchHumanSteer } from "./human-steer.ts";
 import {
 	cellRuntimeOptions,
 	outputGlobals,
@@ -93,6 +94,7 @@ export async function waitForShell(
 ) {
 	const unknown = new Error("Unknown cell_id: " + id);
 	if (!shells || !/^\d+$/.test(id)) throw unknown;
+	const steer = watchHumanSteer(api, context);
 	const result = await shells
 		.invoke(
 			"write_stdin",
@@ -103,7 +105,9 @@ export async function waitForShell(
 			},
 			api,
 			context.abortSignal ?? new AbortController().signal,
+			steer.received,
 		)
+		.finally(steer.stop)
 		.catch((error: unknown) => {
 			context.abortSignal?.throwIfAborted();
 			throw new Error(unknown.message, { cause: error });
@@ -140,13 +144,15 @@ export const waitForCell = async (
 	try {
 		if (context.abortSignal?.aborted) cancel();
 		context.abortSignal?.throwIfAborted();
-		finished = await Promise.race([
+		const outcome = await Promise.race([
 			cell.done.then(() => true),
+			cell.tools.humanSteer,
 			delay(yieldMs, false, { signal: timeout.context.abortSignal }),
 		]);
+		finished = outcome === true;
 		// Check before detaching: new calls pause until the next wait.
 		if (
-			!finished &&
+			outcome === false &&
 			cell.evaluating &&
 			!cell.tools.hasPendingCalls &&
 			!cell.controller.signal.aborted

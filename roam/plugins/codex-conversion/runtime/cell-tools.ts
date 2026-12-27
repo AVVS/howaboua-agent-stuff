@@ -20,6 +20,7 @@ export type CellToolSettings = {
 	toolExposure: ToolExposure;
 };
 import { ExecutionMetadata } from "./execution-metadata.ts";
+import { watchHumanSteer } from "./human-steer.ts";
 import { shellContracts } from "../shell/command.ts";
 import type { ShellCheck } from "../shell-check.ts";
 import type { ShellSessions } from "../shell/sessions.ts";
@@ -54,6 +55,7 @@ type Invocation = {
 	readonly api: ToolExecutionApi;
 	readonly context: Context;
 	readonly pending: Set<Promise<unknown>>;
+	readonly steer: ReturnType<typeof watchHumanSteer>;
 };
 
 // Durable owns nested calls only until their parent execute() returns. Stop admitting
@@ -127,8 +129,18 @@ export class CellTools {
 		this.#initial ??= current;
 		for (const [name, id] of current)
 			if (this.identity(name) !== id) this.#catalog.delete(name);
-		this.#invocation = { api, context, pending: new Set() };
+		this.#invocation = {
+			api,
+			context,
+			pending: new Set(),
+			steer: watchHumanSteer(api, context),
+		};
 		this.#ready.resolve();
+	}
+
+	get humanSteer() {
+		if (!this.#invocation) throw new Error("No active cell invocation");
+		return this.#invocation.steer.received;
 	}
 
 	get hasPendingCalls() {
@@ -141,7 +153,10 @@ export class CellTools {
 		this.#ready = Promise.withResolvers<void>();
 		this.#draining = true;
 		try {
-			if (current) await Promise.allSettled(current.pending);
+			if (current) {
+				await Promise.allSettled(current.pending);
+				await current.steer.stop();
+			}
 		} finally {
 			this.#draining = false;
 		}
@@ -233,9 +248,8 @@ export class CellTools {
 	async #checkedShell(
 		name: string,
 		input: JsonObject,
-		api: ToolExecutionApi,
+		{ api, context, steer }: Invocation,
 		signal: AbortSignal,
-		context: Context,
 	) {
 		for (const { applies, tool } of this.#settings().shellChecks) {
 			if (!applies(name, input)) continue;
@@ -252,7 +266,7 @@ export class CellTools {
 					"This command isn't allowed. Nothing ran.",
 			);
 		}
-		return this.#shells.invoke(name, input, api, signal);
+		return this.#shells.invoke(name, input, api, signal, steer.received);
 	}
 
 	async invoke(name: string, args: readonly unknown[], signal: AbortSignal) {
@@ -288,7 +302,12 @@ export class CellTools {
 				envId: api.env?.id,
 				cwd: api.env?.cwd,
 			});
-			const call = this.#checkedShell(name, input, api, activeSignal, context);
+			const call = this.#checkedShell(
+				name,
+				input,
+				this.#invocation,
+				activeSignal,
+			);
 			pending.add(call);
 			try {
 				const result = await call;

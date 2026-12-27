@@ -13,3 +13,5 @@
 **FIXES**
 
 - PCC no longer asks bots to rename their home chat after the first task.
+- Steering during `exec` or `wait` lets the agent see your message sooner. Running commands keep their session IDs and output. Follow-ups still wait for the turn to end.
+- PCC now tells agents that messages to subagents steer their next step. Waiting for a reply doesn’t speed up delivery.
