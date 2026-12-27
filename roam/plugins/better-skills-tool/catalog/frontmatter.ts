@@ -1,5 +1,8 @@
 import { parse } from "yaml";
-import type { SkillDocument } from "../shared/skill-validation.ts";
+import {
+	InvalidSkillDocument,
+	type SkillDocument,
+} from "../shared/skill-validation.ts";
 
 export function parseSkillDocument(
 	content: string,
@@ -9,23 +12,25 @@ export function parseSkillDocument(
 		.replace(/^\uFEFF/, "")
 		.replace(/\r\n?/g, "\n")
 		.split("\n");
-	if (lines[0] !== "---") throw new Error(`${label}: missing YAML frontmatter`);
+	if (lines[0] !== "---")
+		throw new InvalidSkillDocument(`${label}: missing YAML frontmatter`);
 	const end = lines.findIndex(
 		(line, index) => index > 0 && (line === "---" || line === "..."),
 	);
-	if (end < 0) throw new Error(`${label}: unterminated YAML frontmatter`);
+	if (end < 0)
+		throw new InvalidSkillDocument(`${label}: unterminated YAML frontmatter`);
 
 	let fields: unknown;
 	try {
 		fields = parse(lines.slice(1, end).join("\n"));
 	} catch (error) {
-		throw new Error(
+		throw new InvalidSkillDocument(
 			`${label}: ${error instanceof Error ? error.message : String(error)}`,
 			{ cause: error },
 		);
 	}
 	if (!fields || typeof fields !== "object" || Array.isArray(fields))
-		throw new Error(`${label}: expected a YAML mapping`);
+		throw new InvalidSkillDocument(`${label}: expected a YAML mapping`);
 
 	return {
 		frontmatter: {

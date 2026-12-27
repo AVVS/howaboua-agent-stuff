@@ -14,6 +14,7 @@ export interface SkillFiles {
 	exists(path: string): Promise<boolean>;
 	text(path: string): Promise<string>;
 	document(path: string, label: string): Promise<SkillDocument>;
+	invalidSkill?(path: string, problem: string): void;
 	canonical(path: string): Promise<string>;
 	optionalCanonical(path: string): Promise<string | undefined>;
 	entries(path: string): Promise<SkillEntry[]>;

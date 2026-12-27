@@ -1,5 +1,5 @@
 import { relative, visibleEntries, type SkillFiles } from "./skill-files.ts";
-import { validateSkill } from "./skill-validation.ts";
+import { InvalidSkillDocument, validateSkill } from "./skill-validation.ts";
 
 const SKILL_FILENAME = "SKILL.md";
 
@@ -42,24 +42,31 @@ async function loadSkill(
 ): Promise<CatalogSkill | null | undefined> {
 	const path = await files.join(directory, SKILL_FILENAME);
 	if (!(await files.exists(path))) return undefined;
-	const document = await files.document(path, packageName);
-	const folder = packageName.split("/").at(-1) ?? "";
-	const name = document.frontmatter.name || folder;
-	if (document.frontmatter.disableModelInvocation) {
-		if (name) hiddenNames.add(name);
+	try {
+		const document = await files.document(path, packageName);
+		const folder = packageName.split("/").at(-1) ?? "";
+		const name = document.frontmatter.name || folder;
+		if (document.frontmatter.disableModelInvocation) {
+			if (name) hiddenNames.add(name);
+			return null;
+		}
+		const skill = {
+			name,
+			description: document.frontmatter.description ?? "",
+			packageName,
+			category,
+			directory,
+			path,
+			body: document.body,
+		};
+		validateSkill(skill);
+		return skill;
+	} catch (error) {
+		if (!(error instanceof InvalidSkillDocument) || !files.invalidSkill)
+			throw error;
+		files.invalidSkill(path, error.message);
 		return null;
 	}
-	const skill = {
-		name,
-		description: document.frontmatter.description ?? "",
-		packageName,
-		category,
-		directory,
-		path,
-		body: document.body,
-	};
-	validateSkill(skill);
-	return skill;
 }
 
 async function discoverDirectoryCatalog(

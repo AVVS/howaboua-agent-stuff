@@ -239,6 +239,11 @@ export default defineFacet((host, self) => {
 					);
 					return {
 						output: [{ type: "text" as const, text: output }],
+						diagnostics: files.problems.map((message) => ({
+							severity: "warn" as const,
+							code: "invalid_skill",
+							message,
+						})),
 						structuredOutput: output as JsonValue,
 						details: { skillReads } as JsonValue,
 					};
