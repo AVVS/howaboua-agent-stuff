@@ -14,7 +14,12 @@ import {
 import { CardsKind } from "../contract.ts";
 import { MAX_REFS } from "../entities.ts";
 import { CardShown, GuideRead } from "../plugin.ts";
-import { SharedItems } from "../shared-state.ts";
+import {
+	SharedChoice,
+	SharedItems,
+	SharedNumber,
+	validSharedNumber,
+} from "../shared-state.ts";
 import { checkCard } from "./check-card.ts";
 import { bindEntities, entityGuide } from "./entities.ts";
 import { asPart, guideFor, type Part } from "./guide.ts";
@@ -31,6 +36,13 @@ import {
 export const DRAW_TOOL = agentTool(CardsKind.name, "draw");
 const PAGE = 32;
 
+function labelsFor(labels: string[], problems: string[]) {
+	const trimmed = labels.map((label) => label.trim());
+	if (trimmed.includes("") || new Set(trimmed).size !== trimmed.length)
+		problems.push("Use distinct, nonblank checklist items and choice options.");
+	return trimmed;
+}
+
 export const drawTool = defineTool({
 	name: DRAW_TOOL,
 	description: DRAW,
@@ -39,31 +51,50 @@ export const drawTool = defineTool({
 		card: opt(described(str({ min: 1, max: 60_000 }), CARD)),
 		refs: opt(arr(str(), { min: 1, max: MAX_REFS })),
 		shared: opt(SharedItems),
+		sharedChoice: opt(SharedChoice),
+		sharedNumber: opt(SharedNumber),
 	}),
 	structuredOutputSchema: str(),
-	async execute({ card, parts, refs, shared }, api, context) {
+	async execute(
+		{ card, parts, refs, shared, sharedChoice, sharedNumber },
+		api,
+		context,
+	) {
 		if (card !== undefined) {
 			const problems = checkCard(card);
-			const labels = shared?.map((label) => label.trim());
-			if (
-				labels &&
-				(labels.includes("") || new Set(labels).size !== labels.length)
-			)
-				problems.push("Use distinct, nonblank shared checklist labels.");
+			const labels = shared && labelsFor(shared, problems);
+			const choice = sharedChoice && {
+				label: sharedChoice.label.trim(),
+				options: labelsFor(sharedChoice.options, problems),
+			};
+			const number = sharedNumber && {
+				...sharedNumber,
+				label: sharedNumber.label.trim(),
+			};
+			if (choice?.label === "" || number?.label === "")
+				problems.push("Give each shared control a nonblank label.");
+			if (number && !validSharedNumber(number))
+				problems.push(
+					"Use min < max and a positive step. Both initial and max must be in range and on steps from min.",
+				);
 			const shown = problems.length === 0;
 			const read = await api.commit(async (tx) => {
 				if (!shown) return (await guideRead(tx, api.conversationId)).any;
 				const data = await cardData(tx, api.conversationId, card);
 				if (refs) data.refs = await bindEntities(tx, api.conversationId, refs);
 				if (labels) data.shared = labels;
+				if (choice) data.sharedChoice = choice;
+				if (number) data.sharedNumber = number;
 				await tx.appendEntry(CardShown, api.conversationId, { data });
 				return true;
 			}, context);
 			if (!shown) throw new Error(refused(problems, !read));
 			return answered(DRAWN);
 		}
-		if (refs || shared)
-			throw new Error("refs and shared go with card, not parts");
+		if (refs || shared || sharedChoice || sharedNumber)
+			throw new Error(
+				"Mention chips and shared controls go with card, not parts",
+			);
 		if (!parts) throw new Error("parts or card required");
 		const asked: Part[] = [];
 		const unknown: string[] = [];

@@ -1,6 +1,7 @@
 import { type contribute, plugin } from "@earendil-works/pi-roam/v1";
 import type { ImageRef } from "@earendil-works/pi-roam/v1/sessions";
 import type { CardEntity } from "./entities.ts";
+import type { SharedChoice, SharedNumber } from "./shared-state.ts";
 
 export const cardsPlugin = plugin("howaboua.cards");
 export type RoamFacetHost = Parameters<typeof contribute>[0];
@@ -21,6 +22,8 @@ export type CardData = {
 	images?: CardImage[];
 	refs?: CardEntity[];
 	shared?: string[];
+	sharedChoice?: SharedChoice;
+	sharedNumber?: SharedNumber;
 };
 export type CardImage = {
 	alias: string;
