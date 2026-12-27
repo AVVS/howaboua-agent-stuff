@@ -8,9 +8,11 @@ import { CardsKind } from "./contract.ts";
 import { cardsPlugin } from "./plugin.ts";
 import { PccToolPresentation } from "./shared/tool-presentation.ts";
 import { DRAW_TOOL, drawTool } from "./worker/draw-tool.ts";
+import { serveSharedCards } from "./worker/shared-state.ts";
 import { DESCRIPTION, STANDING } from "./worker/tool-copy.ts";
 
 export default defineFacet((host, self) => {
+	serveSharedCards(host);
 	// A card is full of quotes and dollar signs, which a cell would need escaped.
 	contribute(host, cardsPlugin.id("pcc-tools"), (part) => {
 		part.contribute(PccToolPresentation, {
