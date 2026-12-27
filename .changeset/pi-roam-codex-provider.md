@@ -10,7 +10,8 @@
 
 - Another agent can send `/persistent <task>` to use Persistent for one turn, even in a reply. Your chat's Persistent setting stays as you left it.
 - Other Roam plugins can read and switch Persistent mode when the Codex provider offers it.
-- Choose **Codex Fast mode** for a project or a single session, including its subagents. Your ChatGPT account’s settings still apply unless you override them.
+- Type `/fast` to turn Fast mode on or off for just the session you're in, including its subagents. A bolt by the model picker shows while it's on.
+- Choose **Codex Fast mode** per model for a project or a single session. Your ChatGPT account’s settings still apply unless you override them. Thanks @PurpleMyst.
 
 **FIXES**
 

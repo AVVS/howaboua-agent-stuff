@@ -232,11 +232,16 @@ export type OpenAIResponsesId = IdOf<typeof OpenAIResponsesKind>;
 /** A Howaboua Codex provider thing's id schema. */
 export const OpenAIResponsesId = str<OpenAIResponsesId>();
 
-const fastTarget = { provider: OpenAIResponsesId, family: FastFamily };
-export const FastRules = arr(obj({ ...fastTarget, tier: FastTier }));
+export const FastRules = arr(
+	obj({ provider: OpenAIResponsesId, family: FastFamily, tier: FastTier }),
+);
 export type FastRules = Static<typeof FastRules>;
-/** A null tier removes the rule, leaving this family on the account default. */
-export const FastChange = obj({ ...fastTarget, tier: nullable(FastTier) });
+/** `all` changes every family at once. A null tier removes the rule, leaving the family on the account default. */
+export const FastChange = obj({
+	provider: OpenAIResponsesId,
+	family: oneOf("astra", "sol", "terra", "luna", "other", "all"),
+	tier: nullable(FastTier),
+});
 export type FastChange = Static<typeof FastChange>;
 
 /** The nearest policy applies as a whole, across the session's conversations. */

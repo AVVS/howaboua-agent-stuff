@@ -18,6 +18,7 @@ import { persistent } from "./persistent/contract.ts";
 import { openaiResponsesPlugin } from "./plugin.ts";
 import { CodexUsageLine } from "./quota/footer.tsx";
 import { AccountSettings } from "./settings/account.tsx";
+import { fastCommand } from "./settings/fast-command.tsx";
 import { FastMake, FastSettings } from "./settings/fast-mode.tsx";
 import { OtherProvidersSettings } from "./settings/other-providers.tsx";
 import { persistentControl } from "./shared/roam-persistent/web.tsx";
@@ -25,6 +26,7 @@ import { ResponsesMake } from "./sign-in.tsx";
 
 export default defineFacet((host, self) => {
 	persistentControl(host, self, openaiResponsesPlugin, persistent);
+	fastCommand(host, self);
 	composerPart(self, {
 		slot: "below",
 		part: openaiResponsesPlugin.id("usage"),

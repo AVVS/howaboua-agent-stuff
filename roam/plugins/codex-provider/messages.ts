@@ -113,6 +113,11 @@ export const messages = openaiResponsesPlugin.messages({
 			"Add a Howaboua Codex subscription to choose Fast mode here.",
 		fastRemove: (account: string, family: string) =>
 			"Remove rule for account " + account + " · " + family,
+		fastCommandHint: "Fast mode for this session: on, off or ultrafast",
+		fastCommandUsage: "Use /fast, /fast on, /fast off or /fast ultrafast.",
+		fastPriorityOn: "Fast mode on",
+		fastUltrafastOn: "Ultrafast on",
+		fastTurnOff: "Turn off Fast mode",
 		fastOff: "Off",
 		fastPriority: "Priority",
 		fastUltrafast: "Ultrafast",

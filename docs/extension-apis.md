@@ -655,7 +655,7 @@ const edit = withTicks(policy, "edit");
 if (edit) await edit.setFast({ provider, family: "astra", tier: "priority" }, ctx);
 ```
 
-Call as the person editing the policy. Each rule needs Edit on the matching Howaboua Codex subscription (`provider` is its Thing ID). `setFast` changes one family and returns the saved rules. Use `off`, `priority` or `ultrafast`. Send `null` to remove a rule, even for an account that’s gone. Missing rules follow the account, not a second policy. GPT-6.3 Astra uses Priority for Ultrafast.
+Call as the person editing the policy. Each rule needs Edit on the matching Howaboua Codex subscription (`provider` is its Thing ID). `setFast` changes one family, or every family with `all`, and returns the saved rules. Use `off`, `priority` or `ultrafast`. Send `null` to remove a rule, even for an account that’s gone. Missing rules follow the account, not a second policy. GPT-6.3 Astra uses Priority for Ultrafast.
 
 The session worker needs Use on both Things. Each generation reads the current choice before preparing its request. A change can affect the next request in the same turn, never one already sent. API and custom routes, cache refreshes and compaction keep their existing settings.
 

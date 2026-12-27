@@ -29,7 +29,9 @@ Then pick the new **Codex** or **API** entry in the model picker. Rename it if y
 
 ### Fast mode for one session
 
-For a ChatGPT subscription, open **Codex Fast mode** in the session’s settings and choose **Override here**. Pick a tier for the account and model family. The next request uses it, including requests from subagents and forks in that session.
+With a ChatGPT subscription, type `/fast` to turn it on or off for the session you’re in. `/fast on`, `/fast off` and `/fast ultrafast` pick directly. It covers every Codex model on that account, counts for subagents too and doesn’t start a turn. A bolt next to the model picker shows while it’s on. Press it to turn it off.
+
+To choose per model, open **Codex Fast mode** in the session’s settings and choose **Override here**. Pick a tier for the account and model family. The next request uses it, including requests from subagents and forks in that session.
 
 You can also set rules in Global or a project. The nearest set wins. **Override here** starts with a copy. **Account default** follows the account again, even if the project chose a different tier.
 
