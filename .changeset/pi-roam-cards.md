@@ -4,7 +4,7 @@
 
 **BREAKING**
 
-- Saved card fields and ticks reset once after this update. Fill them in again so each person using the same browser has a separate draft.
+- This update neither restores nor deletes old card drafts because the browser didn’t record who saved them. Fill in your fields and ticks again to save a separate draft for your account.
 
 **FEATURES**
 
