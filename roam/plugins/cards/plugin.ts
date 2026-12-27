@@ -1,5 +1,6 @@
 import { type contribute, plugin } from "@earendil-works/pi-roam/v1";
 import type { ImageRef } from "@earendil-works/pi-roam/v1/sessions";
+import type { CardEntity } from "./entities.ts";
 
 export const cardsPlugin = plugin("howaboua.cards");
 export type RoamFacetHost = Parameters<typeof contribute>[0];
@@ -15,7 +16,12 @@ export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 export const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
 
 /** A card in the conversation. The agent knows it from its own call. */
-export type CardData = { card: string; images?: CardImage[] };
+export type CardData = {
+	card: string;
+	images?: CardImage[];
+	refs?: CardEntity[];
+	shared?: string[];
+};
 export type CardImage = {
 	alias: string;
 	ref: Extract<ImageRef, { kind: "entry" }>;

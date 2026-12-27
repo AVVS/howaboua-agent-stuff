@@ -5,6 +5,8 @@
 **FEATURES**
 
 - Cards can show recent images from the chat. Ask for a side-by-side comparison or a gallery you can pick from.
+- Cards can include recent mentions and attached files from the chat.
+- Ask for a shared checklist to see each other's ticks. Ordinary checklists stay local.
 
 **FIXES**
 

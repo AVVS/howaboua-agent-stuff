@@ -5,3 +5,4 @@
 - Track new parts with `GuideRead` since the last `head`. A cell can discard its result, so a request with no new parts must recover the basics and requested parts. Refresh image choices on every Image request.
 - Keep the page sandboxed without `allow-same-origin`. An agent writes what runs in it. No network loads: an address could carry the chat out. Only `say` and `open` act for the person, and only right after their click.
 - Bind Image aliases to visible chat images at draw time. Recheck the viewer's feed before reading bytes: raw messages can include hidden mention expansions. Keep Blob URLs inside the frame, out of card state. Never let the frame request files or image references.
+- Refresh Entity aliases on every request. Bind them to mention positions at draw time and resolve against the viewer's feed. Only the host renders mention chips and shared checklists. Never pass their data or actions through the frame. Share ticks only, never card variables.

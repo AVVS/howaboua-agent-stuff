@@ -12,8 +12,11 @@ import {
 	defineTool,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { CardsKind } from "../contract.ts";
+import { MAX_REFS } from "../entities.ts";
 import { CardShown, GuideRead } from "../plugin.ts";
+import { SharedItems } from "../shared-state.ts";
 import { checkCard } from "./check-card.ts";
+import { bindEntities, entityGuide } from "./entities.ts";
 import { asPart, guideFor, type Part } from "./guide.ts";
 import { cardData, imageGuide } from "./images.ts";
 import {
@@ -34,22 +37,33 @@ export const drawTool = defineTool({
 	parameters: obj({
 		parts: opt(described(arr(str()), PARTS)),
 		card: opt(described(str({ min: 1, max: 60_000 }), CARD)),
+		refs: opt(arr(str(), { min: 1, max: MAX_REFS })),
+		shared: opt(SharedItems),
 	}),
 	structuredOutputSchema: str(),
-	async execute({ card, parts }, api, context) {
+	async execute({ card, parts, refs, shared }, api, context) {
 		if (card !== undefined) {
 			const problems = checkCard(card);
+			const labels = shared?.map((label) => label.trim());
+			if (
+				labels &&
+				(labels.includes("") || new Set(labels).size !== labels.length)
+			)
+				problems.push("Use distinct, nonblank shared checklist labels.");
 			const shown = problems.length === 0;
 			const read = await api.commit(async (tx) => {
-				if (shown)
-					await tx.appendEntry(CardShown, api.conversationId, {
-						data: await cardData(tx, api.conversationId, card),
-					});
-				return shown || (await guideRead(tx, api.conversationId)).any;
+				if (!shown) return (await guideRead(tx, api.conversationId)).any;
+				const data = await cardData(tx, api.conversationId, card);
+				if (refs) data.refs = await bindEntities(tx, api.conversationId, refs);
+				if (labels) data.shared = labels;
+				await tx.appendEntry(CardShown, api.conversationId, { data });
+				return true;
 			}, context);
 			if (!shown) throw new Error(refused(problems, !read));
 			return answered(DRAWN);
 		}
+		if (refs || shared)
+			throw new Error("refs and shared go with card, not parts");
 		if (!parts) throw new Error("parts or card required");
 		const asked: Part[] = [];
 		const unknown: string[] = [];
@@ -64,6 +78,8 @@ export const drawTool = defineTool({
 			const guide = [guideFor(asked, read)];
 			if (asked.includes("Image"))
 				guide.push(await imageGuide(tx, api.conversationId));
+			if (asked.includes("Entity"))
+				guide.push(await entityGuide(tx, api.conversationId));
 			await tx.appendEntry(GuideRead, api.conversationId, {
 				data: { parts: asked },
 			});
