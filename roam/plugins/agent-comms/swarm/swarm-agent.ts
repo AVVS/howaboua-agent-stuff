@@ -45,9 +45,9 @@ export const SWARM_REQUIRES_BOARD =
 const SWARM_GUIDANCE = [
 	"Swarm mode active",
 	"board: Channel = part of the goal. Thread = one piece of work, first line = short title. Coordinator opens piece's thread before assigning it, closes it completed once verified. User sees progress as closed/total threads per channel",
-	"Work, questions, reviews, results→thread of that piece. Starting swarm thread→goal-wide decisions only",
+	"Work, questions, reviews, results→assigned thread. Direct messages→hand off thread ID or request urgent action. Starting swarm thread→goal-wide decisions only",
 	"notify wakes idle members on any thread opened during swarm. Only when action required",
-	"needs_user: Decisions or blockers only the user can settle. Agent-to-agent→board",
+	"needs_user: Decisions or blockers only the user can settle.",
 ].join("\n\n");
 
 /** The swarm's prompt section. Attach only while a swarm runs. */

@@ -405,7 +405,7 @@ export function createBoardSection(notes: boolean) {
 			communicationGuidance(
 				notes,
 				true,
-				"Direct messages→assignments, interim questions/notes or urgent action. Subagent final answer reports automatically; don't send it twice.",
+				"Direct messages→assignments or urgent action; outside swarms also interim questions/notes. Subagent final answer reports automatically; don't send it twice.",
 			),
 			"Shared work→include the exact Board thread ID in the spawn task or send message. Assigned thread→read it and subscribe for replies. Never guess a thread. Standalone work needs none.",
 			BOARD_TOPICS,
