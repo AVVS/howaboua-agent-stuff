@@ -30,11 +30,7 @@ import {
 	GitHubWatchSettingsKind,
 } from "./contract.ts";
 import { githubWatchPlugin } from "./plugin.ts";
-import {
-	WATCH_DESCRIPTION,
-	WATCH_PR_GUIDANCE,
-	WATCH_USAGE,
-} from "./shared/tool-copy.ts";
+import { WATCH_DESCRIPTION, WATCH_USAGE } from "./shared/tool-copy.ts";
 
 export default defineFacet((host, _self) => {
 	let current: HeldThing<typeof GitHubWatchSettingsKind> | undefined;
@@ -84,7 +80,9 @@ export default defineFacet((host, _self) => {
 			};
 			const watchTool = defineTool({
 				name: agentTool(GitHubWatchSettingsKind.name, "github-watch"),
-				description: WATCH_DESCRIPTION + ". " + WATCH_PR_GUIDANCE,
+				description:
+					"Watch PR and Actions run URLs separately, then read details with gh without polling. " +
+					WATCH_DESCRIPTION,
 				parameters: obj({
 					action: opt(oneOf("watch", "status", "cancel")),
 					thread: opt(str()),
