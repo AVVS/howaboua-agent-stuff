@@ -21,7 +21,11 @@ export function pccShellTargets(
 			Array.isArray(call) ||
 			call["name"] !== "exec_command" ||
 			call["failed"] !== false ||
-			call["exitCode"] !== 0 ||
+			// A running command can finish automatically without another tool call.
+			// Check its literal paths at launch, before the agent continues working.
+			(call["exitCode"] !== 0 &&
+				(call["exitCode"] !== undefined ||
+					typeof call["sessionId"] !== "number")) ||
 			call["envId"] !== env.id ||
 			call["cwd"] !== env.cwd ||
 			typeof call["cmd"] !== "string"
