@@ -4,15 +4,18 @@ import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	ErrorLine,
 	useHeld,
+	useMe,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import type { EntryRendererProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useRef, useState } from "react";
 import { messages } from "../messages.ts";
 import type { CardData } from "../plugin.ts";
+import { CardEntities } from "./card-entities.tsx";
 import { CardFrame } from "./card-frame.tsx";
 import styles from "./cards.module.css";
 import { rendererCode } from "./renderer-code.ts";
+import { SharedChecklist } from "./shared-checklist.tsx";
 
 const NO_FIELDS = [] as const;
 
@@ -29,9 +32,17 @@ export function CardEntry({
 	const [error, setError] = useState<string>();
 	const talk = useHeld(AgentConversation, { session, conversation }, NO_FIELDS);
 	const send = talk.kind === "ready" ? talk.held.can.send : undefined;
-	const images = entry.data.images;
-	const read =
-		images?.length && talk.kind === "ready" ? talk.held.can.read : undefined;
+	const { images, refs, shared } = entry.data;
+	const me = useMe();
+	const viewer = me?.kind === "person" ? me.person : me?.session;
+	const id = JSON.stringify([
+		me?.kind,
+		viewer,
+		session,
+		conversation,
+		committed?.id,
+	]);
+	const read = talk.kind === "ready" ? talk.held.can.read : undefined;
 
 	useEffect(() => {
 		const element = place.current;
@@ -78,20 +89,34 @@ export function CardEntry({
 	};
 	return (
 		<div className={styles["place"]} ref={place}>
-			{code && committed && !(images?.length && talk.kind === "loading") && (
-				<CardFrame
-					card={entry.data.card}
-					images={images}
-					read={read}
-					code={code}
-					host={{
-						say,
-						failed: (reason) => setError(`${t("failed")} ${reason}`),
-					}}
-					id={`${session}:${committed.id}`}
-					title={t("card")}
+			{code &&
+				committed &&
+				me &&
+				!(images?.length && talk.kind === "loading") && (
+					<CardFrame
+						key={id}
+						card={entry.data.card}
+						images={images}
+						read={images?.length ? read : undefined}
+						code={code}
+						host={{
+							say,
+							failed: (reason) => setError(`${t("failed")} ${reason}`),
+						}}
+						id={id}
+						title={t("card")}
+					/>
+				)}
+			{seen && committed && refs?.length && read ? (
+				<CardEntities refs={refs} read={read} />
+			) : null}
+			{seen && committed && shared?.length ? (
+				<SharedChecklist
+					key={`shared:${id}`}
+					address={{ session, conversation, entry: committed.id }}
+					items={shared}
 				/>
-			)}
+			) : null}
 			{error !== undefined && <ErrorLine text={error} />}
 		</div>
 	);
