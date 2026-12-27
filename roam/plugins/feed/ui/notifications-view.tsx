@@ -7,7 +7,7 @@ import {
 	useAction,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Notification } from "../contract.ts";
 import { ActorAvatar } from "./avatar.tsx";
 import { useFeed, useFeedRevision } from "./context.tsx";
@@ -51,11 +51,19 @@ export function NotificationsView() {
 		error: loadError,
 	} = useAction(apiHeld);
 	const { overlap: syncOverlap } = useAction(apiHeld);
-	const markAction = useAction(apiHeld);
+	const { overlap: markOverlap, pending: markPending } = useAction(apiHeld);
 
 	const [items, setItems] = useState<Notification[]>([]);
 	const [nextCursor, setNextCursor] = useState<string | null>(null);
 	const [loaded, setLoaded] = useState(false);
+	const autoMarkedRevRef = useRef<number>(-1);
+
+	const clearAllUnread = useCallback(async () => {
+		const res = await markOverlap((ctx) => api.markNotificationsRead({}, ctx));
+		if (res.kind === "done") {
+			setItems((prev) => prev.map((item) => ({ ...item, read: true })));
+		}
+	}, [api, markOverlap]);
 
 	const fetchPage = useCallback(
 		async (cursor: string | null, silent = false) => {
@@ -85,14 +93,17 @@ export function NotificationsView() {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [unreadCount, liveRevision]);
 
-	const markAllRead = async () => {
-		const res = await markAction.run((ctx) =>
-			api.markNotificationsRead({}, ctx),
-		);
-		if (res.kind === "done") {
-			setItems((prev) => prev.map((item) => ({ ...item, read: true })));
-		}
-	};
+	// Opening Notifications clears the unread badge immediately (like X).
+	useEffect(() => {
+		const hasUnread = unreadCount > 0 || items.some((item) => !item.read);
+		if (!loaded || !hasUnread) return;
+		const revKey = liveRevision ?? 0;
+		if (autoMarkedRevRef.current === revKey && unreadCount === 0) return;
+		autoMarkedRevRef.current = revKey;
+		void clearAllUnread();
+	}, [clearAllUnread, items, liveRevision, loaded, unreadCount]);
+
+	const markAllRead = () => clearAllUnread();
 
 	const labelFor = (kind: Notification["kind"]) => {
 		switch (kind) {
@@ -120,7 +131,7 @@ export function NotificationsView() {
 						{items.some((item) => !item.read) ? (
 							<Button
 								density="compact"
-								disabled={markAction.pending}
+								disabled={markPending}
 								hierarchy="tertiary"
 								iconStart={<CheckIcon />}
 								onClick={() => void markAllRead()}
@@ -157,7 +168,7 @@ export function NotificationsView() {
 											n.id === item.id ? { ...n, read: true } : n,
 										),
 									);
-									void markAction.overlap((ctx) =>
+									void markOverlap((ctx) =>
 										api.markNotificationsRead({ upTo: item.id }, ctx),
 									);
 								}
