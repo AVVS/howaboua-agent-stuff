@@ -83,6 +83,7 @@ import {
 	createNeedsUserTool,
 	createSwarmDetectHook,
 	createSwarmSection,
+	SWARM_REQUIRES_BOARD,
 } from "./swarm/swarm-agent.ts";
 import { readSwarmSnapshot } from "./swarm/swarm-snapshot.ts";
 import {
@@ -122,6 +123,8 @@ export default defineFacet((host, self) => {
 			? withTicks(effective.ref, "use")
 			: undefined;
 	const inEffect = (thing: string) => thing === effective?.thing;
+	const boardEnabled = () =>
+		settings()?.disabled.value.includes("board") === false;
 	const notifyState = () => {
 		for (const listener of stateListeners) listener();
 	};
@@ -208,15 +211,16 @@ export default defineFacet((host, self) => {
 						taskCompletionRollover: use.taskCompletionRollover.value,
 					};
 				}, getConversation),
-				createBoardNoticeHook(getConversation),
 				createSwarmDetectHook({
 					sessionId,
+					boardEnabled,
 					getConversation,
 					onActivated: () => {
 						setSwarm(true);
 						bumpRevision();
 					},
 				}),
+				createBoardNoticeHook(sessionBoardId(sessionId), getConversation),
 			],
 		});
 
@@ -350,7 +354,7 @@ export default defineFacet((host, self) => {
 		];
 
 		// ONLY expose `needs_user` and `SWARM_GUIDANCE` when `/swarm` is active.
-		if (swarmToolsActive) {
+		if (swarmToolsActive && !disabled.includes("board")) {
 			tools.push(guarded(needsUserTool, nearest, inEffect));
 			prompt.push(swarmSection);
 		}
@@ -584,6 +588,7 @@ export default defineFacet((host, self) => {
 					let admitted = false;
 					try {
 						await coordinator.commit(async (tx) => {
+							if (!boardEnabled()) throw invalid("args", SWARM_REQUIRES_BOARD);
 							if ((await tx.doc(SwarmDoc)).swarms[boardId]?.active)
 								throw invalid("args", "A swarm is already active");
 							await startSwarmInTx(tx, {

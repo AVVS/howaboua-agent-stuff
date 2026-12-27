@@ -15,6 +15,8 @@
 
 **FIXES**
 
+- Agents can tell whether the Board has posts and which thread to follow when you delegate work.
+- Starting a swarm with the Board switched off now tells you to enable it first.
 - Agents show up in the Swarm pane as soon as they start, and it keeps itself up to date without a refresh button.
 - The Board and Notes panes keep up while many agents write at once. Notes has no refresh button anymore.
 - Text in the Swarm pane wraps instead of running over the edge.

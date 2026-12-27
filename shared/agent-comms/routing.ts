@@ -1,5 +1,9 @@
 /** Shared routing only. Each host decides when its briefing enters context. */
-export function communicationGuidance(notes: boolean, board: boolean): string {
+export function communicationGuidance(
+	notes: boolean,
+	board: boolean,
+	directMessages = "Direct messages→assignments or urgent action only",
+): string {
 	if (!notes && !board) return "";
 	const surfaces = notes && board ? "Notes/Board" : notes ? "Notes" : "Board";
 	return [
@@ -12,7 +16,7 @@ export function communicationGuidance(notes: boolean, board: boolean): string {
 			: "",
 		surfaces +
 			": Known recipient access only→link + brief outcome/blocker. Otherwise include actions, findings, open issues",
-		"Direct messages→assignments or urgent action only",
+		directMessages,
 	]
 		.filter(Boolean)
 		.join("\n");

@@ -24,6 +24,7 @@ import {
 	type Harness,
 	hook,
 	LiveDoc,
+	type Message,
 	type SubmissionId,
 	section,
 	type Tx,
@@ -401,15 +402,20 @@ export async function registerBoardMember(
 export function createBoardSection(notes: boolean) {
 	return section("board", () =>
 		[
-			communicationGuidance(notes, true),
-			"Read relevant threads. Include thread ID in assignments. " +
-				BOARD_TOPICS,
+			communicationGuidance(
+				notes,
+				true,
+				"Direct messages→assignments, interim questions/notes or urgent action. Subagent final answer reports automatically; don't send it twice.",
+			),
+			"Shared work→include the exact Board thread ID in the spawn task or send message. Assigned thread→read it and subscribe for replies. Never guess a thread. Standalone work needs none.",
+			BOARD_TOPICS,
 		].join("\n"),
 	);
 }
 
 /** Keep previews run-bound. Later runs get unread thread references, not stale steering. */
 export function createBoardNoticeHook(
+	boardId: string,
 	getConversation: (
 		id: ConversationId,
 		context: Context,
@@ -417,15 +423,39 @@ export function createBoardNoticeHook(
 ) {
 	return hook(GenerationTask, {
 		async beforeRequest(request, api, context) {
+			const agent = await api.agent(context);
+			if (
+				![...agent.callable, ...agent.tools].some(
+					(tool) => tool.name === BOARD_TOOL,
+				)
+			)
+				return;
 			const conv = await getConversation(api.conversationId, context);
 			if (!conv) return;
-			const message = await conv.commit(async (tx) => {
+			const messages = await conv.commit(async (tx) => {
 				const live = await tx.doc(LiveDoc, api.conversationId);
 				const input = live.run?.inputs[0];
 				if (!input) return;
+				const board = (await tx.doc(BoardCatalog)).boards.find(
+					(b) => b.board_id === boardId,
+				);
+				const status = board?.message_count
+					? "Shared Board available; posts present. Read task-relevant threads."
+					: "Shared Board available; posts=none.";
+				const briefing: Message[] = request.messages.some(
+					(m) => m.role === "system" && m.content === status,
+				)
+					? []
+					: [
+							{
+								role: "system" as const,
+								content: status,
+								timestamp: api.now(),
+							},
+						];
 				const notices = await tx.doc(BoardNotices, api.conversationId);
 				const entries = Object.entries(notices.pending);
-				if (entries.length === 0) return;
+				if (!briefing.length && !entries.length) return;
 				const kept: string[] = [];
 				const posts: BoardNoticePost[] = [];
 				const unread = new Map<string, Set<string>>();
@@ -452,19 +482,20 @@ export function createBoardNoticeHook(
 								[...threads].join(", "),
 						);
 				}
-				if (kept.length === 0) return;
-				const notice = {
-					role: "user" as const,
-					content: kept.join("\n"),
-					timestamp: Date.now(),
-				};
+				if (kept.length)
+					briefing.push({
+						role: "user" as const,
+						content: kept.join("\n"),
+						timestamp: Date.now(),
+					});
+				if (!briefing.length) return;
 				await tx.appendEntry(BoardNoticeEntry, api.conversationId, {
 					data: { posts },
-					model: [notice],
+					model: briefing,
 				});
-				return notice;
+				return briefing;
 			}, context);
-			if (message) return { messages: [...request.messages, message] };
+			if (messages) return { messages: [...request.messages, ...messages] };
 		},
 	});
 }
