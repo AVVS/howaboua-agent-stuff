@@ -18,7 +18,11 @@ import {
 } from "@earendil-works/pi-roam/v1/sessions";
 import type { Post } from "../contract.ts";
 import type { RoamContext } from "../plugin.ts";
-import { canPersonMakeSession, workspaceMeta } from "./access.ts";
+import {
+	canPersonMakeSession,
+	canPersonWriteSession,
+	workspaceMeta,
+} from "./access.ts";
 import { excerpt } from "./parse.ts";
 
 function formatSeed(
@@ -73,11 +77,45 @@ export async function spawnSessionFromPost(
 		parents: readonly Post[];
 		replies: readonly Post[];
 		workspace?: WorkspaceId;
+		targetSession?: SessionId;
 		prompt?: string;
 	},
 	runtime: ServerRuntime,
 	ctx: RoamContext,
 ): Promise<{ session: SessionId }> {
+	const text = formatSeed(args.post, args.parents, args.replies, args.prompt);
+
+	if (args.targetSession) {
+		const allowed = await canPersonWriteSession(
+			args.person,
+			args.targetSession,
+			runtime,
+			ctx,
+		);
+		if (!allowed) {
+			throw invalid("args", "You do not have permission to write to this chat");
+		}
+		const control = await ctx
+			.get(SessionControl, { session: args.targetSession })
+			.catch((error: unknown) => {
+				throw invalid("args", `Could not reach chat: ${String(error)}`);
+			});
+		await control.send(
+			{
+				text,
+				author: {
+					kind: "person",
+					person: args.person,
+					name: args.personName,
+				},
+				requestId: uuidv7(),
+				whenBusy: "followUp",
+			},
+			ctx,
+		);
+		return { session: args.targetSession };
+	}
+
 	let targetWorkspace = args.workspace ?? args.post.workspace ?? PI_WORKSPACE;
 	const info = await workspaceMeta(targetWorkspace, runtime, ctx);
 	if (info?.kind === SessionWorkspace.name) {
@@ -112,7 +150,6 @@ export async function spawnSessionFromPost(
 	}, ctx);
 
 	const session = created.workspace as unknown as SessionId;
-	const text = formatSeed(args.post, args.parents, args.replies, args.prompt);
 	const control = await ctx
 		.get(SessionControl, { session })
 		.catch((error: unknown) => {

@@ -10,6 +10,7 @@ import {
 import {
 	callerKey,
 	type ServerRuntime,
+	SessionAccess,
 	Things,
 } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
@@ -90,6 +91,24 @@ export async function canActorReadWorkspace(
 		);
 	}
 	return false;
+}
+
+export async function canPersonWriteSession(
+	person: PersonId,
+	session: SessionId,
+	runtime: ServerRuntime,
+	ctx: RoamContext,
+): Promise<boolean> {
+	return runtime.host
+		.root(async (root) => {
+			const access = await root.get(SessionAccess, {
+				session,
+				callerKey: personKey(person),
+			});
+			const answer = await until(access.answer, () => true, root);
+			return !!answer?.ticks.includes("send");
+		}, ctx)
+		.catch(() => false);
 }
 
 export async function canPersonMakeSession(

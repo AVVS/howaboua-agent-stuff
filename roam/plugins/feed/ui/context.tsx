@@ -32,6 +32,11 @@ export type ComposeMode =
 	| { readonly kind: "reply"; readonly post: Post }
 	| { readonly kind: "quote"; readonly post: Post };
 
+export type WorkOnTarget = {
+	readonly postId: string;
+	readonly workspace: WorkspaceId | null;
+};
+
 export type FeedDirectory = {
 	readonly actors: readonly Actor[];
 	readonly active: readonly Actor[];
@@ -58,6 +63,7 @@ export type FeedContextValue = {
 	readonly openMention: (handle: string) => void;
 	readonly openTag: (tag: string) => void;
 	readonly openCompose: (mode: ComposeMode) => void;
+	readonly openWorkOn: (target: WorkOnTarget) => void;
 	readonly scopedWorkspace: WorkspaceId | null;
 	readonly embedded: boolean;
 	readonly feedVersion: number;
@@ -93,6 +99,7 @@ export function FeedProvider({
 	replace,
 	viewer,
 	openCompose,
+	openWorkOn,
 	scopedWorkspace = null,
 	embedded = false,
 	children,
@@ -103,6 +110,7 @@ export function FeedProvider({
 	readonly replace: (route: FeedRoute) => void;
 	readonly viewer: ImageViewerHandle;
 	readonly openCompose: (mode: ComposeMode) => void;
+	readonly openWorkOn: (target: WorkOnTarget) => void;
 	readonly scopedWorkspace?: WorkspaceId | null;
 	readonly embedded?: boolean;
 	readonly children: ReactNode;
@@ -209,6 +217,7 @@ export function FeedProvider({
 			openMention,
 			openTag,
 			openCompose,
+			openWorkOn,
 			scopedWorkspace,
 			embedded,
 			feedVersion,
@@ -233,6 +242,7 @@ export function FeedProvider({
 			openMention,
 			openTag,
 			openCompose,
+			openWorkOn,
 			scopedWorkspace,
 			embedded,
 			feedVersion,

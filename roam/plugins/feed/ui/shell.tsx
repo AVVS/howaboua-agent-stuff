@@ -13,7 +13,12 @@ import { useMemo, useState } from "react";
 import { FeedApi, type FeedKind } from "../contract.ts";
 import { BookmarksView } from "./bookmarks-view.tsx";
 import { ComposeSheet } from "./compose-sheet.tsx";
-import { type ComposeMode, FeedProvider, NO_READ } from "./context.tsx";
+import {
+	type ComposeMode,
+	FeedProvider,
+	NO_READ,
+	type WorkOnTarget,
+} from "./context.tsx";
 import { ExploreView } from "./explore-view.tsx";
 import { HomeView } from "./home-view.tsx";
 import { webMessages } from "./messages.ts";
@@ -23,6 +28,7 @@ import { ProfileView } from "./profile-view.tsx";
 import { RightRail } from "./right-rail.tsx";
 import type { FeedRoute } from "./route.ts";
 import { ThreadView } from "./thread-view.tsx";
+import { WorkOnSheet } from "./work-on-sheet.tsx";
 import styles from "./feed.module.css";
 
 function FeedRouteContent({
@@ -92,6 +98,7 @@ function FeedExperience({
 }) {
 	const hold = useHeld(FeedApi, {}, NO_READ);
 	const [composeMode, setComposeMode] = useState<ComposeMode | null>(null);
+	const [workOnTarget, setWorkOnTarget] = useState<WorkOnTarget | null>(null);
 	const viewer = useMemo(() => ImageViewer.createHandle(), []);
 
 	switch (hold.kind) {
@@ -117,6 +124,7 @@ function FeedExperience({
 						embedded={embedded}
 						go={route.go}
 						openCompose={setComposeMode}
+						openWorkOn={setWorkOnTarget}
 						replace={route.replace}
 						route={route.value}
 						viewer={viewer}
@@ -143,6 +151,10 @@ function FeedExperience({
 						<ComposeSheet
 							mode={composeMode}
 							onClose={() => setComposeMode(null)}
+						/>
+						<WorkOnSheet
+							onClose={() => setWorkOnTarget(null)}
+							target={workOnTarget}
 						/>
 						<FeedImageViewer viewer={viewer} />
 					</FeedProvider>

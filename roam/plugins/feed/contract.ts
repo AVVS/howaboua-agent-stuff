@@ -446,6 +446,7 @@ export const FeedApi = feedPlugin.remote("api", {
 			obj({
 				postId: str({ min: 1 }),
 				workspace: opt(WorkspaceId),
+				targetSession: opt(SessionId),
 				prompt: opt(str({ max: 4_000 })),
 			}),
 			obj({ session: SessionId }),

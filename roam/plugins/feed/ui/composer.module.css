@@ -306,3 +306,145 @@
 	padding: 10px 16px;
 	border-block-end: 1px solid var(--semantic-color-border-secondary);
 }
+
+.workOnPopup {
+	max-inline-size: 460px;
+	inline-size: 100%;
+}
+
+.workOnBody {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 12px 16px 16px;
+}
+
+.workOnSearchWrap {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+	border-radius: var(--semantic-dimension-radius-full);
+	border: 1px solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-secondary);
+}
+
+.workOnSearchWrap:focus-within {
+	border-color: var(--semantic-color-border-information);
+	color: var(--semantic-color-text-primary);
+}
+
+.workOnSearchInput {
+	flex: 1;
+	min-inline-size: 0;
+	border: none;
+	outline: none;
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+}
+
+.workOnNoteInput {
+	inline-size: 100%;
+	padding: 8px 12px;
+	border-radius: 10px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	outline: none;
+}
+
+.workOnNoteInput:focus {
+	border-color: var(--semantic-color-border-information);
+}
+
+.workOnList {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	max-block-size: 360px;
+	overflow-y: auto;
+	padding-block-end: 2px;
+}
+
+.workOnGroup {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.workOnGroupTitle {
+	margin: 0 0 4px;
+	padding-inline: 8px;
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: 700;
+	color: var(--semantic-color-text-secondary);
+}
+
+.workOnRow {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	inline-size: 100%;
+	padding: 8px 10px;
+	border: none;
+	border-radius: 10px;
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	text-align: start;
+	cursor: pointer;
+	transition: background 100ms ease;
+}
+
+.workOnRow:hover:not(:disabled) {
+	background: var(--semantic-color-background-fill-ghost-hover);
+}
+
+.workOnRow:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.workOnProjectIcon {
+	inline-size: 32px;
+	block-size: 32px;
+	border-radius: 8px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--semantic-color-background-fill-ghost);
+	color: var(--semantic-color-text-secondary);
+	flex-shrink: 0;
+}
+
+.workOnRowBody {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+	flex: 1;
+}
+
+.workOnRowTitle {
+	font: var(--semantic-typography-ui-primary);
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.workOnRowMeta {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.workOnEmpty {
+	padding: 20px 8px;
+	text-align: center;
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+}

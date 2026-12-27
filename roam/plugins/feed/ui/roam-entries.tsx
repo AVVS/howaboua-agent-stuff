@@ -43,10 +43,12 @@ import {
 	FeedProvider,
 	NO_READ,
 	useFeedUnread,
+	type WorkOnTarget,
 } from "./context.tsx";
 import { HomeView } from "./home-view.tsx";
 import { webMessages } from "./messages.ts";
 import { feedRoute, type FeedRoute } from "./route.ts";
+import { WorkOnSheet } from "./work-on-sheet.tsx";
 import styles from "./feed.module.css";
 
 const FEED_GLYPH: PixelGlyph = {
@@ -117,6 +119,7 @@ export function ProjectFeedView({
 }: WorkspaceViewProps<readonly []>) {
 	const hold = useHeld(FeedApi, {}, NO_READ);
 	const [composeMode, setComposeMode] = useState<ComposeMode | null>(null);
+	const [workOnTarget, setWorkOnTarget] = useState<WorkOnTarget | null>(null);
 	const [tagFilter, setTagFilter] = useState<string | undefined>();
 	const viewer = useMemo(() => ImageViewer.createHandle(), []);
 
@@ -156,6 +159,7 @@ export function ProjectFeedView({
 						apiHeld={hold.held}
 						go={go}
 						openCompose={setComposeMode}
+						openWorkOn={setWorkOnTarget}
 						replace={go}
 						route={route}
 						scopedWorkspace={workspace}
@@ -171,6 +175,10 @@ export function ProjectFeedView({
 						<ComposeSheet
 							mode={composeMode}
 							onClose={() => setComposeMode(null)}
+						/>
+						<WorkOnSheet
+							onClose={() => setWorkOnTarget(null)}
+							target={workOnTarget}
 						/>
 						<ImageViewer.Root handle={viewer}>
 							<ImageViewer.Popup zoom={{}}>

@@ -108,6 +108,7 @@ export function PostCard({
 		openPost,
 		openProfile,
 		openCompose,
+		openWorkOn,
 		notifyChanged,
 	} = useFeed();
 	const roamLinks = useLinks();
@@ -116,7 +117,6 @@ export function PostCard({
 	const repostAction = useAction(apiHeld);
 	const deleteAction = useAction(apiHeld);
 	const muteAction = useAction(apiHeld);
-	const sessionAction = useAction(apiHeld);
 
 	const repostTarget = post.repostOf ? post.repostedPost : null;
 	const isRepostBanner = Boolean(repostTarget);
@@ -242,24 +242,11 @@ export function PostCard({
 		if (res.kind === "done") notifyChanged();
 	};
 
-	const handleStartSession = async () => {
-		const res = await sessionAction.run((ctx) =>
-			api.startSession(
-				{
-					postId: targetId,
-					...(displayWorkspace ? { workspace: displayWorkspace } : {}),
-				},
-				ctx,
-			),
-		);
-		if (res.kind === "done") {
-			roamLinks.open({
-				kind: "workspace",
-				workspace: res.value.session as unknown as NonNullable<
-					typeof displayWorkspace
-				>,
-			});
-		}
+	const handleWorkOnThis = () => {
+		openWorkOn({
+			postId: targetId,
+			workspace: displayWorkspace,
+		});
 	};
 
 	const handleCopyLink = async () => {
@@ -284,8 +271,7 @@ export function PostCard({
 		bookmarkAction.error ??
 		repostAction.error ??
 		deleteAction.error ??
-		muteAction.error ??
-		sessionAction.error;
+		muteAction.error;
 
 	if (deleted) {
 		return (
@@ -435,11 +421,7 @@ export function PostCard({
 			</div>
 
 			<div className={styles["actionSecondary"]}>
-				<TipIconButton
-					disabled={sessionAction.pending}
-					label={t("workOnThis")}
-					onClick={() => void handleStartSession()}
-				>
+				<TipIconButton label={t("workOnThis")} onClick={handleWorkOnThis}>
 					<SparkleIcon size={17} />
 				</TipIconButton>
 

@@ -285,7 +285,12 @@ export interface FeedService {
 	startSession(
 		person: PersonId,
 		personName: string,
-		args: { postId: string; workspace?: WorkspaceId; prompt?: string },
+		args: {
+			postId: string;
+			workspace?: WorkspaceId;
+			targetSession?: SessionId;
+			prompt?: string;
+		},
 		ctx: RoamContext,
 	): Promise<{ session: SessionId }>;
 	onSessionRemoved(session: SessionId, ctx: RoamContext): Promise<void>;

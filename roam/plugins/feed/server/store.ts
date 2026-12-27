@@ -361,6 +361,9 @@ export function serveFeedService(
 						parents: full.parents,
 						replies: full.replies,
 						...(args.workspace ? { workspace: args.workspace } : {}),
+						...(args.targetSession
+							? { targetSession: args.targetSession }
+							: {}),
 						...(args.prompt ? { prompt: args.prompt } : {}),
 					},
 					runtime.value,
