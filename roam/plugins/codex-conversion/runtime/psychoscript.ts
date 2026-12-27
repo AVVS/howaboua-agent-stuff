@@ -43,6 +43,7 @@ import { Runtime } from "psychoscript";
 import { CellOutput } from "./cell-output.ts";
 import { formatCellDiagnostic } from "../shared/cell-diagnostic.ts";
 import { CellTools, type CellToolSettings } from "./cell-tools.ts";
+import { pendingMcp } from "./pending-mcp.ts";
 import {
 	type ActiveCell,
 	CELL_GLOBALS,
@@ -156,6 +157,7 @@ async function assertInScope(
 	const id = model?.id ?? agent.model?.modelId ?? "";
 
 	return {
+		connecting: pendingMcp(agent),
 		callable: cellRegistrations(
 			agent,
 			config.presentations,
@@ -220,6 +222,7 @@ export function createPsychoscriptController(
 		return state;
 	};
 	const runCell = async (params: {
+		connecting: readonly string[];
 		callable: Agent["callable"];
 		allowAudio: boolean;
 		state: ConvState;
@@ -263,7 +266,12 @@ export function createPsychoscriptController(
 		const cellId = String(++state.cellSeq);
 		const outputs = new CellOutput();
 		const cell: ActiveCell = {
-			tools: new CellTools(options.getConfig, state.shells, code),
+			tools: new CellTools(
+				options.getConfig,
+				state.shells,
+				code,
+				options.getHarness,
+			),
 			id: cellId,
 			controller,
 			outputs,
@@ -279,7 +287,7 @@ export function createPsychoscriptController(
 			cell.exited = true;
 			controller.abort();
 		};
-		cell.tools.attach(api, context, params.callable);
+		cell.tools.attach(api, context, params.callable, params.connecting);
 		slot.activeCell = cell;
 		state.cells.set(cellId, cell);
 		if (slot.aliases) cell.tools.pin(slot.aliases);
@@ -391,7 +399,7 @@ export function createPsychoscriptController(
 			structuredOutputSchema: unknown(),
 			replay: "unsafe",
 			async execute(args, api, context) {
-				const { callable, allowAudio } = await assertInScope(
+				const { callable, allowAudio, connecting } = await assertInScope(
 					api,
 					context,
 					options.getConfig(),
@@ -410,7 +418,7 @@ export function createPsychoscriptController(
 						context,
 					);
 				}
-				cell.tools.attach(api, context, callable);
+				cell.tools.attach(api, context, callable, connecting);
 				if (args.terminate && !cell.finished) cell.controller.abort();
 				return observe(
 					state,
@@ -458,7 +466,7 @@ export function createPsychoscriptController(
 				replay: "unsafe",
 				async execute(args, api, context) {
 					const config = options.getConfig();
-					const { callable, allowAudio } = await assertInScope(
+					const { callable, allowAudio, connecting } = await assertInScope(
 						api,
 						context,
 						config,
@@ -505,6 +513,7 @@ export function createPsychoscriptController(
 						args.code,
 					);
 					return runCell({
+						connecting,
 						allowAudio,
 						callable,
 						state,

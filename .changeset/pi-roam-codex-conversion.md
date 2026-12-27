@@ -23,3 +23,4 @@
 - Nested AGENTS.md can now see which folders a search in a cell found, so their instructions arrive with the results.
 - The agent sees what deferred tools and groups do before choosing one. Looking up a tool also shows its instructions and what it returns.
 - Cells now warn the agent when a tool returned only part of its text.
+- If Roam lists an MCP server as connecting, a cell calling a tool by its full name waits up to a minute for it to appear.

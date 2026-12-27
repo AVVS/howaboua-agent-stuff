@@ -22,6 +22,8 @@ export type CellToolSettings = {
 import { ExecutionMetadata } from "./execution-metadata.ts";
 import { watchHumanSteer } from "./human-steer.ts";
 import { searchFolders } from "./search-folders.ts";
+import { waitForMcp } from "./pending-mcp.ts";
+import type { OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { shellContracts } from "../shell/command.ts";
 import type { ShellCheck } from "../shell-check.ts";
 import type { ShellSessions } from "../shell/sessions.ts";
@@ -42,6 +44,10 @@ import {
 
 function builtinUsage(tool: (typeof shellContracts)[number]) {
 	return describeTool({ name: tool.name, grouped: false }, tool);
+}
+
+function routeIdentity(grouped: boolean, names: string[]) {
+	return JSON.stringify([grouped, names.sort()]);
 }
 
 function isArguments(value: unknown): value is JsonObject {
@@ -93,9 +99,24 @@ export class CellTools {
 	#public = translate([]);
 	#raw = new Map<string, Agent["callable"][number]>();
 	#initial: Map<string, string> | undefined;
+	#connecting: readonly string[] = [];
+	readonly #getHarness: () => OpenHarness | undefined;
 
 	identity(name: string) {
 		return this.#initial?.get(name);
+	}
+	canResolve(name: string, aliases: Map<string, string>) {
+		if (this.names().includes(name)) return true;
+		if (!this.#initial || !this.#pendingServer(name)) return false;
+		// Pin a late full name exactly as attach() will after registration.
+		const id = routeIdentity(false, [name]);
+		if (!aliases.has(name)) aliases.set(name, id);
+		if (!this.#initial.has(name)) this.#initial.set(name, id);
+		return this.identity(name) === id && aliases.get(name) === id;
+	}
+	#pendingServer(name: string) {
+		if (this.#settings().toolExposure[name] === "disabled") return;
+		return this.#connecting.find((server) => name.startsWith(server + "__"));
 	}
 	pin(aliases: Map<string, string>) {
 		for (const [name, id] of this.#initial ?? [])
@@ -108,17 +129,25 @@ export class CellTools {
 		settings: () => CellToolSettings,
 		shells: ShellSessions,
 		source: string,
+		getHarness: () => OpenHarness | undefined,
 	) {
+		this.#getHarness = getHarness;
 		this.activity = new ExecutionMetadata(source);
 		this.#shells = shells;
 		this.#settings = settings;
 	}
 
-	attach(api: ToolExecutionApi, context: Context, callable: Agent["callable"]) {
+	attach(
+		api: ToolExecutionApi,
+		context: Context,
+		callable: Agent["callable"],
+		connecting: readonly string[],
+	) {
 		if (this.#invocation || this.#draining)
 			throw new Error("Another invocation is already waiting for this cell");
 		// Resolve aliases before applying permissions so a disabled name cannot be reassigned.
 		const { presentations, toolExposure: modes } = this.#settings();
+		this.#connecting = connecting;
 		this.#public = translate(callable, presentations);
 		this.#raw.clear();
 		for (const [name, route] of this.#public) {
@@ -137,10 +166,10 @@ export class CellTools {
 		const current = new Map(
 			Array.from(this.#catalog, ([name, route]) => [
 				name,
-				JSON.stringify([
+				routeIdentity(
 					route.grouped,
-					route.members.map((t) => t.name).sort(),
-				]),
+					route.members.map((t) => t.name),
+				),
 			]),
 		);
 		if (this.#settings().allowShell)
@@ -364,7 +393,39 @@ export class CellTools {
 				pending.delete(call);
 			}
 		}
-		if (!route) throw Host.fail("Error", "Unavailable tool: " + name);
+		const call = this.#registered(
+			name,
+			input,
+			api,
+			withAbortSignal(activeSignal, context),
+		);
+		pending.add(call);
+		try {
+			return await call;
+		} finally {
+			pending.delete(call);
+		}
+	}
+
+	async #registered(
+		name: string,
+		input: JsonObject,
+		api: ToolExecutionApi,
+		context: Context,
+	) {
+		let route = this.#catalog.get(name);
+		if (!route) {
+			const server = this.#pendingServer(name);
+			if (!server) throw Host.fail("Error", "Unavailable tool: " + name);
+			route = await waitForMcp(
+				this.#getHarness(),
+				api.conversationId,
+				server,
+				name,
+				context,
+			);
+			context.abortSignal?.throwIfAborted();
+		}
 		const resolved = resolveCall(route, input, cellReferences(this.#public));
 		if ("discovery" in resolved) return resolved.discovery;
 		if (this.#settings().toolExposure[resolved.target] === "disabled")
@@ -375,61 +436,53 @@ export class CellTools {
 			nativeInput,
 			route.grouped ? {} : { cellName: name },
 		);
-		const call = api.executeTool(
-			resolved.target,
-			nativeInput,
-			withAbortSignal(activeSignal, context),
-		);
-		pending.add(call);
-		try {
-			const result = await call.catch((error: unknown) => {
+		const result = await api
+			.executeTool(resolved.target, nativeInput, context)
+			.catch((error: unknown) => {
 				end(undefined, true);
 				throw error;
 			});
-			end(result.structuredOutput, result.isError, result.subject);
-			// A structured result can be complete even when its preview was clipped.
-			if (!result.structured) {
-				const note = result.diagnostics.find((d) => d.code === "truncated");
-				if (note)
-					this.activity.truncated(
-						name,
-						note.message,
-						result.diagnostics.find((d) => d.code === "full_output")?.message,
-					);
-			}
-			if (
-				result.isError &&
-				!(result.structured && result.structuredOutput !== undefined)
-			) {
-				const message = result.diagnostics
-					.filter((d) => d.severity === "error")
-					.map((d) => callDiagnostic(route, resolved.target, d))
-					.join("\n");
-				const reported =
-					message ||
-					(typeof result.structuredOutput === "string" &&
-						result.structuredOutput) ||
-					name + " failed";
-				this.activity.fail(name, reported);
-				throw Host.fail("Error", reported);
-			}
-			if (resolved.target === rolloverToolName) {
-				const { details } = result;
-				if (
-					details &&
-					typeof details === "object" &&
-					"handoff" in details &&
-					typeof details["handoff"] === "string"
-				) {
-					this.handoff = details["handoff"];
-					this.leave();
-					throw Host.fail("Exit", "__PCC_EXIT__");
-				}
-			}
-			return result.structuredOutput;
-		} finally {
-			pending.delete(call);
+		end(result.structuredOutput, result.isError, result.subject);
+		// A structured result can be complete even when its preview was clipped.
+		if (!result.structured) {
+			const note = result.diagnostics.find((d) => d.code === "truncated");
+			if (note)
+				this.activity.truncated(
+					name,
+					note.message,
+					result.diagnostics.find((d) => d.code === "full_output")?.message,
+				);
 		}
+		if (
+			result.isError &&
+			!(result.structured && result.structuredOutput !== undefined)
+		) {
+			const message = result.diagnostics
+				.filter((d) => d.severity === "error")
+				.map((d) => callDiagnostic(route, resolved.target, d))
+				.join("\n");
+			const reported =
+				message ||
+				(typeof result.structuredOutput === "string" &&
+					result.structuredOutput) ||
+				name + " failed";
+			this.activity.fail(name, reported);
+			throw Host.fail("Error", reported);
+		}
+		if (resolved.target === rolloverToolName) {
+			const { details } = result;
+			if (
+				details &&
+				typeof details === "object" &&
+				"handoff" in details &&
+				typeof details["handoff"] === "string"
+			) {
+				this.handoff = details["handoff"];
+				this.leave();
+				throw Host.fail("Exit", "__PCC_EXIT__");
+			}
+		}
+		return result.structuredOutput;
 	}
 }
 
@@ -450,7 +503,7 @@ export function toolGlobals(
 				if (
 					path.length !== 1 ||
 					!name ||
-					!(active ? active.names().includes(name) : resolved.has(name))
+					!(active ? active.canResolve(name, resolved) : resolved.has(name))
 				)
 					return Host.missing("Unknown tool: " + path.join("."));
 
@@ -459,7 +512,7 @@ export function toolGlobals(
 						const cell = current(call.key);
 						if (!cell) throw Host.fail("Error", "No active cell");
 						if (
-							!cell.names().includes(name) ||
+							!cell.canResolve(name, resolved) ||
 							cell.identity(name) !== resolved.get(name)
 						)
 							throw Host.fail(

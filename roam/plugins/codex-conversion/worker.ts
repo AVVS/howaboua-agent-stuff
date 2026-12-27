@@ -94,6 +94,7 @@ import { readNotebook } from "./shared/notebook-session.ts";
 import { serveNotebook } from "./notebook/serve.ts";
 import { notebookPrompt } from "./shared/notebook-file.ts";
 import { advertised, discovery, toolCatalogue } from "./catalog/exposure.ts";
+import { pendingMcp } from "./runtime/pending-mcp.ts";
 import {
 	cellRegistrations,
 	mediaToolName,
@@ -366,6 +367,7 @@ export default defineFacet((host, self) => {
 				activeConfig.allowShell,
 				activeConfig.toolExposure,
 				toolPresentations(),
+				pendingMcp(input.agent),
 			);
 			catalogues.set(input, result);
 		}

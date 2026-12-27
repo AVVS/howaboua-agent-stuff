@@ -112,6 +112,7 @@ export function discovery(
 	allowShell: boolean,
 	modes: ToolExposure,
 	presentations: ToolPresentations,
+	connecting: readonly string[],
 ) {
 	const routes = translate(
 		callable.filter((tool) => tool.name !== rolloverToolName),
@@ -199,6 +200,11 @@ export function discovery(
 		spawn &&
 			spawn +
 				" async. Reuse by name. Own a scope or delegate it; don’t do both.",
+		connecting.length
+			? "Connecting: " +
+				connecting.join(", ") +
+				". Known full names (tools.mcp__server__tool) wait for registration. Don’t guess aliases."
+			: "",
 		send && send + " steers the next step.",
 		(spawn || send) && "End your turn for automatic reports; never poll.",
 		peer && peer + " steers across sessions; no report.",
