@@ -21,6 +21,7 @@ type NotebookData = Readonly<Record<string, string>>;
 
 export interface NotebookStore {
 	readonly dirty: boolean;
+	clear(): void;
 	snapshot(): Record<string, string>;
 	hydrate(entries: NotebookData): void;
 }
@@ -69,8 +70,7 @@ async function saveNotebookData(
 			0,
 		);
 	const total = size(merged);
-	if (total > VM_STORE_TOTAL_MAX && total > size(current))
-		throw new Error(STORE_FULL);
+	if (total > VM_STORE_TOTAL_MAX && total > size(current)) return current;
 	const values = Object.fromEntries(
 		Object.entries(merged)
 			.sort(([a], [b]) => a.localeCompare(b))
@@ -105,9 +105,15 @@ export class LoadedNotebook {
 		let text: string;
 		try {
 			text = await readNotebook(files);
-			this.#data = await readNotebookData(files);
-			const own = store.dirty ? store.snapshot() : {};
-			store.hydrate({ ...store.snapshot(), ...this.#data, ...own });
+			const current = await readNotebookData(files);
+			const snapshot = { ...store.snapshot() };
+			// Keep session-only entries, not project keys another chat deleted.
+			if (!store.dirty)
+				for (const key of Object.keys(this.#data)) delete snapshot[key];
+			store.hydrate(
+				store.dirty ? { ...current, ...snapshot } : { ...snapshot, ...current },
+			);
+			this.#data = current;
 		} catch (error) {
 			signal?.throwIfAborted();
 			return error instanceof Error ? error.message : String(error);
@@ -134,7 +140,14 @@ export class LoadedNotebook {
 
 	async save(store: NotebookStore, files: NotebookFiles) {
 		const after = store.snapshot();
-		await saveNotebookData(files, this.#data, after);
+		const rejected = await saveNotebookData(files, this.#data, after);
+		if (rejected) {
+			// Roll back the whole rejected save. A later cell must not retry it.
+			store.clear();
+			store.hydrate(rejected);
+			this.#data = rejected;
+			throw new Error(STORE_FULL);
+		}
 		this.#data = after;
 	}
 }
