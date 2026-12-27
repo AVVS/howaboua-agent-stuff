@@ -76,6 +76,82 @@ async function chatFor(visit: Visit, args: Args, what: "read" | "send") {
 const agentIn = async (chat: SessionId, root: RoamContext) =>
 	(await root.get(ChatWorker, { session: chat })).agent({}, root);
 
+type FeedNotification = {
+	id?: string;
+	kind?: string;
+	actor?: { handle?: string; name?: string; kind?: string };
+	postId?: string | null;
+	postExcerpt?: string;
+	read?: boolean;
+};
+
+type FeedThreadPost = {
+	id?: string;
+	author?: { handle?: string; name?: string };
+	text?: string;
+	media?: { alt?: string; mime?: string }[];
+};
+
+async function readFeedInbox(visit: Visit): Promise<string | undefined> {
+	const service = visit.feedBridge?.();
+	if (!service) return undefined;
+	await visit.store.collectFeed({ guest: visit.guest.guest }, visit.root);
+	const raw = (await service.asGuest(
+		{
+			person: visit.guest.person,
+			action: "notifications",
+			args: { limit: 10 },
+		},
+		visit.root,
+	)) as { items?: FeedNotification[] } | undefined;
+	const items = raw?.items ?? [];
+	const fresh = items.filter((n) => !n.read);
+	const picked = (fresh.length ? fresh : items).slice(0, 5);
+	if (!picked.length)
+		return 'Feed has new activity — call roam_feed_read or roam_read with chat="feed".';
+	const postTexts = new Map<string, string>();
+	const uniqueIds = [
+		...new Set(
+			picked
+				.map((n) => n.postId)
+				.filter((id): id is string => typeof id === "string" && id.length > 0),
+		),
+	];
+	await Promise.all(
+		uniqueIds.map(async (postId) => {
+			try {
+				const thread = (await service.asGuest(
+					{ person: visit.guest.person, action: "thread", args: { postId } },
+					visit.root,
+				)) as { post?: FeedThreadPost } | undefined;
+				const post = thread?.post;
+				if (!post) return;
+				const mediaNote =
+					post.media && post.media.length > 0
+						? ` [${post.media.length} attachment${post.media.length === 1 ? "" : "s"}]`
+						: "";
+				postTexts.set(postId, `${post.text ?? ""}${mediaNote}`.trim());
+			} catch {
+				// Fall back to notification excerpt if thread lookup fails.
+			}
+		}),
+	);
+	const lines = picked.map((n) => {
+		const who = n.actor?.handle
+			? `@${n.actor.handle}`
+			: (n.actor?.name ?? "someone");
+		const target = n.postId ? ` [chat: feed:${n.postId}]` : "";
+		const body =
+			(n.postId ? postTexts.get(n.postId) : undefined) || n.postExcerpt || "";
+		return `- ${who} (${n.kind ?? "activity"})${target}: ${body}`;
+	});
+	return [
+		"Feed:",
+		...lines,
+		'Reply with roam_feed_reply (postId) or roam_say with chat="feed:<postId>". Read a thread with roam_read (chat="feed:<postId>") or browse with chat="feed".',
+	].join("\n");
+}
+
 async function read(visit: Visit, args: Args) {
 	const { guest, store, root } = visit;
 	if (args["chat"] === undefined) {
@@ -83,24 +159,30 @@ async function read(visit: Visit, args: Args) {
 		const hasFeed = store.known.value.calls.some(
 			(call) => call.guest === guest.guest && call.chat === null,
 		);
-		const chatText = allNews(
-			await Promise.all(
-				found.map(async (item) =>
-					news({
-						...(await describe(item.chat, root).catch(() => ({
-							name: "Untitled",
-							place: "",
-						}))),
-						agent: await agentIn(item.chat, root).catch(() => ""),
-						...item,
-					}),
-				),
+		const chatItems = await Promise.all(
+			found.map(async (item) =>
+				news({
+					...(await describe(item.chat, root).catch(() => ({
+						name: "Untitled",
+						place: "",
+					}))),
+					agent: await agentIn(item.chat, root).catch(() => ""),
+					...item,
+				}),
 			),
 		);
-		return hasFeed
-			? `${chatText}\n\nFeed has new activity — call roam_feed_read.`
-			: chatText;
+		const feedText = hasFeed
+			? ((await readFeedInbox(visit).catch(() => undefined)) ??
+				"Feed has new activity — call roam_feed_read.")
+			: undefined;
+		if (!chatItems.length && feedText) return feedText;
+		const chatText = allNews(chatItems);
+		return feedText ? `${chatText}\n\n${feedText}` : chatText;
 	}
+	const rawChat = textOf(args, "chat");
+	if (rawChat === "feed") return feedRead(visit, {});
+	if (rawChat.startsWith("feed:"))
+		return feedRead(visit, { postId: rawChat.slice(5) });
 	const chat = await chatFor(visit, args, "read");
 	const reader = await root.get(ChatWorker, { session: chat });
 	const { before } = args;
@@ -124,6 +206,10 @@ const requestOf = ({ guest }: Visit, args: Args) =>
 	`${guestsPlugin.id("say")}:${guest.guest}:${textOf(args, "request_id")}`;
 
 async function say(visit: Visit, args: Args) {
+	const rawChat = textOf(args, "chat");
+	if (rawChat === "feed") return feedPost(visit, args);
+	if (rawChat.startsWith("feed:"))
+		return feedReply(visit, { ...args, postId: rawChat.slice(5) });
 	const { guest, store, root } = visit;
 	const chat = await chatFor(visit, args, "send");
 	const text = textOf(args, "text");
