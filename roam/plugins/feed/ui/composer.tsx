@@ -10,7 +10,15 @@ import {
 	useMessages,
 	usePageSlot,
 } from "@earendil-works/pi-roam/v1/web";
-import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type ChangeEvent,
+	type ClipboardEvent,
+	type DragEvent,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	MAX_MEDIA_PER_POST,
 	MAX_POST_TEXT,
@@ -88,7 +96,9 @@ export function Composer({
 
 	const [scopeGlobal, setScopeGlobal] = useState(workspace === null);
 	const [caret, setCaret] = useState(0);
+	const [dragging, setDragging] = useState(false);
 	const [expanded, setExpanded] = useState(!compact);
+	const dragDepthRef = useRef(0);
 	const isExpanded =
 		expanded ||
 		text.length > 0 ||
@@ -147,13 +157,18 @@ export function Composer({
 		});
 	};
 
-	const handleFiles = async (event: ChangeEvent<HTMLInputElement>) => {
-		const files: File[] = event.target.files
-			? Array.from(event.target.files)
-			: [];
-		event.target.value = "";
-		const remaining = MAX_MEDIA_PER_POST - media.length;
-		for (const file of files.slice(0, Math.max(0, remaining))) {
+	const uploadFiles = async (incoming: readonly File[]) => {
+		const valid = incoming.filter(
+			(file) =>
+				!file.type ||
+				file.type.startsWith("image/") ||
+				file.type.startsWith("video/") ||
+				file.type.startsWith("audio/"),
+		);
+		if (valid.length === 0) return;
+		setExpanded(true);
+		const remaining = MAX_MEDIA_PER_POST - mediaRef.current.length;
+		for (const file of valid.slice(0, Math.max(0, remaining))) {
 			const res = await uploadAction.overlap(async (ctx) => {
 				const dataBase64 = await readFileAsBase64(file);
 				const ref = await api.uploadMedia(
@@ -166,6 +181,57 @@ export function Composer({
 				setMedia((prev) => [...prev, res.value]);
 			}
 		}
+	};
+
+	const handleFiles = async (event: ChangeEvent<HTMLInputElement>) => {
+		const files: File[] = event.target.files
+			? Array.from(event.target.files)
+			: [];
+		event.target.value = "";
+		await uploadFiles(files);
+	};
+
+	const hasDraggedFiles = (event: DragEvent) =>
+		Array.from(event.dataTransfer.types).includes("Files");
+
+	const handleDragEnter = (event: DragEvent) => {
+		if (!hasDraggedFiles(event)) return;
+		event.preventDefault();
+		dragDepthRef.current += 1;
+		setDragging(true);
+	};
+
+	const handleDragOver = (event: DragEvent) => {
+		if (!hasDraggedFiles(event)) return;
+		event.preventDefault();
+		event.dataTransfer.dropEffect = "copy";
+	};
+
+	const handleDragLeave = (event: DragEvent) => {
+		if (!hasDraggedFiles(event)) return;
+		event.preventDefault();
+		dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+		if (dragDepthRef.current === 0) setDragging(false);
+	};
+
+	const handleDrop = (event: DragEvent) => {
+		if (!hasDraggedFiles(event)) return;
+		event.preventDefault();
+		dragDepthRef.current = 0;
+		setDragging(false);
+		const files = Array.from(event.dataTransfer.files);
+		if (files.length > 0) void uploadFiles(files);
+	};
+
+	const handlePaste = (event: ClipboardEvent) => {
+		const items = Array.from(event.clipboardData.items);
+		const files = items
+			.filter((item) => item.kind === "file")
+			.map((item) => item.getAsFile())
+			.filter((file): file is File => file !== null);
+		if (files.length === 0) return;
+		event.preventDefault();
+		void uploadFiles(files);
 	};
 
 	const removeMedia = (id: string) => {
@@ -251,7 +317,16 @@ export function Composer({
 	const remainingChars = MAX_POST_TEXT - text.length;
 
 	return (
-		<div className={styles["composer"]} data-compact={!isExpanded || undefined}>
+		<div
+			className={styles["composer"]}
+			data-compact={!isExpanded || undefined}
+			data-dragging={dragging || undefined}
+			onDragEnter={handleDragEnter}
+			onDragLeave={handleDragLeave}
+			onDragOver={handleDragOver}
+			onDrop={handleDrop}
+			onPaste={handlePaste}
+		>
 			<div className={styles["composerAvatar"]}>
 				<ActorAvatar actor={meActor} size={40} />
 			</div>
@@ -467,7 +542,7 @@ export function Composer({
 					<div className={styles["toolbar"]}>
 						<div className={styles["tools"]}>
 							<input
-								accept="image/*"
+								accept="image/*,video/*,audio/*"
 								className={styles["hiddenInput"]}
 								multiple
 								onChange={(event) => void handleFiles(event)}
