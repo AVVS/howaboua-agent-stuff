@@ -15,6 +15,7 @@ import { CardsKind } from "../contract.ts";
 import { CardShown, GuideRead } from "../plugin.ts";
 import { checkCard } from "./check-card.ts";
 import { asPart, guideFor, type Part } from "./guide.ts";
+import { cardData, imageGuide } from "./images.ts";
 import {
 	CARD,
 	DRAW,
@@ -42,7 +43,7 @@ export const drawTool = defineTool({
 			const read = await api.commit(async (tx) => {
 				if (shown)
 					await tx.appendEntry(CardShown, api.conversationId, {
-						data: { card },
+						data: await cardData(tx, api.conversationId, card),
 					});
 				return shown || (await guideRead(tx, api.conversationId)).any;
 			}, context);
@@ -63,9 +64,11 @@ export const drawTool = defineTool({
 			await tx.appendEntry(GuideRead, api.conversationId, {
 				data: { parts: asked },
 			});
-			return guideFor(asked, read);
+			const guide = guideFor(asked, read);
+			if (!parts.includes("Image")) return guide;
+			return [guide, await imageGuide(tx, api.conversationId)].join("\n");
 		}, context);
-		return answered(text || "You have these already, further up");
+		return answered(text);
 	},
 });
 
