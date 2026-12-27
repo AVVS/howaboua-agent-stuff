@@ -25,7 +25,7 @@ export function agentGuidance(tool: Native): Native {
 				...tool,
 				namespace: {
 					...tool.namespace,
-					description: "Subagents for work that clearly splits or when asked.",
+					description: "Delegate when work clearly splits or when asked.",
 					instructions:
 						"End your turn for automatic reports; never poll answer or list.",
 				},

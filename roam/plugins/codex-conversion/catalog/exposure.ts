@@ -86,6 +86,27 @@ export function toolCatalogue(
 		}),
 	);
 }
+// Namespace summaries often start with the group's display name. Keep its
+// purpose here; the full description and instructions stay available in api().
+function useCase(name: string, description: string, namespace: boolean) {
+	const words = name.toLowerCase().split("_");
+	const text = summary(description)
+		.replace(/\. \{\}.*$/, "")
+		.replace(/^([\w -]+):\s+/, (prefix: string, title: string) =>
+			title
+				.toLowerCase()
+				.split(/[ _-]/)
+				.some((word) => words.includes(word) || words.includes(word + "s"))
+				? ""
+				: prefix,
+		);
+	const clause = namespace ? text.split("; ", 1)[0]! : text;
+	if (clause.length <= 112) return clause;
+	const boundary = clause.slice(0, 113).lastIndexOf(", ");
+	if (boundary >= 50) return clause.slice(0, boundary);
+	return clause.slice(0, 112).replace(/\s+\S*$/, "") + "…";
+}
+
 export function discovery(
 	callable: Agent["callable"],
 	allowShell: boolean,
@@ -150,8 +171,11 @@ export function discovery(
 					.map((t) => summary(t.description) || t.name.split("__").at(-1))
 					.join("; ")
 			: first.description;
-		const hint = cellNames(summary(purpose));
-		const label = hint.length > 112 ? hint.slice(0, 111) + "…" : hint;
+		const label = useCase(
+			route.name,
+			cellNames(purpose),
+			route.grouped && !!namespace,
+		);
 		(route.grouped ? groups : deferred).push(
 			label && label !== route.name ? route.name + ": " + label : route.name,
 		);
