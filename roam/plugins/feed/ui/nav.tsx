@@ -1,0 +1,178 @@
+import { Button } from "@earendil-works/elanor-react";
+import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
+import {
+	CodeIcon,
+	EditSquareIcon,
+	ForumIcon,
+	HomeIcon,
+	homePath,
+	PersonIcon,
+	SearchIcon,
+	useMessages,
+} from "@earendil-works/pi-roam/v1/web";
+import { useFeed } from "./context.tsx";
+import { BellIcon, BookmarkIcon } from "./icons.tsx";
+import { webMessages } from "./messages.ts";
+import { TipIconButton } from "./tooltip-button.tsx";
+import styles from "./feed.module.css";
+import { messages } from "../messages.ts";
+
+export function DesktopNav() {
+	const { t } = useMessages(webMessages);
+	const { t: coreT } = useMessages(messages);
+	const { route, go, unreadCount, meActorId, openCompose } = useFeed();
+
+	const items = [
+		{
+			key: "home",
+			label: t("home"),
+			active: route.kind === "home" || route.kind === "tag",
+			icon: <HomeIcon />,
+			onClick: () => go({ kind: "home" }),
+		},
+		{
+			key: "notifications",
+			label: coreT("notifications"),
+			active: route.kind === "notifications",
+			icon: (
+				<span className={styles["navIconWrap"]}>
+					<BellIcon size={20} />
+					{unreadCount > 0 ? (
+						<span className={styles["navBadge"]}>
+							{unreadCount > 99 ? "99+" : unreadCount}
+						</span>
+					) : null}
+				</span>
+			),
+			onClick: () => go({ kind: "notifications" }),
+		},
+		{
+			key: "explore",
+			label: coreT("explore"),
+			active: route.kind === "explore",
+			icon: <SearchIcon />,
+			onClick: () => go({ kind: "explore" }),
+		},
+		{
+			key: "bookmarks",
+			label: coreT("bookmarks"),
+			active: route.kind === "bookmarks",
+			icon: <BookmarkIcon size={20} />,
+			onClick: () => go({ kind: "bookmarks" }),
+		},
+		{
+			key: "profile",
+			label: coreT("profile"),
+			active: route.kind === "profile" && route.actorId === meActorId,
+			icon: <PersonIcon />,
+			onClick: () => {
+				if (meActorId) go({ kind: "profile", actorId: meActorId });
+			},
+		},
+	] as const;
+
+	return (
+		<nav aria-label={coreT("title")} className={styles["leftNav"]}>
+			<div className={styles["leftNavInner"]}>
+				<button
+					aria-label={coreT("title")}
+					className={styles["brandMark"]}
+					onClick={() => go({ kind: "home" })}
+					type="button"
+				>
+					<ForumIcon />
+					<span className={styles["brandText"]}>{coreT("title")}</span>
+				</button>
+
+				<div className={styles["navList"]}>
+					{items.map((item) => (
+						<button
+							aria-current={item.active ? "page" : undefined}
+							className={styles["navItem"]}
+							data-active={item.active || undefined}
+							key={item.key}
+							onClick={item.onClick}
+							type="button"
+						>
+							{item.icon}
+							<span className={styles["navLabel"]}>{item.label}</span>
+						</button>
+					))}
+				</div>
+
+				<Button
+					className={styles["composeBtn"]}
+					hierarchy="primary"
+					iconStart={<EditSquareIcon />}
+					onClick={() => openCompose({ kind: "new" })}
+				>
+					{t("compose")}
+				</Button>
+
+				<a className={styles["codingLink"]} href={homePath([], CodingApp)}>
+					<CodeIcon />
+					<span className={styles["navLabel"]}>{t("coding")}</span>
+				</a>
+			</div>
+		</nav>
+	);
+}
+
+export function PhoneBottomBar() {
+	const { t } = useMessages(webMessages);
+	const { t: coreT } = useMessages(messages);
+	const { route, go, unreadCount, meActorId, openCompose } = useFeed();
+
+	return (
+		<nav aria-label={coreT("title")} className={styles["phoneBar"]}>
+			<TipIconButton
+				aria-current={route.kind === "home" ? "page" : undefined}
+				label={t("home")}
+				onClick={() => go({ kind: "home" })}
+			>
+				<HomeIcon />
+			</TipIconButton>
+			<TipIconButton
+				aria-current={route.kind === "explore" ? "page" : undefined}
+				label={coreT("explore")}
+				onClick={() => go({ kind: "explore" })}
+			>
+				<SearchIcon />
+			</TipIconButton>
+			<TipIconButton
+				hierarchy="primary"
+				label={t("compose")}
+				onClick={() => openCompose({ kind: "new" })}
+			>
+				<EditSquareIcon />
+			</TipIconButton>
+			<span className={styles["navIconWrap"]}>
+				<TipIconButton
+					aria-current={route.kind === "notifications" ? "page" : undefined}
+					label={coreT("notifications")}
+					onClick={() => go({ kind: "notifications" })}
+				>
+					<BellIcon size={20} />
+				</TipIconButton>
+				{unreadCount > 0 ? (
+					<span className={styles["navBadge"]}>
+						{unreadCount > 99 ? "99+" : unreadCount}
+					</span>
+				) : null}
+			</span>
+			<TipIconButton
+				aria-current={
+					route.kind === "profile" && route.actorId === meActorId
+						? "page"
+						: undefined
+				}
+				label={coreT("profile")}
+				onClick={() => {
+					if (meActorId) go({ kind: "profile", actorId: meActorId });
+				}}
+			>
+				<PersonIcon />
+			</TipIconButton>
+		</nav>
+	);
+}

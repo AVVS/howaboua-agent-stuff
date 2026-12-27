@@ -1,0 +1,355 @@
+import {
+	allow,
+	constant,
+	contribute,
+	defineFacet,
+	deny,
+	invalid,
+	type SessionId,
+	untilAborted,
+} from "@earendil-works/pi-roam/v1";
+import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
+import { FeedApi, FeedInbox, FeedWorkerApi } from "./contract.ts";
+import { feedPlugin } from "./plugin.ts";
+import {
+	FeedActors,
+	FeedBridge,
+	FeedCardValidator,
+	type FeedActorProvider,
+	type FeedCardValidatorService,
+} from "./registries.ts";
+import { describeWorkspaceName, workspaceOfSession } from "./server/access.ts";
+import { createGuardrailHolder, serveFeedKind } from "./server/kind.ts";
+import { toHandle } from "./server/parse.ts";
+import {
+	type FeedService,
+	FeedServiceHost,
+	personActorId,
+	serveFeedService,
+	sessionActorId,
+} from "./server/store.ts";
+
+export default defineFacet((host, self) => {
+	const guardrails = createGuardrailHolder();
+	let actorProviders: readonly FeedActorProvider[] = [];
+	let cardValidator: FeedCardValidatorService | undefined;
+	let service: FeedService | undefined;
+
+	const requireService = () => {
+		if (!service) throw invalid("args", "Feed is still starting");
+		return service;
+	};
+
+	host.serve(FeedActors, {
+		compose(table) {
+			actorProviders = table.flatMap(({ value }) => (value ? [value] : []));
+			return actorProviders;
+		},
+	});
+
+	host.serve(FeedCardValidator, {
+		compose(table) {
+			cardValidator = table.find(({ value }) => value)?.value;
+			return cardValidator;
+		},
+	});
+
+	host.serve(FeedBridge, {
+		compose(table) {
+			return table.find(({ value }) => value)?.value;
+		},
+	});
+
+	serveFeedKind(host, guardrails);
+	serveFeedService(host, {
+		actorProviders: () => actorProviders,
+		cardValidator: () => cardValidator,
+		guardrails,
+		onReady: (ready) => {
+			service = ready;
+		},
+	});
+
+	// Hold FeedServiceHost at host lifetime so FeedBridge works even with zero open tabs/workers.
+	contribute(host, feedPlugin.id("service"), (part) => {
+		part.get(FeedServiceHost, {});
+		part.contribute(FeedBridge, {
+			publish: (input, ctx) => requireService().asBridge().publish(input, ctx),
+			asGuest: (input, ctx) => requireService().asBridge().asGuest(input, ctx),
+			digest: (actorId, sinceMs, ctx) =>
+				requireService().asBridge().digest(actorId, sinceMs, ctx),
+		});
+	});
+
+	self.contribute(SessionRemoved, async (session: SessionId, ctx) => {
+		if (!service) return;
+		await service.onSessionRemoved(session, ctx);
+	});
+
+	host.serve(
+		FeedApi,
+		(_params, _principal, { person, name }, object) => {
+			object.get(FeedServiceHost, {});
+			const caller = { kind: "person" as const, person, name };
+			const viewerId = personActorId(person);
+			const revW = object.writable(service?.getRevision() ?? 0);
+			const revision = object.derive([revW], ([v]) => v);
+			object.onLive(async (ctx) => {
+				if (!service) return;
+				revW.set(service.getRevision());
+				const unsub = service.subscribeRevision((rev) => revW.set(rev));
+				try {
+					await untilAborted(ctx);
+				} finally {
+					unsub();
+				}
+			});
+
+			const actor = async (ctx: Parameters<FeedService["upsertPerson"]>[2]) =>
+				requireService().upsertPerson(person, name, ctx);
+
+			return {
+				revision,
+				timeline: async (args, ctx) => {
+					await actor(ctx);
+					return requireService().timeline(caller, viewerId, args, ctx);
+				},
+				thread: async ({ postId }, ctx) =>
+					requireService().thread(caller, viewerId, postId, ctx),
+				search: async (args, ctx) =>
+					requireService().search(caller, viewerId, args, ctx),
+				notifications: async (args, ctx) =>
+					requireService().notifications(viewerId, args, ctx),
+				markNotificationsRead: async ({ upTo }, ctx) =>
+					requireService().markNotificationsRead(viewerId, upTo, ctx),
+				bookmarks: async (args, ctx) =>
+					requireService().bookmarks(caller, viewerId, args, ctx),
+				actors: async (args, ctx) => {
+					await actor(ctx);
+					return requireService().actors(viewerId, args, ctx);
+				},
+				profile: async ({ actorId }, ctx) =>
+					requireService().profile(caller, viewerId, actorId, ctx),
+				updateProfile: async (args, ctx) =>
+					requireService().updateProfile(person, name, args, ctx),
+				compose: async (input, ctx) => {
+					const me = await actor(ctx);
+					return requireService().compose(caller, me, input, {}, ctx);
+				},
+				repost: async ({ postId }, ctx) => {
+					const me = await actor(ctx);
+					return requireService().repost(caller, me, postId, ctx);
+				},
+				deletePost: async ({ postId }, ctx) =>
+					requireService().deletePost(caller, viewerId, postId, ctx),
+				toggleReact: async ({ postId, emoji }, ctx) => {
+					const me = await actor(ctx);
+					return requireService().toggleReact(caller, me, postId, emoji, ctx);
+				},
+				toggleBookmark: async ({ postId }, ctx) =>
+					requireService().toggleBookmark(caller, viewerId, postId, ctx),
+				toggleFollow: async ({ actorId }, ctx) => {
+					const me = await actor(ctx);
+					return requireService().toggleFollow(me, actorId, ctx);
+				},
+				toggleMute: async ({ targetKind, targetId }, ctx) =>
+					requireService().toggleMute(viewerId, targetKind, targetId, ctx),
+				mutes: async (_args, ctx) => requireService().mutes(viewerId, ctx),
+				votePoll: async ({ postId, optionIds }, ctx) =>
+					requireService().votePoll(caller, viewerId, postId, optionIds, ctx),
+				uploadMedia: async (input, ctx) =>
+					requireService().uploadMedia(viewerId, input, ctx),
+				getMedia: async ({ id }, ctx) =>
+					requireService().getMedia(caller, viewerId, id, ctx),
+				startSession: async (args, ctx) =>
+					requireService().startSession(person, name, args, ctx),
+			};
+		},
+		{
+			admit: (_params, principal) =>
+				constant(
+					principal.kind === "person"
+						? allow({ person: principal.person, name: principal.name })
+						: deny("Signed-in people only"),
+				),
+		},
+	);
+
+	host.serve(
+		FeedInbox,
+		({ person }, _principal, _admitted, object) => {
+			object.get(FeedServiceHost, {});
+			const personId = personActorId(person);
+			const unreadW = object.writable(0);
+			const unreadCount = object.derive([unreadW], ([v]) => v);
+			object.onLive(async (ctx) => {
+				if (!service) return;
+				unreadW.set(await service.getUnread(personId, ctx));
+				const unsub = service.subscribeUnread(personId, (count) =>
+					unreadW.set(count),
+				);
+				try {
+					await untilAborted(ctx);
+				} finally {
+					unsub();
+				}
+			});
+			return { unreadCount };
+		},
+		{
+			admit: ({ person }, principal) =>
+				constant(
+					principal.kind === "person" && principal.person === person
+						? allow({ person })
+						: deny("Own inbox only"),
+				),
+		},
+	);
+
+	host.serve(
+		FeedWorkerApi,
+		(_params, _principal, { session }, object) => {
+			object.get(FeedServiceHost, {});
+			const runtime = object.registry(ServerRuntime);
+			const caller = { kind: "session" as const, session };
+			const ownWorkspace = workspaceOfSession(session);
+
+			const resolveSessionActor = async (
+				ctx: Parameters<FeedService["compose"]>[4],
+			) => {
+				const svc = requireService();
+				const list = await svc.actors(sessionActorId(session), {}, ctx);
+				const external = list.actors.find((a) => a.session === session);
+				if (external) {
+					return {
+						id: external.id,
+						kind: external.kind,
+						handle: external.handle,
+						name: external.name,
+						about: external.about,
+						face: external.face,
+						session,
+						workspace: external.workspace ?? ownWorkspace,
+					};
+				}
+				const wsName = await runtime.value.host
+					.root(
+						(root) => describeWorkspaceName(ownWorkspace, runtime.value, root),
+						ctx,
+					)
+					.catch(() => undefined);
+				const label = wsName ?? `session-${session.slice(-6)}`;
+				return {
+					id: sessionActorId(session),
+					kind: "session" as const,
+					handle: toHandle(label, `session-${session.slice(-4)}`),
+					name: label,
+					about: "Coding session",
+					face: "",
+					session,
+					workspace: ownWorkspace,
+				};
+			};
+
+			return {
+				read: async (args, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					const tab = args.tab ?? "all";
+					return requireService().timeline(
+						caller,
+						me.id,
+						{
+							...args,
+							tab,
+							...(tab === "project" && !args.workspace
+								? { workspace: me.workspace ?? ownWorkspace }
+								: {}),
+						},
+						ctx,
+					);
+				},
+				thread: async ({ postId }, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					return requireService().thread(caller, me.id, postId, ctx);
+				},
+				search: async (args, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					return requireService().search(caller, me.id, args, ctx);
+				},
+				mentions: async (args, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					return requireService().mentions(caller, me.id, args, ctx);
+				},
+				post: async (input, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					return requireService().compose(
+						caller,
+						me,
+						input,
+						{ sourceSession: session },
+						ctx,
+					);
+				},
+				reply: async ({ postId, ...rest }, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					return requireService().compose(
+						caller,
+						me,
+						{ ...rest, replyTo: postId },
+						{ sourceSession: session },
+						ctx,
+					);
+				},
+				quote: async ({ postId, ...rest }, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					return requireService().compose(
+						caller,
+						me,
+						{ ...rest, quoteOf: postId },
+						{ sourceSession: session },
+						ctx,
+					);
+				},
+				repost: async ({ postId }, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					return requireService().repost(caller, me, postId, ctx);
+				},
+				react: async ({ postId, emoji }, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					return requireService().toggleReact(caller, me, postId, emoji, ctx);
+				},
+				follow: async ({ actorId }, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					return requireService().toggleFollow(me, actorId, ctx);
+				},
+				actors: async (args, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					return requireService().actors(me.id, args, ctx);
+				},
+				votePoll: async ({ postId, optionIds }, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					return requireService().votePoll(
+						caller,
+						me.id,
+						postId,
+						optionIds,
+						ctx,
+					);
+				},
+				uploadMedia: async (input, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					return requireService().uploadMedia(me.id, input, ctx);
+				},
+			};
+		},
+		{
+			admit: (_params, principal) =>
+				constant(
+					principal.kind === "worker"
+						? allow({ session: principal.session })
+						: deny("Session workers only"),
+				),
+		},
+	);
+});

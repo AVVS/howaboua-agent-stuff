@@ -1014,6 +1014,22 @@
         "@earendil-works/pi-roam": "^1.12.0",
       },
     },
+    "roam/plugins/feed": {
+      "name": "@howaboua/pi-roam-feed",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@earendil-works/elanor-markdown": "0.3.1",
+        "@earendil-works/elanor-react": "0.3.3",
+        "@earendil-works/pi-roam": "1.12.0",
+        "@types/node": "26.6.12",
+        "@types/react": "19.2.14",
+        "react": "19.3.0",
+        "tsrs": "7.1.0",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-roam": "^1.12.0",
+      },
+    },
     "roam/plugins/github-watch": {
       "name": "@howaboua/pi-roam-github-watch",
       "version": "0.1.0",
@@ -1568,6 +1584,8 @@
     "@howaboua/pi-roam-codex-web-run": ["@howaboua/pi-roam-codex-web-run@workspace:roam/plugins/codex-web-run"],
 
     "@howaboua/pi-roam-disca": ["@howaboua/pi-roam-disca@workspace:roam/plugins/disca"],
+
+    "@howaboua/pi-roam-feed": ["@howaboua/pi-roam-feed@workspace:roam/plugins/feed"],
 
     "@howaboua/pi-roam-github-watch": ["@howaboua/pi-roam-github-watch@workspace:roam/plugins/github-watch"],
 

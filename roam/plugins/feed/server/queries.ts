@@ -1,0 +1,487 @@
+// Read queries: timeline, thread, search, mentions, notifications, bookmarks, mutes, media.
+import {
+	and,
+	epochOf,
+	eq,
+	invalid,
+	query,
+	type Static,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import {
+	type Actor,
+	DEFAULT_PAGE_LIMIT,
+	MAX_PAGE_LIMIT,
+	type MediaRef,
+	type MuteItem,
+	type NotificationKind,
+	type TimelineTab,
+} from "../contract.ts";
+import type { RoamContext } from "../plugin.ts";
+import { AccessChecker, type FeedCaller } from "./access.ts";
+import { allKnownActors, resolveMutes } from "./actors.ts";
+import { hydratePosts } from "./hydrate.ts";
+import { readMediaFile } from "./media.ts";
+import {
+	comparePostOrder,
+	decodeCursor,
+	encodeCursor,
+	isBeforeCursor,
+} from "./parse.ts";
+import {
+	BookmarksTable,
+	FollowsTable,
+	MutesTable,
+	NotificationsTable,
+	PostsTable,
+} from "./tables.ts";
+import {
+	optStr,
+	optWs,
+	type PostRow,
+	safeJson,
+	SCAN_CAP,
+	type StoreEnv,
+} from "./types.ts";
+
+export async function queryTimeline(
+	env: StoreEnv,
+	caller: FeedCaller,
+	viewerId: string,
+	args: {
+		tab: Static<typeof TimelineTab>;
+		workspace?: WorkspaceId;
+		tag?: string;
+		actorId?: string;
+		includeReplies?: boolean;
+		before?: string;
+		limit?: number;
+	},
+	ctx: RoamContext,
+) {
+	const limit = Math.min(args.limit ?? DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT);
+	const cursor = decodeCursor(args.before);
+	const access = new AccessChecker(caller, env.runtime(), ctx);
+
+	if (args.tab === "project" && args.workspace) {
+		if (!(await access.canReadWorkspace(args.workspace))) {
+			return { posts: [], nextCursor: null, latestAt: epochOf(0) };
+		}
+	}
+
+	const { raw, mutes, followSet } = await env.tx(async (tx) => {
+		const [mutes, follows, posts] = await Promise.all([
+			resolveMutes(env, tx, viewerId),
+			args.tab === "following"
+				? tx.page(
+						env.tables.follows,
+						query(FollowsTable)
+							.where((r) => eq(r.followerId, viewerId))
+							.orderBy((r) => r.createdAt, "desc"),
+						500,
+					)
+				: Promise.resolve({ items: [] }),
+			tx.page(
+				env.tables.posts,
+				query(PostsTable)
+					.where((r) => eq(r.deleted, false))
+					.orderBy((r) => r.createdAt, "desc"),
+				SCAN_CAP,
+			),
+		]);
+		return {
+			raw: posts.items as PostRow[],
+			mutes,
+			followSet: new Set(follows.items.map((f) => f.followeeId)),
+		};
+	}, ctx);
+
+	const targetTag = args.tag?.toLowerCase().replace(/^#/, "");
+	const latestAt = epochOf(raw[0]?.createdAt ?? 0);
+	const matched: PostRow[] = [];
+	for (const row of raw) {
+		if (cursor && !isBeforeCursor(row, cursor)) continue;
+		if (mutes.actors.has(row.authorId)) continue;
+		if (row.workspace && mutes.workspaces.has(row.workspace)) continue;
+		const tags = safeJson<string[]>(row.tagsJson, []);
+		if (tags.some((t) => mutes.tags.has(t.toLowerCase()))) continue;
+
+		if (!args.includeReplies && args.tab !== "profile" && row.replyTo) {
+			continue;
+		}
+		if (args.tab === "following" && !followSet.has(row.authorId)) continue;
+		if (args.tab === "media") {
+			if (args.actorId && row.authorId !== args.actorId) continue;
+			const media = safeJson<MediaRef[]>(row.mediaJson, []);
+			if (media.length === 0 && !row.cardJson) continue;
+		}
+		if (args.tab === "project" && row.workspace !== (args.workspace ?? "")) {
+			continue;
+		}
+		if (args.tab === "tag" && (!targetTag || !tags.includes(targetTag))) {
+			continue;
+		}
+		if (args.tab === "profile") {
+			if (row.authorId !== args.actorId) continue;
+			if (!args.includeReplies && row.replyTo) continue;
+		}
+		if (!(await access.canReadWorkspace(optWs(row.workspace)))) continue;
+		matched.push(row);
+		if (matched.length > limit) break;
+	}
+
+	const hasMore = matched.length > limit;
+	const pageRows = hasMore ? matched.slice(0, limit) : matched;
+	const last = pageRows[pageRows.length - 1];
+	const posts = await hydratePosts(env, pageRows, viewerId, access, ctx);
+	return {
+		posts,
+		nextCursor: hasMore && last ? encodeCursor(last.createdAt, last.id) : null,
+		latestAt,
+	};
+}
+
+export async function queryThread(
+	env: StoreEnv,
+	caller: FeedCaller,
+	viewerId: string,
+	postId: string,
+	ctx: RoamContext,
+) {
+	const access = new AccessChecker(caller, env.runtime(), ctx);
+	const { target, parents, replies } = await env.tx(async (tx) => {
+		const target = (await tx.get(env.tables.posts, { id: postId })) as
+			| PostRow
+			| undefined;
+		if (!target) throw invalid("args", "Post not found");
+		const parents: PostRow[] = [];
+		let cur = target.replyTo;
+		const seen = new Set<string>([target.id]);
+		while (cur && !seen.has(cur) && parents.length < 30) {
+			seen.add(cur);
+			const p = (await tx.get(env.tables.posts, { id: cur })) as
+				| PostRow
+				| undefined;
+			if (!p) break;
+			parents.unshift(p);
+			cur = p.replyTo;
+		}
+		const rootId = target.rootId || target.id;
+		const descendants = await tx.page(
+			env.tables.posts,
+			query(PostsTable)
+				.where((r) => eq(r.rootId, rootId))
+				.orderBy((r) => r.createdAt, "asc"),
+			500,
+		);
+		const replyRows = (descendants.items as PostRow[]).filter(
+			(r) => r.id !== target.id && !seen.has(r.id),
+		);
+		return { target, parents, replies: replyRows };
+	}, ctx);
+
+	if (!(await access.canReadWorkspace(optWs(target.workspace)))) {
+		throw invalid("args", "You do not have access to this post");
+	}
+	const visibleParents: PostRow[] = [];
+	for (const p of parents) {
+		if (await access.canReadWorkspace(optWs(p.workspace))) {
+			visibleParents.push(p);
+		}
+	}
+	const visibleReplies: PostRow[] = [];
+	for (const r of replies) {
+		if (await access.canReadWorkspace(optWs(r.workspace))) {
+			visibleReplies.push(r);
+		}
+	}
+	const [hp, hParents, hReplies] = await Promise.all([
+		hydratePosts(env, [target], viewerId, access, ctx),
+		hydratePosts(env, visibleParents, viewerId, access, ctx),
+		hydratePosts(env, visibleReplies, viewerId, access, ctx),
+	]);
+	return { parents: hParents, post: hp[0]!, replies: hReplies };
+}
+
+export async function querySearch(
+	env: StoreEnv,
+	caller: FeedCaller,
+	viewerId: string,
+	args: { query: string; before?: string; limit?: number },
+	ctx: RoamContext,
+) {
+	const needle = args.query.trim().toLowerCase();
+	const limit = Math.min(args.limit ?? DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT);
+	const cursor = decodeCursor(args.before);
+	const access = new AccessChecker(caller, env.runtime(), ctx);
+
+	const [allActors, rawPosts] = await Promise.all([
+		allKnownActors(env, viewerId, ctx),
+		env.tx(
+			async (tx) =>
+				(
+					await tx.page(
+						env.tables.posts,
+						query(PostsTable)
+							.where((r) => eq(r.deleted, false))
+							.orderBy((r) => r.createdAt, "desc"),
+						SCAN_CAP,
+					)
+				).items as PostRow[],
+			ctx,
+		),
+	]);
+
+	const matchedActors = needle
+		? allActors.filter(
+				(a) =>
+					a.handle.toLowerCase().includes(needle) ||
+					a.name.toLowerCase().includes(needle) ||
+					a.about.toLowerCase().includes(needle),
+			)
+		: allActors.slice(0, 12);
+
+	const matchedPosts: PostRow[] = [];
+	for (const row of rawPosts) {
+		if (cursor && !isBeforeCursor(row, cursor)) continue;
+		if (needle) {
+			const haystack =
+				`${row.text} ${row.tagsJson} ${row.mentionsJson} ${row.authorJson}`.toLowerCase();
+			if (!haystack.includes(needle)) continue;
+		}
+		if (!(await access.canReadWorkspace(optWs(row.workspace)))) continue;
+		matchedPosts.push(row);
+		if (matchedPosts.length > limit) break;
+	}
+	const hasMore = matchedPosts.length > limit;
+	const pageRows = hasMore ? matchedPosts.slice(0, limit) : matchedPosts;
+	const last = pageRows[pageRows.length - 1];
+	return {
+		posts: await hydratePosts(env, pageRows, viewerId, access, ctx),
+		actors: matchedActors.slice(0, 20),
+		nextCursor: hasMore && last ? encodeCursor(last.createdAt, last.id) : null,
+	};
+}
+
+export async function queryMentions(
+	env: StoreEnv,
+	caller: FeedCaller,
+	viewerId: string,
+	args: { sinceMs?: number; limit?: number },
+	ctx: RoamContext,
+) {
+	const limit = Math.min(args.limit ?? 20, MAX_PAGE_LIMIT);
+	const sinceMs = args.sinceMs ?? 0;
+	const known = await allKnownActors(env, viewerId, ctx);
+	const me = known.find((a) => a.id === viewerId);
+	const myHandle = me?.handle.toLowerCase();
+	const access = new AccessChecker(caller, env.runtime(), ctx);
+
+	const raw = await env.tx(
+		async (tx) =>
+			(
+				await tx.page(
+					env.tables.posts,
+					query(PostsTable)
+						.where((r) => eq(r.deleted, false))
+						.orderBy((r) => r.createdAt, "desc"),
+					SCAN_CAP,
+				)
+			).items as PostRow[],
+		ctx,
+	);
+
+	const matched: PostRow[] = [];
+	for (const row of raw) {
+		if (row.createdAt <= sinceMs) continue;
+		if (row.authorId === viewerId) continue;
+		const mentioned = safeJson<string[]>(row.mentionsJson, []);
+		const isMentioned = myHandle !== undefined && mentioned.includes(myHandle);
+		let isReplyToMe = false;
+		if (!isMentioned && row.replyTo) {
+			const parent = await env.tx(
+				(tx) => tx.get(env.tables.posts, { id: row.replyTo }),
+				ctx,
+			);
+			isReplyToMe = parent?.authorId === viewerId;
+		}
+		if (!isMentioned && !isReplyToMe) continue;
+		if (!(await access.canReadWorkspace(optWs(row.workspace)))) continue;
+		matched.push(row);
+		if (matched.length >= limit) break;
+	}
+	return { posts: await hydratePosts(env, matched, viewerId, access, ctx) };
+}
+
+export async function queryNotifications(
+	env: StoreEnv,
+	personId: string,
+	args: { before?: string; limit?: number },
+	ctx: RoamContext,
+) {
+	const limit = Math.min(args.limit ?? DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT);
+	const cursor = decodeCursor(args.before);
+	const items = await env.tx(
+		async (tx) =>
+			(
+				await tx.page(
+					env.tables.notifs,
+					query(NotificationsTable)
+						.where((r) => eq(r.recipientId, personId))
+						.orderBy((r) => r.createdAt, "desc"),
+					SCAN_CAP,
+				)
+			).items,
+		ctx,
+	);
+	const filtered = items
+		.filter((r) => !cursor || isBeforeCursor(r, cursor))
+		.sort(comparePostOrder);
+	const hasMore = filtered.length > limit;
+	const page = hasMore ? filtered.slice(0, limit) : filtered;
+	const last = page[page.length - 1];
+	return {
+		items: page.map((r) => ({
+			id: r.id,
+			kind: r.kind as NotificationKind,
+			actor: safeJson<Actor>(r.actorJson, {
+				id: "unknown",
+				kind: "person",
+				handle: "unknown",
+				name: "Unknown",
+				about: "",
+				face: "",
+			}),
+			postId: optStr(r.postId),
+			postExcerpt: r.postExcerpt,
+			read: r.read,
+			createdAt: r.createdAt,
+		})),
+		nextCursor: hasMore && last ? encodeCursor(last.createdAt, last.id) : null,
+	};
+}
+
+export async function markNotificationsRead(
+	env: StoreEnv,
+	personId: string,
+	ctx: RoamContext,
+): Promise<null> {
+	await env.tx(async (tx) => {
+		const { items } = await tx.page(
+			env.tables.notifs,
+			query(NotificationsTable)
+				.where((r) => and(eq(r.recipientId, personId), eq(r.read, false)))
+				.orderBy((r) => r.createdAt, "desc"),
+			500,
+		);
+		for (const item of items) {
+			tx.update(env.tables.notifs, { id: item.id }, { read: true });
+		}
+	}, ctx);
+	await env.emitUnread(personId, ctx);
+	return null;
+}
+
+export async function queryBookmarks(
+	env: StoreEnv,
+	caller: FeedCaller,
+	viewerId: string,
+	args: { before?: string; limit?: number },
+	ctx: RoamContext,
+) {
+	const limit = Math.min(args.limit ?? DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT);
+	const cursor = decodeCursor(args.before);
+	const access = new AccessChecker(caller, env.runtime(), ctx);
+	const rows = await env.tx(async (tx) => {
+		const { items } = await tx.page(
+			env.tables.bookmarks,
+			query(BookmarksTable)
+				.where((r) => eq(r.actorId, viewerId))
+				.orderBy((r) => r.createdAt, "desc"),
+			SCAN_CAP,
+		);
+		const out: PostRow[] = [];
+		for (const b of items) {
+			if (
+				cursor &&
+				!isBeforeCursor({ createdAt: b.createdAt, id: b.postId }, cursor)
+			) {
+				continue;
+			}
+			const post = await tx.get(env.tables.posts, { id: b.postId });
+			if (post && !post.deleted) out.push(post as PostRow);
+		}
+		return out;
+	}, ctx);
+	const visible: PostRow[] = [];
+	for (const r of rows) {
+		if (await access.canReadWorkspace(optWs(r.workspace))) visible.push(r);
+		if (visible.length > limit) break;
+	}
+	const hasMore = visible.length > limit;
+	const page = hasMore ? visible.slice(0, limit) : visible;
+	const last = page[page.length - 1];
+	return {
+		posts: await hydratePosts(env, page, viewerId, access, ctx),
+		nextCursor: hasMore && last ? encodeCursor(last.createdAt, last.id) : null,
+	};
+}
+
+export async function queryMutes(
+	env: StoreEnv,
+	actorId: string,
+	ctx: RoamContext,
+): Promise<MuteItem[]> {
+	return env.tx(async (tx) => {
+		const { items } = await tx.page(
+			env.tables.mutes,
+			query(MutesTable)
+				.where((r) => eq(r.actorId, actorId))
+				.orderBy((r) => r.createdAt, "desc"),
+			500,
+		);
+		return items.map((m) => ({
+			targetKind: m.targetKind as MuteItem["targetKind"],
+			targetId: m.targetId,
+		}));
+	}, ctx);
+}
+
+export async function queryMedia(
+	env: StoreEnv,
+	caller: FeedCaller,
+	viewerId: string,
+	id: string,
+	ctx: RoamContext,
+): Promise<Uint8Array> {
+	const meta = await env.tx((tx) => tx.get(env.tables.media, { id }), ctx);
+	if (!meta) throw invalid("args", "Media not found");
+	if (caller.kind !== "server" && meta.uploaderId !== viewerId) {
+		const access = new AccessChecker(caller, env.runtime(), ctx);
+		const posts = await env.tx(
+			async (tx) =>
+				(
+					await tx.page(
+						env.tables.posts,
+						query(PostsTable)
+							.where((r) => eq(r.deleted, false))
+							.orderBy((r) => r.createdAt, "desc"),
+						SCAN_CAP,
+					)
+				).items as PostRow[],
+			ctx,
+		);
+		let allowed = false;
+		for (const p of posts) {
+			if (!p.mediaJson.includes(id)) continue;
+			if (await access.canReadWorkspace(optWs(p.workspace))) {
+				allowed = true;
+				break;
+			}
+		}
+		if (!allowed) {
+			throw invalid("args", "You do not have access to this media");
+		}
+	}
+	return readMediaFile(env.runtime().dataDir, id);
+}
