@@ -16,7 +16,7 @@ import { imagegenFields } from "../shared/tool-copy.ts";
 import { MAX_EDIT_IMAGES, OUTPUT_FORMATS } from "../shared/image-options.ts";
 
 const SELECTOR_GUIDANCE =
-	"Session Image Things. Generate: prompt without selectors. Edit: prompt + one source (image_ids, local paths or recent image count). Export on explicit request only: export_path + one image_ids entry, nothing else";
+	"Generate or edit images as session Image Things. Generate: prompt without selectors. Edit: prompt + one source (image_ids, local paths or recent image count). Export on explicit request only: export_path + one image_ids entry, nothing else";
 
 const SHARED_PROPERTIES = {
 	name: opt(
