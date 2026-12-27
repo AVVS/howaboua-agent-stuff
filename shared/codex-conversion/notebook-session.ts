@@ -1,5 +1,6 @@
 import type { Runtime } from "psychoscript";
 import { formatCellDiagnostic } from "./cell-diagnostic.ts";
+import { STORE_FULL, VM_STORE_TOTAL_MAX } from "./json-store.ts";
 import {
 	MAX_NOTEBOOK_BYTES,
 	NOTEBOOK_DATA_FILE,
@@ -54,12 +55,22 @@ async function saveNotebookData(
 	const known = [...new Set([...Object.keys(before), ...Object.keys(after)])];
 	const keys = known.filter((key) => before[key] !== after[key]);
 	if (!keys.length) return;
-	const merged: Record<string, string> = { ...(await readNotebookData(files)) };
+	const current = await readNotebookData(files);
+	const merged: Record<string, string> = { ...current };
 	for (const key of keys) {
 		const value = after[key];
 		if (value === undefined) delete merged[key];
 		else merged[key] = value;
 	}
+	// Another chat may have used the space since this cell started.
+	const size = (data: NotebookData) =>
+		Object.entries(data).reduce(
+			(n, [key, json]) => n + key.length + json.length,
+			0,
+		);
+	const total = size(merged);
+	if (total > VM_STORE_TOTAL_MAX && total > size(current))
+		throw new Error(STORE_FULL);
 	const values = Object.fromEntries(
 		Object.entries(merged)
 			.sort(([a], [b]) => a.localeCompare(b))
