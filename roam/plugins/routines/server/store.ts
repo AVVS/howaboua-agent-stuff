@@ -20,7 +20,7 @@ import {
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { Routine } from "../contract.ts";
+import { Routine, saveConflict } from "../contract.ts";
 import {
 	type RoamContext,
 	type RoamFacetHost,
@@ -102,8 +102,19 @@ export function serveStore(host: RoamFacetHost) {
 		function start(row: Row, slot: string, ctx: RoamContext) {
 			if (running.has(row.id)) return;
 			running.add(row.id);
-			void runRoutine(shown(row), slot, row.failures, runtime.value, ctx)
-				.then((run) => ran(row, run, ctx))
+			const routine = shown(row);
+			const work =
+				routine.state === "on"
+					? runRoutine(routine, slot, row.failures, runtime.value, ctx).then(
+							(run) => ran(row, run, ctx),
+						)
+					: self.tx(async (tx) => {
+							// Older versions could resume a suggestion. Take it off the clock unless just approved.
+							const current = await tx.get(rows, { id: row.id });
+							if (current && restOf(current.rest).state !== "on")
+								tx.update(rows, { id: row.id }, { paused: true });
+						}, ctx);
+			void work
 				.catch((error: unknown) =>
 					reportError(`routines: ${row.name}`, error, ctx),
 				)
@@ -208,18 +219,16 @@ export function serveStore(host: RoamFacetHost) {
 					if (nextAt === NEVER)
 						throw invalid("args", "That time has already passed");
 					const before = old && restOf(old.rest);
+					const conflict = saveConflict(
+						before?.state,
+						rest.state === "suggested",
+					);
+					if (conflict) throw invalid("args", conflict);
 					if (rest.state === "suggested") {
-						if (before?.state === "declined")
-							throw invalid(
-								"args",
-								"The user said no to this before. Save it without suggest only if they ask for it",
-							);
-						if (before?.state === "on")
-							throw invalid("args", "That routine is already running");
 						const open = items.filter(
 							(item) => restOf(item.rest).state === "suggested",
 						);
-						if (open.length >= MAX_SUGGESTIONS && !before)
+						if (open.length >= MAX_SUGGESTIONS)
 							throw invalid("args", "The user still has suggestions to answer");
 					}
 					const row = {
@@ -248,6 +257,11 @@ export function serveStore(host: RoamFacetHost) {
 			pause: ({ session, name, paused }, ctx) =>
 				self.tx(async (tx) => {
 					const row = await find(tx, session, name);
+					if (restOf(row.rest).state !== "on")
+						throw invalid(
+							"args",
+							"Only active routines can be paused or resumed",
+						);
 					const now = epochNow();
 					const next = following(restOf(row.rest), row.anchor, now);
 					const change = paused
@@ -258,6 +272,8 @@ export function serveStore(host: RoamFacetHost) {
 				}, ctx),
 			run: async ({ session, name }, ctx) => {
 				const row = await self.tx((tx) => find(tx, session, name), ctx);
+				if (restOf(row.rest).state !== "on")
+					throw invalid("args", "Only approved routines can run");
 				start(row, `now-${epochNow()}`, await live.promise);
 				return shown(row);
 			},

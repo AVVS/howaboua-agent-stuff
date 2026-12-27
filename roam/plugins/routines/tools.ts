@@ -15,7 +15,12 @@ import {
 	answered,
 	defineTool,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { OwnRoutines, type Routine, RoutinesKind } from "./contract.ts";
+import {
+	OwnRoutines,
+	type Routine,
+	RoutinesKind,
+	saveConflict,
+} from "./contract.ts";
 import type { runInSession } from "./run/in-session.ts";
 import { parseSchedule, settle } from "./schedule.ts";
 import {
@@ -110,6 +115,8 @@ async function tried(given: Given, runNow: RunNow, context: Context) {
 		context,
 	);
 	const old = routines.find((routine) => routine.name === name);
+	const conflict = saveConflict(old?.state, !!why);
+	if (conflict) throw new Error(conflict);
 	const memory = old?.memory ?? "{}";
 	const draft = {
 		name,

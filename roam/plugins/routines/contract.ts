@@ -80,6 +80,19 @@ export const Routine = obj({
 });
 export type Routine = Static<typeof Routine>;
 
+/** Check before a trial run and again in the save transaction. An Inbox answer names the row, not a revision. */
+export function saveConflict(
+	state: Routine["state"] | undefined,
+	suggesting: boolean,
+) {
+	if (state === "suggested")
+		return "Wait for the user to answer this suggestion in the Inbox";
+	if (!suggesting) return;
+	if (state === "declined")
+		return "The user said no to this before. Save it without suggest only if they ask for it";
+	if (state === "on") return "That routine is already running";
+}
+
 const Named = obj({ name: str({ min: 1, max: 80 }) });
 const Chosen = obj({ session: SessionId, name: str() });
 
