@@ -1,6 +1,7 @@
 import type { Agent } from "@earendil-works/pi-roam/v1/worker";
 import type { JsonObject } from "@earendil-works/pi-roam/v1";
 import { signature } from "./signature.ts";
+import { agentGuidance } from "./agent-guidance.ts";
 import type { ToolPresentations } from "../tool-presentation.ts";
 
 type Native = Agent["callable"][number];
@@ -47,13 +48,13 @@ export function cellRegistrations(
 				namespaces.set(tool.name, tool.namespace ?? extension.namespace);
 	return tools.map((tool) => {
 		const namespace = tool.namespace ?? namespaces.get(tool.name);
-		return {
+		return agentGuidance({
 			...tool,
 			...(namespace ? { namespace } : {}),
 			...(delegate && tool.name === mediaToolName
 				? { parameters: viewer.parameters, description: viewer.description }
 				: {}),
-		};
+		});
 	});
 }
 /** Callable in a cell but never advertised there. The model is offered it directly. */
