@@ -11,7 +11,6 @@ import { FeedKind } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { FeedApp, feedPlugin, FeedWorkspaceView } from "./plugin.ts";
 import { FeedActorFace, FeedCardRenderer } from "./registries.ts";
-import { webMessages } from "./ui/messages.ts";
 import {
 	FeedHomeTile,
 	FeedRailButton,
@@ -23,7 +22,6 @@ import { FeedAppView } from "./ui/shell.tsx";
 
 export default defineFacet((host, self) => {
 	self.contribute(Translations, messages.translations);
-	self.contribute(Translations, webMessages.translations);
 
 	host.serve(FeedCardRenderer, {
 		compose: (table) => table.find(({ value }) => value)?.value,
