@@ -67,10 +67,20 @@ const Attachment: ComponentRenderer<ImageProps> = ({ props }) => {
 
 const image = library.components["Image"];
 if (!image) throw new Error("OpenUI has no Image component");
+const Photo = image.component;
+
+// Stored cards can carry inline images. Keep OpenUI's rendering for those only.
+const CardImageView: ComponentRenderer<ImageProps> = (input) =>
+	/^\s*data:/i.test(input.props.src) ? (
+		<Photo {...input} />
+	) : (
+		<Attachment {...input} />
+	);
+
 export const cardLibrary = {
 	...library,
 	components: {
 		...library.components,
-		Image: { ...image, component: Attachment },
+		Image: { ...image, component: CardImageView },
 	},
 };
