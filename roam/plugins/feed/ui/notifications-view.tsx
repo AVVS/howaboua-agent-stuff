@@ -10,7 +10,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import type { Notification } from "../contract.ts";
 import { ActorAvatar } from "./avatar.tsx";
-import { useFeed } from "./context.tsx";
+import { useFeed, useFeedRevision } from "./context.tsx";
 import { formatRelativeTime } from "./format.ts";
 import {
 	HeartFilledIcon,
@@ -43,11 +43,13 @@ export function NotificationsView() {
 	const { t } = useMessages(webMessages);
 	const { t: coreT } = useMessages(messages);
 	const { api, apiHeld, unreadCount, openPost, openProfile } = useFeed();
+	const liveRevision = useFeedRevision();
 	const {
 		overlap: loadOverlap,
 		pending: loadPending,
 		error: loadError,
 	} = useAction(apiHeld);
+	const { overlap: syncOverlap } = useAction(apiHeld);
 	const markAction = useAction(apiHeld);
 
 	const [items, setItems] = useState<Notification[]>([]);
@@ -55,8 +57,9 @@ export function NotificationsView() {
 	const [loaded, setLoaded] = useState(false);
 
 	const fetchPage = useCallback(
-		async (cursor: string | null) => {
-			const res = await loadOverlap((ctx) =>
+		async (cursor: string | null, silent = false) => {
+			const runner = silent ? syncOverlap : loadOverlap;
+			const res = await runner((ctx) =>
 				api.notifications({ ...(cursor ? { before: cursor } : {}) }, ctx),
 			);
 			if (res.kind !== "done") return;
@@ -73,13 +76,13 @@ export function NotificationsView() {
 			setNextCursor(res.value.nextCursor);
 			setLoaded(true);
 		},
-		[api, loadOverlap],
+		[api, loadOverlap, syncOverlap],
 	);
 
 	useEffect(() => {
-		void fetchPage(null);
+		void fetchPage(null, loaded);
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [unreadCount]);
+	}, [unreadCount, liveRevision]);
 
 	const markAllRead = async () => {
 		const res = await markAction.run((ctx) =>

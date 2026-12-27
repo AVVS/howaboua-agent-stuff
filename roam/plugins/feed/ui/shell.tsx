@@ -6,7 +6,6 @@ import {
 	Settings,
 	useHeld,
 	useMessages,
-	useNarrowViewport,
 } from "@earendil-works/pi-roam/v1/web";
 import { useMemo, useState } from "react";
 import { FeedApi } from "../contract.ts";
@@ -84,7 +83,6 @@ function FeedImageViewer({
 
 export function FeedAppView({ focus, route }: AppProps<FeedRoute>) {
 	const hold = useHeld(FeedApi, {}, NO_READ);
-	const narrow = useNarrowViewport();
 	const [composeMode, setComposeMode] = useState<ComposeMode | null>(null);
 	const viewer = useMemo(() => ImageViewer.createHandle(), []);
 
@@ -122,13 +120,13 @@ export function FeedAppView({ focus, route }: AppProps<FeedRoute>) {
 						route={route.value}
 						viewer={viewer}
 					>
-						<div className={styles["shell"]} data-narrow={narrow || undefined}>
-							{narrow ? null : <DesktopNav />}
+						<div className={styles["shell"]}>
+							<DesktopNav />
 							<main className={styles["centerCol"]}>
 								<FeedRouteContent go={route.go} route={route.value} />
 							</main>
-							{narrow ? null : <RightRail />}
-							{narrow ? <PhoneBottomBar /> : null}
+							<RightRail />
+							<PhoneBottomBar />
 						</div>
 						<ComposeSheet
 							mode={composeMode}

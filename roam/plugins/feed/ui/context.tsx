@@ -108,6 +108,7 @@ export function FeedProvider({
 	const person = me?.kind === "person" ? me.person : undefined;
 	const personName = me?.kind === "person" ? me.name : undefined;
 	const unreadCount = useFeedUnread(person);
+	const liveRevision = useFeedRevision();
 
 	const api = apiHeld.plain;
 	const { overlap } = useAction(apiHeld);
@@ -139,7 +140,7 @@ export function FeedProvider({
 		return () => {
 			cancelled = true;
 		};
-	}, [api, overlap, dirTick]);
+	}, [api, overlap, dirTick, liveRevision]);
 
 	const meActorId = useMemo(() => {
 		if (!person) return undefined;

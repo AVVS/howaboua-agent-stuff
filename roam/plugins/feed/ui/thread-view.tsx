@@ -4,10 +4,11 @@ import {
 	useAction,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Post } from "../contract.ts";
+import { messages } from "../messages.ts";
 import { Composer } from "./composer.tsx";
-import { useFeed } from "./context.tsx";
+import { useFeed, useFeedRevision } from "./context.tsx";
 import { webMessages } from "./messages.ts";
 import { PostCard } from "./post-card.tsx";
 import { TipIconButton } from "./tooltip-button.tsx";
@@ -15,33 +16,56 @@ import styles from "./feed.module.css";
 
 export function ThreadView({ postId }: { readonly postId: string }) {
 	const { t } = useMessages(webMessages);
+	const { t: coreT } = useMessages(messages);
 	const { api, apiHeld, go } = useFeed();
+	const liveRevision = useFeedRevision();
 	const {
 		overlap: loadOverlap,
 		pending: loadPending,
 		error: loadError,
 	} = useAction(apiHeld);
+	const { overlap: syncOverlap } = useAction(apiHeld);
 
 	const [parents, setParents] = useState<Post[]>([]);
 	const [post, setPost] = useState<Post | null>(null);
 	const [replies, setReplies] = useState<Post[]>([]);
 
-	const loadThread = useCallback(async () => {
-		const res = await loadOverlap((ctx) => api.thread({ postId }, ctx));
-		if (res.kind === "done") {
+	const reqSeq = useRef(0);
+	const loadedRevRef = useRef<number | undefined>(undefined);
+
+	const loadThread = useCallback(
+		async (silent: boolean) => {
+			const seq = ++reqSeq.current;
+			const runner = silent ? syncOverlap : loadOverlap;
+			const res = await runner((ctx) => api.thread({ postId }, ctx));
+			if (seq !== reqSeq.current || res.kind !== "done") return;
 			setParents(res.value.parents);
 			setPost(res.value.post);
 			setReplies(res.value.replies);
-		}
-	}, [api, loadOverlap, postId]);
+		},
+		[api, loadOverlap, postId, syncOverlap],
+	);
 
 	useEffect(() => {
 		setParents([]);
 		setPost(null);
 		setReplies([]);
-		void loadThread();
+		loadedRevRef.current = liveRevision;
+		void loadThread(false);
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [postId]);
+
+	// Keep the open thread live as replies, reactions, and poll votes arrive.
+	useEffect(() => {
+		if (liveRevision === undefined) return;
+		if (loadedRevRef.current === undefined) {
+			loadedRevRef.current = liveRevision;
+			return;
+		}
+		if (liveRevision <= loadedRevRef.current) return;
+		loadedRevRef.current = liveRevision;
+		void loadThread(true);
+	}, [liveRevision, loadThread]);
 
 	return (
 		<div className={styles["view"]}>
@@ -59,7 +83,7 @@ export function ThreadView({ postId }: { readonly postId: string }) {
 					>
 						<ArrowBackIcon />
 					</TipIconButton>
-					<h1 className={styles["headerTitle"]}>{t("posts")}</h1>
+					<h1 className={styles["headerTitle"]}>{coreT("post")}</h1>
 				</div>
 			</header>
 
@@ -91,7 +115,13 @@ export function ThreadView({ postId }: { readonly postId: string }) {
 
 					<div className={styles["composerWrap"]}>
 						<Composer
-							onPosted={(reply) => setReplies((prev) => [...prev, reply])}
+							compact
+							onPosted={(reply) =>
+								setReplies((prev) => [
+									...prev.filter((r) => r.id !== reply.id),
+									reply,
+								])
+							}
 							replyTo={post}
 							workspace={post.workspace}
 						/>

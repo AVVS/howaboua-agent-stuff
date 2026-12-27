@@ -295,16 +295,268 @@ export function PostCard({
 		);
 	}
 
+	const moreMenu = (
+		<Menu.Root>
+			<Menu.Trigger
+				aria-label={t("moreActions")}
+				className={styles["moreTrigger"]}
+				title={t("moreActions")}
+			>
+				<MoreHorizIcon />
+			</Menu.Trigger>
+			<Menu.Portal>
+				<Menu.Positioner align="end" sideOffset={4}>
+					<Menu.Popup className={styles["dropdownMenu"]}>
+						<Menu.Item onClick={() => void handleCopyLink()}>
+							{copied ? <CheckIcon /> : <LinkIcon />}
+							<span>{copied ? t("copied") : t("copyLink")}</span>
+						</Menu.Item>
+						{displaySourceSession ? (
+							<Menu.Item onClick={openSourceSession}>
+								<OpenInNewIcon />
+								<span>{t("openSource")}</span>
+							</Menu.Item>
+						) : null}
+						{!isOwnAuthor ? (
+							<Menu.Item onClick={() => void handleMuteAuthor()}>
+								<MuteIcon size={16} />
+								<span>{t("muteAuthor", displayAuthor.handle)}</span>
+							</Menu.Item>
+						) : null}
+						{post.tags.slice(0, 3).map((tag) => (
+							<Menu.Item key={tag} onClick={() => void handleMuteTag(tag)}>
+								<HashIcon size={16} />
+								<span>{t("muteTag", tag)}</span>
+							</Menu.Item>
+						))}
+						{isOwnWrapper ? (
+							<>
+								<Menu.Separator />
+								<Menu.Item
+									disabled={deleteAction.pending}
+									onClick={() => void handleDelete()}
+								>
+									<DeleteIcon />
+									<span>{t("delete")}</span>
+								</Menu.Item>
+							</>
+						) : null}
+					</Menu.Popup>
+				</Menu.Positioner>
+			</Menu.Portal>
+		</Menu.Root>
+	);
+
+	const attachments = (
+		<div className={styles["interactiveLayer"]}>
+			<MediaGrid media={displayMedia} />
+
+			{displayPoll ? (
+				<PollView
+					{...(post.pollCounts ? { counts: post.pollCounts } : {})}
+					{...(post.myPollVotes ? { mine: post.myPollVotes } : {})}
+					poll={displayPoll}
+					postId={targetId}
+				/>
+			) : null}
+
+			{displayCard ? <CardEmbed card={displayCard} postId={targetId} /> : null}
+
+			{post.quotedPost ? <QuotedEmbed summary={post.quotedPost} /> : null}
+
+			<LinksChips links={displayLinks} />
+
+			{reaction.pills}
+		</div>
+	);
+
+	const actionBar = (
+		<footer className={styles["actionBar"]} data-hero={isHero || undefined}>
+			<div className={styles["actionPrimary"]}>
+				<span className={styles["actionGroup"]}>
+					<TipIconButton
+						label={coreT("reply")}
+						onClick={() => openCompose({ kind: "reply", post: composeTarget })}
+					>
+						<ReplyIcon />
+					</TipIconButton>
+					{post.replyCount > 0 ? (
+						<span className={styles["actionCount"]}>
+							{formatCount(post.replyCount)}
+						</span>
+					) : null}
+				</span>
+
+				<span className={styles["actionGroup"]}>
+					<Popover.Root onOpenChange={setRepostMenuOpen} open={repostMenuOpen}>
+						<Popover.Trigger
+							aria-label={coreT("repost")}
+							className={`${styles["bareIconTrigger"]} ${reposted ? styles["actionReposted"] : ""}`}
+							title={coreT("repost")}
+						>
+							<RepostIcon size={17} />
+						</Popover.Trigger>
+						<Popover.Portal>
+							<Popover.Positioner side="top" sideOffset={6}>
+								<Popover.Popup className={styles["miniMenu"]}>
+									<button
+										className={styles["miniMenuItem"]}
+										disabled={repostAction.pending}
+										onClick={() => void toggleRepost()}
+										type="button"
+									>
+										<RepostIcon size={16} />
+										<span>{reposted ? t("undoRepost") : coreT("repost")}</span>
+									</button>
+									<button
+										className={styles["miniMenuItem"]}
+										onClick={() => {
+											setRepostMenuOpen(false);
+											openCompose({ kind: "quote", post: composeTarget });
+										}}
+										type="button"
+									>
+										<QuoteIcon size={16} />
+										<span>{coreT("quote")}</span>
+									</button>
+								</Popover.Popup>
+							</Popover.Positioner>
+						</Popover.Portal>
+					</Popover.Root>
+					{repostCount + post.quoteCount > 0 ? (
+						<span className={styles["actionCount"]}>
+							{formatCount(repostCount + post.quoteCount)}
+						</span>
+					) : null}
+				</span>
+
+				{reaction.heartButton}
+				{reaction.pickerButton}
+			</div>
+
+			<div className={styles["actionSecondary"]}>
+				<TipIconButton
+					disabled={sessionAction.pending}
+					label={t("workOnThis")}
+					onClick={() => void handleStartSession()}
+				>
+					<SparkleIcon size={17} />
+				</TipIconButton>
+
+				{displaySourceSession ? (
+					<TipIconButton label={t("openSource")} onClick={openSourceSession}>
+						<ChatBubbleIcon />
+					</TipIconButton>
+				) : null}
+
+				<TipIconButton
+					aria-pressed={bookmarked}
+					className={bookmarked ? styles["actionBookmarked"] : undefined}
+					label={bookmarked ? t("removeBookmark") : coreT("bookmark")}
+					onClick={() => void toggleBookmark()}
+				>
+					{bookmarked ? (
+						<BookmarkFilledIcon size={17} />
+					) : (
+						<BookmarkIcon size={17} />
+					)}
+				</TipIconButton>
+
+				<TipIconButton
+					label={copied ? t("copied") : t("copyLink")}
+					onClick={() => void handleCopyLink()}
+				>
+					{copied ? <CheckIcon /> : <LinkIcon />}
+				</TipIconButton>
+			</div>
+		</footer>
+	);
+
+	if (isHero) {
+		return (
+			<article className={styles["post"]} data-variant="hero">
+				{isRepostBanner ? (
+					<div className={styles["contextBanner"]}>
+						<RepostIcon size={14} />
+						<span>{t("repostedBy", post.author.name)}</span>
+					</div>
+				) : null}
+
+				<div className={styles["heroStack"]}>
+					<header className={styles["heroHeader"]}>
+						<button
+							aria-label={displayAuthor.name}
+							className={styles["avatarBtn"]}
+							onClick={() => openProfile(displayAuthor.id)}
+							type="button"
+						>
+							<ActorAvatar actor={displayAuthor} showBusy size={42} />
+						</button>
+
+						<button
+							className={styles["heroAuthorBtn"]}
+							onClick={() => openProfile(displayAuthor.id)}
+							type="button"
+						>
+							<span className={styles["heroNameRow"]}>
+								<span className={styles["authorName"]}>
+									{displayAuthor.name}
+								</span>
+								{kindLabel ? (
+									<span
+										className={styles["kindChip"]}
+										data-kind={displayAuthor.kind}
+									>
+										{kindLabel}
+									</span>
+								) : null}
+							</span>
+							<span className={styles["authorHandle"]}>
+								@{displayAuthor.handle}
+							</span>
+						</button>
+
+						<div className={styles["headerEnd"]}>{moreMenu}</div>
+					</header>
+
+					<div className={styles["heroBody"]}>
+						<PostBody alwaysExpanded text={displayText} />
+					</div>
+
+					{attachments}
+
+					<div className={styles["heroMeta"]}>
+						<time
+							className={styles["time"]}
+							dateTime={new Date(displayCreatedAt).toISOString()}
+						>
+							{formatFullTime(displayCreatedAt)}
+						</time>
+						{displayWorkspaceName ? (
+							<>
+								<span className={styles["dot"]}>·</span>
+								<span className={styles["workspacePill"]}>
+									{displayWorkspaceName}
+								</span>
+							</>
+						) : null}
+					</div>
+
+					{actionBar}
+					{errorText ? <ErrorLine text={errorText} /> : null}
+				</div>
+			</article>
+		);
+	}
+
 	return (
 		<article className={styles["post"]} data-variant={variant}>
-			{isHero ? null : (
-				<button
-					aria-label={t("openThread")}
-					className={styles["postOverlayBtn"]}
-					onClick={() => openPost(targetId)}
-					type="button"
-				/>
-			)}
+			<button
+				aria-label={t("openThread")}
+				className={styles["postOverlayBtn"]}
+				onClick={() => openPost(targetId)}
+				type="button"
+			/>
 
 			{isRepostBanner ? (
 				<div className={styles["contextBanner"]}>
@@ -322,230 +574,59 @@ export function PostCard({
 						onClick={() => openProfile(displayAuthor.id)}
 						type="button"
 					>
-						<ActorAvatar
-							actor={displayAuthor}
-							showBusy
-							size={isHero ? 44 : 40}
-						/>
+						<ActorAvatar actor={displayAuthor} showBusy size={40} />
 					</button>
 					{connectBelow ? <span className={styles["threadLineBelow"]} /> : null}
 				</div>
 
 				<div className={styles["contentCol"]}>
 					<header className={styles["postHeader"]}>
-						<button
-							className={styles["authorBtn"]}
-							onClick={() => openProfile(displayAuthor.id)}
-							type="button"
-						>
-							<span className={styles["authorName"]}>{displayAuthor.name}</span>
-							{kindLabel ? (
-								<span
-									className={styles["kindChip"]}
-									data-kind={displayAuthor.kind}
-								>
-									{kindLabel}
+						<div className={styles["headerMeta"]}>
+							<button
+								className={styles["authorBtn"]}
+								onClick={() => openProfile(displayAuthor.id)}
+								type="button"
+							>
+								<span className={styles["authorName"]}>
+									{displayAuthor.name}
+								</span>
+								{kindLabel ? (
+									<span
+										className={styles["kindChip"]}
+										data-kind={displayAuthor.kind}
+									>
+										{kindLabel}
+									</span>
+								) : null}
+								<span className={styles["authorHandle"]}>
+									@{displayAuthor.handle}
+								</span>
+							</button>
+
+							<span className={styles["dot"]}>·</span>
+							<time
+								className={styles["time"]}
+								dateTime={new Date(displayCreatedAt).toISOString()}
+								title={formatFullTime(displayCreatedAt)}
+							>
+								{formatRelativeTime(displayCreatedAt)}
+							</time>
+
+							{displayWorkspaceName ? (
+								<span className={styles["workspacePill"]}>
+									{displayWorkspaceName}
 								</span>
 							) : null}
-							<span className={styles["authorHandle"]}>
-								@{displayAuthor.handle}
-							</span>
-						</button>
+						</div>
 
-						{displayWorkspaceName ? (
-							<span className={styles["workspacePill"]}>
-								{displayWorkspaceName}
-							</span>
-						) : null}
-
-						<span className={styles["dot"]}>·</span>
-						<time
-							className={styles["time"]}
-							dateTime={new Date(displayCreatedAt).toISOString()}
-							title={formatFullTime(displayCreatedAt)}
-						>
-							{isHero
-								? formatFullTime(displayCreatedAt)
-								: formatRelativeTime(displayCreatedAt)}
-						</time>
+						<div className={styles["headerEnd"]}>{moreMenu}</div>
 					</header>
 
-					<PostBody alwaysExpanded={isHero} text={displayText} />
+					<PostBody text={displayText} />
 
-					<div className={styles["interactiveLayer"]}>
-						<MediaGrid media={displayMedia} />
+					{attachments}
 
-						{displayPoll ? (
-							<PollView
-								{...(post.pollCounts ? { counts: post.pollCounts } : {})}
-								{...(post.myPollVotes ? { mine: post.myPollVotes } : {})}
-								poll={displayPoll}
-								postId={targetId}
-							/>
-						) : null}
-
-						{displayCard ? (
-							<CardEmbed card={displayCard} postId={targetId} />
-						) : null}
-
-						{post.quotedPost ? <QuotedEmbed summary={post.quotedPost} /> : null}
-
-						<LinksChips links={displayLinks} />
-
-						{reaction.pills}
-					</div>
-
-					<footer className={styles["actionBar"]}>
-						<span className={styles["actionGroup"]}>
-							<TipIconButton
-								label={coreT("reply")}
-								onClick={() =>
-									openCompose({ kind: "reply", post: composeTarget })
-								}
-							>
-								<ReplyIcon />
-							</TipIconButton>
-							{post.replyCount > 0 ? (
-								<span className={styles["actionCount"]}>
-									{formatCount(post.replyCount)}
-								</span>
-							) : null}
-						</span>
-
-						<span className={styles["actionGroup"]}>
-							<Popover.Root
-								onOpenChange={setRepostMenuOpen}
-								open={repostMenuOpen}
-							>
-								<Popover.Trigger
-									aria-label={coreT("repost")}
-									className={`${styles["bareIconTrigger"]} ${reposted ? styles["actionReposted"] : ""}`}
-									title={coreT("repost")}
-								>
-									<RepostIcon size={17} />
-								</Popover.Trigger>
-								<Popover.Portal>
-									<Popover.Positioner side="top" sideOffset={6}>
-										<Popover.Popup className={styles["miniMenu"]}>
-											<button
-												className={styles["miniMenuItem"]}
-												disabled={repostAction.pending}
-												onClick={() => void toggleRepost()}
-												type="button"
-											>
-												<RepostIcon size={16} />
-												<span>
-													{reposted ? t("undoRepost") : coreT("repost")}
-												</span>
-											</button>
-											<button
-												className={styles["miniMenuItem"]}
-												onClick={() => {
-													setRepostMenuOpen(false);
-													openCompose({ kind: "quote", post: composeTarget });
-												}}
-												type="button"
-											>
-												<QuoteIcon size={16} />
-												<span>{coreT("quote")}</span>
-											</button>
-										</Popover.Popup>
-									</Popover.Positioner>
-								</Popover.Portal>
-							</Popover.Root>
-							{repostCount + post.quoteCount > 0 ? (
-								<span className={styles["actionCount"]}>
-									{formatCount(repostCount + post.quoteCount)}
-								</span>
-							) : null}
-						</span>
-
-						{reaction.heartButton}
-						{reaction.pickerButton}
-
-						<TipIconButton
-							aria-pressed={bookmarked}
-							className={bookmarked ? styles["actionBookmarked"] : undefined}
-							label={bookmarked ? t("removeBookmark") : coreT("bookmark")}
-							onClick={() => void toggleBookmark()}
-						>
-							{bookmarked ? (
-								<BookmarkFilledIcon size={17} />
-							) : (
-								<BookmarkIcon size={17} />
-							)}
-						</TipIconButton>
-
-						<TipIconButton
-							disabled={sessionAction.pending}
-							label={t("workOnThis")}
-							onClick={() => void handleStartSession()}
-						>
-							<SparkleIcon size={17} />
-						</TipIconButton>
-
-						{displaySourceSession ? (
-							<TipIconButton
-								label={t("openSource")}
-								onClick={openSourceSession}
-							>
-								<ChatBubbleIcon />
-							</TipIconButton>
-						) : null}
-
-						<Menu.Root>
-							<Menu.Trigger
-								aria-label={t("moreActions")}
-								className={styles["bareIconTrigger"]}
-								title={t("moreActions")}
-							>
-								<MoreHorizIcon />
-							</Menu.Trigger>
-							<Menu.Portal>
-								<Menu.Positioner align="end" sideOffset={4}>
-									<Menu.Popup className={styles["dropdownMenu"]}>
-										<Menu.Item onClick={() => void handleCopyLink()}>
-											{copied ? <CheckIcon /> : <LinkIcon />}
-											<span>{copied ? t("copied") : t("copyLink")}</span>
-										</Menu.Item>
-										{displaySourceSession ? (
-											<Menu.Item onClick={openSourceSession}>
-												<OpenInNewIcon />
-												<span>{t("openSource")}</span>
-											</Menu.Item>
-										) : null}
-										{!isOwnAuthor ? (
-											<Menu.Item onClick={() => void handleMuteAuthor()}>
-												<MuteIcon size={16} />
-												<span>{t("muteAuthor", displayAuthor.handle)}</span>
-											</Menu.Item>
-										) : null}
-										{post.tags.slice(0, 3).map((tag) => (
-											<Menu.Item
-												key={tag}
-												onClick={() => void handleMuteTag(tag)}
-											>
-												<HashIcon size={16} />
-												<span>{t("muteTag", tag)}</span>
-											</Menu.Item>
-										))}
-										{isOwnWrapper ? (
-											<>
-												<Menu.Separator />
-												<Menu.Item
-													disabled={deleteAction.pending}
-													onClick={() => void handleDelete()}
-												>
-													<DeleteIcon />
-													<span>{t("delete")}</span>
-												</Menu.Item>
-											</>
-										) : null}
-									</Menu.Popup>
-								</Menu.Positioner>
-							</Menu.Portal>
-						</Menu.Root>
-					</footer>
+					{actionBar}
 
 					{errorText ? <ErrorLine text={errorText} /> : null}
 				</div>

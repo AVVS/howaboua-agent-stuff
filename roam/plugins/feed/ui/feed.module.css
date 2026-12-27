@@ -1,8 +1,8 @@
-/* Main shell: X-like 3-column desktop, single-column + bottom bar on phone */
+/* 3-tier X-style shell: wide 3-column, narrow-desktop 68px icon rail, phone bottom bar */
 .shell {
 	display: grid;
-	grid-template-columns: minmax(180px, 240px) minmax(0, 620px) minmax(
-			240px,
+	grid-template-columns: minmax(210px, 240px) minmax(0, 600px) minmax(
+			260px,
 			320px
 		);
 	justify-content: center;
@@ -11,13 +11,8 @@
 	color: var(--semantic-color-text-primary);
 }
 
-.shell[data-narrow="true"] {
-	grid-template-columns: minmax(0, 1fr);
-	padding-block-end: 64px;
-}
-
 .workspaceFeed {
-	max-inline-size: 620px;
+	max-inline-size: 600px;
 	margin-inline: auto;
 	inline-size: 100%;
 	border-inline: 1px solid var(--semantic-color-border-secondary);
@@ -37,28 +32,30 @@
 	inset-block-start: 0;
 	align-self: start;
 	block-size: 100dvh;
-	padding: var(--semantic-dimension-space-padding-medium);
+	padding: 12px 12px 16px;
 }
 
 .leftNavInner {
 	display: flex;
 	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-medium);
+	gap: 8px;
 	block-size: 100%;
 }
 
 .brandMark {
 	display: inline-flex;
 	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
+	justify-content: center;
+	gap: 10px;
 	border: none;
 	background: transparent;
 	color: var(--semantic-color-text-primary);
 	font: var(--semantic-typography-heading-app-4);
-	padding: var(--semantic-dimension-space-padding-small);
-	border-radius: var(--semantic-dimension-radius-default);
+	padding: 10px 12px;
+	border-radius: var(--semantic-dimension-radius-full);
 	cursor: pointer;
 	align-self: flex-start;
+	transition: background 120ms ease;
 }
 
 .brandMark:hover {
@@ -72,38 +69,37 @@
 .navList {
 	display: flex;
 	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-xx-small);
+	gap: 4px;
 }
 
-.navItem,
-.codingLink {
+.navItem {
 	display: inline-flex;
 	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
+	gap: 16px;
 	border: none;
 	background: transparent;
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-primary);
-	padding: var(--semantic-dimension-space-padding-small)
-		var(--semantic-dimension-space-padding-medium);
+	font-size: 17px;
+	padding: 11px 14px;
 	border-radius: var(--semantic-dimension-radius-full);
 	cursor: pointer;
 	text-decoration: none;
 	text-align: start;
+	align-self: flex-start;
 	transition:
 		background 120ms ease,
 		color 120ms ease;
 }
 
-.navItem:hover,
-.codingLink:hover {
+.navItem:hover {
 	background: var(--semantic-color-background-fill-ghost-hover);
 	color: var(--semantic-color-text-primary);
 }
 
 .navItem[data-active="true"] {
 	color: var(--semantic-color-text-primary);
-	font-weight: 600;
+	font-weight: 700;
 }
 
 .navLabel {
@@ -121,8 +117,8 @@
 	position: absolute;
 	inset-block-start: -5px;
 	inset-inline-end: -7px;
-	min-inline-size: 16px;
-	block-size: 16px;
+	min-inline-size: 17px;
+	block-size: 17px;
 	padding-inline: 4px;
 	border-radius: var(--semantic-dimension-radius-full);
 	background: var(--semantic-color-background-fill-primary-information);
@@ -136,25 +132,91 @@
 	line-height: 1;
 }
 
-.composeBtn {
-	inline-size: 100%;
+.composePillBtn {
+	margin-block-start: 10px;
+	display: inline-flex;
+	align-items: center;
 	justify-content: center;
+	gap: 8px;
+	min-block-size: 46px;
+	inline-size: 100%;
+	padding-inline: 20px;
+	border: none;
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-background-fill-primary);
+	color: var(--semantic-color-text-on-primary-fill);
+	font: var(--semantic-typography-ui-primary);
+	font-size: 15px;
+	font-weight: 700;
+	cursor: pointer;
+	transition: opacity 120ms ease;
 }
 
-.codingLink {
+.composePillBtn:hover {
+	opacity: 0.9;
+}
+
+.composePillLabel {
+	white-space: nowrap;
+}
+
+.navMeBtn {
 	margin-block-start: auto;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	border: none;
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	padding: 8px 10px;
+	border-radius: var(--semantic-dimension-radius-full);
+	cursor: pointer;
+	text-align: start;
+	min-inline-size: 0;
+	transition: background 120ms ease;
 }
 
-/* Phone bottom bar */
+.navMeBtn:hover {
+	background: var(--semantic-color-background-fill-ghost-hover);
+}
+
+.navMeMeta {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+}
+
+.navMeName {
+	font: var(--semantic-typography-ui-primary);
+	font-weight: 700;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.navMeHandle {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Phone bottom bar (hidden on desktop and narrow-desktop) */
 .phoneBar {
+	display: none;
 	position: fixed;
 	inset-block-end: 0;
 	inset-inline: 0;
-	display: flex;
 	align-items: center;
 	justify-content: space-around;
 	block-size: 56px;
-	background: var(--semantic-color-background-canvas);
+	background: color-mix(
+		in srgb,
+		var(--semantic-color-background-canvas) 94%,
+		transparent
+	);
+	backdrop-filter: blur(12px);
 	border-block-start: 1px solid var(--semantic-color-border-secondary);
 	z-index: 40;
 }
@@ -164,10 +226,6 @@
 	min-inline-size: 0;
 	border-inline: 1px solid var(--semantic-color-border-secondary);
 	min-block-size: 100dvh;
-}
-
-.shell[data-narrow="true"] .centerCol {
-	border-inline: none;
 }
 
 .view {
@@ -182,7 +240,7 @@
 	z-index: 20;
 	background: color-mix(
 		in srgb,
-		var(--semantic-color-background-canvas) 88%,
+		var(--semantic-color-background-canvas) 86%,
 		transparent
 	);
 	backdrop-filter: blur(12px);
@@ -194,9 +252,9 @@
 .filterBar {
 	display: flex;
 	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
-	min-block-size: 48px;
-	padding-inline: var(--semantic-dimension-space-padding-medium);
+	gap: 12px;
+	min-block-size: 52px;
+	padding-inline: 16px;
 }
 
 .headerSplitRow,
@@ -208,43 +266,90 @@
 .filterTitle {
 	margin: 0;
 	font: var(--semantic-typography-heading-app-5);
+	font-size: 18px;
 	font-weight: 700;
 	color: var(--semantic-color-text-primary);
 }
 
-.homeTabs {
-	inline-size: 100%;
-}
-
-.homeTabsList {
+/* X-style home tabs with centered short accent pill indicator */
+.tabBar {
 	display: flex;
 	inline-size: 100%;
 }
 
-.homeTabsList [role="tab"] {
+.tabBtn {
 	flex: 1;
+	display: flex;
+	align-items: center;
 	justify-content: center;
+	min-block-size: 52px;
+	padding-inline: 12px;
+	border: none;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-primary);
+	font-size: 15px;
+	font-weight: 500;
+	cursor: pointer;
+	transition: background 120ms ease;
+}
+
+.tabBtn:hover {
+	background: var(--semantic-color-background-fill-ghost-hover);
+}
+
+.tabBtn[data-active="true"] {
+	color: var(--semantic-color-text-primary);
+	font-weight: 700;
+}
+
+.tabLabel {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	block-size: 52px;
+}
+
+.tabPill {
+	position: absolute;
+	inset-block-end: 0;
+	inset-inline: 0;
+	block-size: 3.5px;
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-background-fill-primary-information);
 }
 
 .composerWrap {
 	border-block-end: 1px solid var(--semantic-color-border-secondary);
 }
 
-.newPostsBanner {
+/* X-style full-width hairline "Show N posts" row */
+.newPostsRow {
 	display: flex;
+	align-items: center;
 	justify-content: center;
-	padding: var(--semantic-dimension-space-padding-small);
+	inline-size: 100%;
+	min-block-size: 46px;
+	border: none;
 	border-block-end: 1px solid var(--semantic-color-border-secondary);
-	position: sticky;
-	inset-block-start: 49px;
-	z-index: 15;
+	background: transparent;
+	color: var(--semantic-color-text-link);
+	font: var(--semantic-typography-ui-primary);
+	font-size: 14px;
+	font-weight: 500;
+	cursor: pointer;
+	transition: background 120ms ease;
+}
+
+.newPostsRow:hover {
+	background: var(--semantic-color-background-fill-ghost-hover);
 }
 
 .stateBox,
 .loadMoreBox {
 	display: flex;
 	justify-content: center;
-	padding: var(--semantic-dimension-space-padding-large);
+	padding: 28px 16px;
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
 }
@@ -255,26 +360,25 @@
 	inset-block-start: 0;
 	align-self: start;
 	block-size: 100dvh;
-	padding: var(--semantic-dimension-space-padding-medium);
+	padding: 12px 16px;
 	overflow-y: auto;
 }
 
 .rightRailInner {
 	display: flex;
 	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-medium);
+	gap: 16px;
 }
 
 .searchHeaderRow {
-	padding: var(--semantic-dimension-space-padding-small)
-		var(--semantic-dimension-space-padding-medium);
+	padding: 8px 16px;
 }
 
 .searchBox {
 	display: flex;
 	align-items: center;
-	gap: var(--semantic-dimension-space-gap-x-small);
-	padding-inline: var(--semantic-dimension-space-padding-small);
+	gap: 8px;
+	padding-inline: 12px;
 	border-radius: var(--semantic-dimension-radius-full);
 	background: var(--semantic-color-background-surface);
 	border: 1px solid var(--semantic-color-border-secondary);
@@ -290,17 +394,18 @@
 
 .railCard {
 	border: 1px solid var(--semantic-color-border-secondary);
-	border-radius: var(--semantic-dimension-radius-medium);
+	border-radius: 16px;
 	background: var(--semantic-color-background-surface);
-	padding: var(--semantic-dimension-space-padding-medium);
+	padding: 14px 16px;
 	display: flex;
 	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-small);
+	gap: 10px;
 }
 
 .railCardTitle {
 	margin: 0;
 	font: var(--semantic-typography-heading-app-6);
+	font-size: 16px;
 	font-weight: 700;
 	color: var(--semantic-color-text-primary);
 }
@@ -309,17 +414,17 @@
 .trendingList {
 	display: flex;
 	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-x-small);
+	gap: 2px;
 }
 
 .awakeRow,
 .trendingItem {
 	display: flex;
 	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
+	gap: 10px;
 	border: none;
 	background: transparent;
-	padding: var(--semantic-dimension-space-padding-small);
+	padding: 8px 6px;
 	border-radius: var(--semantic-dimension-radius-default);
 	cursor: pointer;
 	text-align: start;
@@ -420,9 +525,9 @@
 .notifRow {
 	display: flex;
 	align-items: flex-start;
-	gap: var(--semantic-dimension-space-gap-small);
+	gap: 12px;
 	inline-size: 100%;
-	padding: var(--semantic-dimension-space-padding-medium);
+	padding: 14px 16px;
 	border: none;
 	border-block-end: 1px solid var(--semantic-color-border-secondary);
 	background: transparent;
@@ -464,13 +569,13 @@
 .notifHead {
 	display: flex;
 	align-items: center;
-	gap: var(--semantic-dimension-space-gap-x-small);
+	gap: 6px;
 	flex-wrap: wrap;
 	font: var(--semantic-typography-ui-primary);
 }
 
 .notifName {
-	font-weight: 600;
+	font-weight: 700;
 }
 
 .notifAction,
@@ -500,8 +605,7 @@
 
 .sectionTitle {
 	margin: 0;
-	padding: var(--semantic-dimension-space-padding-small)
-		var(--semantic-dimension-space-padding-medium) 0;
+	padding: 12px 16px 4px;
 	font: var(--semantic-typography-heading-app-6);
 	font-weight: 700;
 }
@@ -509,8 +613,8 @@
 .actorRow {
 	display: flex;
 	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
-	padding: var(--semantic-dimension-space-padding-medium);
+	gap: 12px;
+	padding: 12px 16px;
 	border-block-end: 1px solid var(--semantic-color-border-secondary);
 }
 
@@ -523,7 +627,7 @@
 	min-inline-size: 0;
 	display: flex;
 	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
+	gap: 12px;
 	border: none;
 	background: transparent;
 	padding: 0;
@@ -540,12 +644,12 @@
 .actorRowTitle {
 	display: flex;
 	align-items: center;
-	gap: var(--semantic-dimension-space-gap-xx-small);
+	gap: 6px;
 }
 
 .actorRowName {
 	font: var(--semantic-typography-ui-primary);
-	font-weight: 600;
+	font-weight: 700;
 }
 
 .actorRowHandle,
@@ -571,11 +675,10 @@
 
 /* Profile */
 .profileCard {
-	padding: var(--semantic-dimension-space-padding-large)
-		var(--semantic-dimension-space-padding-medium);
+	padding: 18px 16px;
 	display: flex;
 	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-small);
+	gap: 10px;
 	border-block-end: 1px solid var(--semantic-color-border-secondary);
 }
 
@@ -583,19 +686,19 @@
 	display: flex;
 	align-items: flex-end;
 	justify-content: space-between;
-	gap: var(--semantic-dimension-space-gap-small);
+	gap: 12px;
 }
 
 .profileActions {
 	display: flex;
 	align-items: center;
-	gap: var(--semantic-dimension-space-gap-x-small);
+	gap: 8px;
 }
 
 .profileNameRow {
 	display: flex;
 	align-items: center;
-	gap: var(--semantic-dimension-space-gap-x-small);
+	gap: 8px;
 }
 
 .profileName {
@@ -621,7 +724,7 @@
 
 .profileStats {
 	display: flex;
-	gap: var(--semantic-dimension-space-gap-medium);
+	gap: 16px;
 	font: var(--semantic-typography-ui-secondary);
 	color: var(--semantic-color-text-secondary);
 }
@@ -634,7 +737,7 @@
 .profileEditForm {
 	display: flex;
 	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-x-small);
+	gap: 8px;
 }
 
 .profileEditActions {
@@ -683,21 +786,68 @@
 	white-space: nowrap;
 }
 
-@media (max-width: 1120px) {
-	.shell:not([data-narrow="true"]) {
-		grid-template-columns: 72px minmax(0, 620px);
+/* Tier 2: Narrow desktop & tiled windows (520px - 1079px): crisp 68px icon left rail like X */
+@media (max-width: 1079px) {
+	.shell {
+		grid-template-columns: 68px minmax(0, 600px);
 	}
 
-	.shell:not([data-narrow="true"]) .navLabel,
-	.shell:not([data-narrow="true"]) .brandText,
-	.shell:not([data-narrow="true"]) .rightRail {
+	.leftNav {
+		padding: 10px 8px 14px;
+	}
+
+	.leftNavInner {
+		align-items: center;
+	}
+
+	.navLabel,
+	.brandText,
+	.composePillLabel,
+	.navMeMeta,
+	.rightRail {
 		display: none;
 	}
 
-	.shell:not([data-narrow="true"]) .navItem,
-	.shell:not([data-narrow="true"]) .codingLink,
-	.shell:not([data-narrow="true"]) .brandMark {
-		padding-inline: var(--semantic-dimension-space-padding-small);
+	.brandMark,
+	.navItem {
 		align-self: center;
+		inline-size: 46px;
+		block-size: 46px;
+		padding: 0;
+		justify-content: center;
+	}
+
+	.composePillBtn {
+		inline-size: 46px;
+		block-size: 46px;
+		min-block-size: 46px;
+		padding: 0;
+		margin-block-start: 12px;
+	}
+
+	.navMeBtn {
+		padding: 4px;
+		align-self: center;
+	}
+}
+
+/* Tier 3: Phone (< 520px): full-width feed + fixed bottom bar */
+@media (max-width: 519px) {
+	.shell {
+		grid-template-columns: minmax(0, 1fr);
+		padding-block-end: 56px;
+	}
+
+	.leftNav,
+	.rightRail {
+		display: none;
+	}
+
+	.phoneBar {
+		display: flex;
+	}
+
+	.centerCol {
+		border-inline: none;
 	}
 }

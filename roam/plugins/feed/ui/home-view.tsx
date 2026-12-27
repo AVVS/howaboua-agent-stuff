@@ -1,4 +1,4 @@
-import { Button, Tabs } from "@earendil-works/elanor-react";
+import { Button } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	CloseIcon,
@@ -9,6 +9,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Post, TimelineTab } from "../contract.ts";
+import { messages } from "../messages.ts";
 import { Composer } from "./composer.tsx";
 import { useFeed, useFeedRevision } from "./context.tsx";
 import { webMessages } from "./messages.ts";
@@ -16,7 +17,24 @@ import { PostCard } from "./post-card.tsx";
 import { FeedHomeTabSlot, type HomeTab } from "./slots.ts";
 import { TipIconButton } from "./tooltip-button.tsx";
 import styles from "./feed.module.css";
-import { messages } from "../messages.ts";
+
+function isNearTop(node: HTMLElement | null): boolean {
+	if (typeof window === "undefined") return true;
+	if (window.scrollY > 48) return false;
+	let cur = node?.parentElement ?? null;
+	while (cur) {
+		const style = window.getComputedStyle(cur);
+		if (
+			(style.overflowY === "auto" || style.overflowY === "scroll") &&
+			cur.scrollHeight > cur.clientHeight + 4
+		) {
+			return cur.scrollTop <= 48;
+		}
+		cur = cur.parentElement;
+	}
+	const scroller = document.scrollingElement;
+	return !scroller || scroller.scrollTop <= 48;
+}
 
 export function HomeView({
 	tagFilter,
@@ -38,19 +56,21 @@ export function HomeView({
 		pending: loadPending,
 		error: loadError,
 	} = useAction(apiHeld);
+	const { overlap: syncOverlap } = useAction(apiHeld);
 
 	const [tab, setTab] = usePageSlot(FeedHomeTabSlot, "main");
 	const [posts, setPosts] = useState<Post[]>([]);
+	const [pendingNew, setPendingNew] = useState<Post[]>([]);
 	const [nextCursor, setNextCursor] = useState<string | null>(null);
 	const [initialLoaded, setInitialLoaded] = useState(false);
-	const [latestAt, setLatestAt] = useState<number>(0);
-	const [loadedRevision, setLoadedRevision] = useState<number | undefined>(
-		undefined,
-	);
-	const [newCount, setNewCount] = useState(0);
 
+	const viewRef = useRef<HTMLDivElement>(null);
 	const sentinelRef = useRef<HTMLDivElement>(null);
 	const reqSeq = useRef(0);
+	const syncSeq = useRef(0);
+	const loadedRevRef = useRef<number | undefined>(undefined);
+	const postsRef = useRef<Post[]>([]);
+	postsRef.current = posts;
 
 	const effectiveTab: TimelineTab = tagFilter
 		? "tag"
@@ -81,37 +101,30 @@ export function HomeView({
 				});
 			} else {
 				setPosts(page.posts);
-				setNewCount(0);
-				setLoadedRevision(liveRevision);
+				setPendingNew([]);
+				loadedRevRef.current = liveRevision;
 			}
 			setNextCursor(page.nextCursor);
-			setLatestAt((prev) =>
-				cursor ? Math.max(prev, page.latestAt) : page.latestAt,
-			);
 			setInitialLoaded(true);
 		},
 		[api, effectiveTab, liveRevision, loadOverlap, tagFilter, workspaceFilter],
 	);
 
+	// Reset and load when the active tab or filter scope changes.
 	useEffect(() => {
 		setInitialLoaded(false);
 		setNextCursor(null);
-		setNewCount(0);
+		setPendingNew([]);
+		loadedRevRef.current = undefined;
 		void fetchPage(null);
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [effectiveTab, tagFilter, workspaceFilter, feedVersion]);
+	}, [effectiveTab, tagFilter, workspaceFilter]);
 
-	// Detect live updates via FeedApi.revision without jumping the timeline.
-	useEffect(() => {
-		if (!initialLoaded || liveRevision === undefined) return;
-		if (loadedRevision === undefined) {
-			setLoadedRevision(liveRevision);
-			return;
-		}
-		if (liveRevision <= loadedRevision) return;
-		let cancelled = false;
-		void loadOverlap(async (ctx) => {
-			const res = await api.timeline(
+	// Silent in-place refresh when liveRevision or local feedVersion advances.
+	const syncLatest = useCallback(async () => {
+		const seq = ++syncSeq.current;
+		const res = await syncOverlap((ctx) =>
+			api.timeline(
 				{
 					tab: effectiveTab,
 					...(workspaceFilter ? { workspace: workspaceFilter } : {}),
@@ -119,25 +132,55 @@ export function HomeView({
 					limit: 30,
 				},
 				ctx,
-			);
-			if (cancelled) return;
-			const newer = res.posts.filter((p) => p.createdAt > latestAt).length;
-			if (newer > 0) setNewCount(newer);
-		});
-		return () => {
-			cancelled = true;
-		};
-	}, [
-		api,
-		effectiveTab,
-		initialLoaded,
-		latestAt,
-		liveRevision,
-		loadOverlap,
-		loadedRevision,
-		tagFilter,
-		workspaceFilter,
-	]);
+			),
+		);
+		if (seq !== syncSeq.current || res.kind !== "done") return;
+		const fresh = res.value.posts;
+		const freshById = new Map(fresh.map((p) => [p.id, p]));
+		const current = postsRef.current;
+		const currentIds = new Set(current.map((p) => p.id));
+		const newestCurrentAt = current[0]?.createdAt ?? 0;
+
+		const incoming = fresh.filter(
+			(p) => !currentIds.has(p.id) && p.createdAt >= newestCurrentAt,
+		);
+
+		// Always update existing posts in place (reply counts, likes, polls, deletes) without moving scroll.
+		const merged = current.map((p) => freshById.get(p.id) ?? p);
+
+		if (
+			incoming.length > 0 &&
+			(isNearTop(viewRef.current) || current.length === 0)
+		) {
+			setPosts([...incoming, ...merged]);
+			setPendingNew([]);
+		} else {
+			setPosts(merged);
+			if (incoming.length > 0) {
+				setPendingNew(incoming);
+			}
+		}
+		if (current.length === 0 && res.value.nextCursor) {
+			setNextCursor(res.value.nextCursor);
+		}
+	}, [api, effectiveTab, syncOverlap, tagFilter, workspaceFilter]);
+
+	useEffect(() => {
+		if (!initialLoaded) return;
+		if (liveRevision === undefined) return;
+		if (loadedRevRef.current === undefined) {
+			loadedRevRef.current = liveRevision;
+			return;
+		}
+		if (liveRevision <= loadedRevRef.current) return;
+		loadedRevRef.current = liveRevision;
+		void syncLatest();
+	}, [initialLoaded, liveRevision, syncLatest]);
+
+	useEffect(() => {
+		if (!initialLoaded || feedVersion === 0) return;
+		void syncLatest();
+	}, [feedVersion, initialLoaded, syncLatest]);
 
 	// Infinite scroll sentinel.
 	useEffect(() => {
@@ -157,15 +200,25 @@ export function HomeView({
 
 	const handlePosted = (post: Post) => {
 		setPosts((prev) => [post, ...prev.filter((p) => p.id !== post.id)]);
-		setLatestAt((prev) => Math.max(prev, post.createdAt));
+		setPendingNew((prev) => prev.filter((p) => p.id !== post.id));
 	};
 
 	const handleDeleted = (postId: string) => {
 		setPosts((prev) => prev.filter((p) => p.id !== postId));
+		setPendingNew((prev) => prev.filter((p) => p.id !== postId));
+	};
+
+	const revealPending = () => {
+		if (pendingNew.length === 0) return;
+		setPosts((prev) => {
+			const seen = new Set(prev.map((p) => p.id));
+			return [...pendingNew.filter((p) => !seen.has(p.id)), ...prev];
+		});
+		setPendingNew([]);
 	};
 
 	return (
-		<div className={styles["view"]}>
+		<div className={styles["view"]} ref={viewRef}>
 			<header className={styles["viewHeader"]}>
 				{tagFilter ? (
 					<div className={styles["filterBar"]}>
@@ -181,18 +234,33 @@ export function HomeView({
 						<h1 className={styles["filterTitle"]}>{coreT("title")}</h1>
 					</div>
 				) : (
-					<Tabs.Root
-						className={styles["homeTabs"]}
-						onValueChange={(value) => setTab(value as HomeTab)}
-						value={tab}
-					>
-						<Tabs.List className={styles["homeTabsList"]}>
-							<Tabs.Tab value="all">{coreT("forYou")}</Tabs.Tab>
-							<Tabs.Tab value="following">{coreT("following")}</Tabs.Tab>
-							<Tabs.Tab value="media">{coreT("media")}</Tabs.Tab>
-							<Tabs.Indicator />
-						</Tabs.List>
-					</Tabs.Root>
+					<div className={styles["tabBar"]} role="tablist">
+						{(
+							[
+								["all", coreT("forYou")],
+								["following", coreT("following")],
+								["media", coreT("media")],
+							] as const
+						).map(([value, label]) => {
+							const active = tab === value;
+							return (
+								<button
+									aria-selected={active}
+									className={styles["tabBtn"]}
+									data-active={active || undefined}
+									key={value}
+									onClick={() => setTab(value as HomeTab)}
+									role="tab"
+									type="button"
+								>
+									<span className={styles["tabLabel"]}>
+										{label}
+										{active ? <span className={styles["tabPill"]} /> : null}
+									</span>
+								</button>
+							);
+						})}
+					</div>
 				)}
 			</header>
 
@@ -206,16 +274,14 @@ export function HomeView({
 				</div>
 			) : null}
 
-			{newCount > 0 ? (
-				<div className={styles["newPostsBanner"]}>
-					<Button
-						density="compact"
-						hierarchy="primary"
-						onClick={() => void fetchPage(null)}
-					>
-						{coreT("newPosts", newCount)}
-					</Button>
-				</div>
+			{pendingNew.length > 0 ? (
+				<button
+					className={styles["newPostsRow"]}
+					onClick={revealPending}
+					type="button"
+				>
+					{coreT("newPosts", pendingNew.length)}
+				</button>
 			) : null}
 
 			{loadError ? (

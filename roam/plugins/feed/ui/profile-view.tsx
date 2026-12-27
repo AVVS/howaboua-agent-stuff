@@ -1,4 +1,4 @@
-import { Button, Input, Tabs, TextArea } from "@earendil-works/elanor-react";
+import { Button, Input, TextArea } from "@earendil-works/elanor-react";
 import { plugin, type SessionId } from "@earendil-works/pi-roam/v1";
 import {
 	ArrowBackIcon,
@@ -10,10 +10,10 @@ import {
 	useMessages,
 	useRegistry,
 } from "@earendil-works/pi-roam/v1/web";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Actor, Post } from "../contract.ts";
 import { ActorAvatar } from "./avatar.tsx";
-import { useFeed } from "./context.tsx";
+import { useFeed, useFeedRevision } from "./context.tsx";
 import { actorKindLabel, formatCount } from "./format.ts";
 import { PhoneIcon } from "./icons.tsx";
 import { webMessages } from "./messages.ts";
@@ -34,6 +34,7 @@ export function ProfileView({ actorId }: { readonly actorId: string }) {
 	const { t } = useMessages(webMessages);
 	const { t: coreT } = useMessages(messages);
 	const { api, apiHeld, meActorId, directory, go } = useFeed();
+	const liveRevision = useFeedRevision();
 	const roamLinks = useLinks();
 	const ring = useRegistry(VoiceRing);
 
@@ -43,8 +44,10 @@ export function ProfileView({ actorId }: { readonly actorId: string }) {
 		pending: postsPending,
 		error: postsError,
 	} = useAction(apiHeld);
+	const { overlap: syncOverlap } = useAction(apiHeld);
 	const followAction = useAction(apiHeld);
 	const saveAction = useAction(apiHeld);
+	const loadedRevRef = useRef<number | undefined>(undefined);
 
 	const [actor, setActor] = useState<Actor | null>(null);
 	const [posts, setPosts] = useState<Post[]>([]);
@@ -72,8 +75,9 @@ export function ProfileView({ actorId }: { readonly actorId: string }) {
 	}, [actorId, api, profileOverlap]);
 
 	const fetchPosts = useCallback(
-		async (cursor: string | null) => {
-			const res = await postsOverlap((ctx) =>
+		async (cursor: string | null, silent = false) => {
+			const runner = silent ? syncOverlap : postsOverlap;
+			const res = await runner((ctx) =>
 				api.timeline(
 					{
 						tab: tab === "media" ? "media" : "profile",
@@ -97,14 +101,26 @@ export function ProfileView({ actorId }: { readonly actorId: string }) {
 			);
 			setNextCursor(res.value.nextCursor);
 		},
-		[actorId, api, postsOverlap, tab],
+		[actorId, api, postsOverlap, syncOverlap, tab],
 	);
 
 	useEffect(() => {
 		setNextCursor(null);
-		void fetchPosts(null);
+		loadedRevRef.current = liveRevision;
+		void fetchPosts(null, false);
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [actorId, tab]);
+
+	useEffect(() => {
+		if (liveRevision === undefined) return;
+		if (loadedRevRef.current === undefined) {
+			loadedRevRef.current = liveRevision;
+			return;
+		}
+		if (liveRevision <= loadedRevRef.current) return;
+		loadedRevRef.current = liveRevision;
+		void fetchPosts(null, true);
+	}, [fetchPosts, liveRevision]);
 
 	const toggleFollow = async () => {
 		if (!actor) return;
@@ -291,18 +307,33 @@ export function ProfileView({ actorId }: { readonly actorId: string }) {
 						)}
 					</div>
 
-					<Tabs.Root
-						className={styles["homeTabs"]}
-						onValueChange={(v) => setTab(v as ProfileTab)}
-						value={tab}
-					>
-						<Tabs.List className={styles["homeTabsList"]}>
-							<Tabs.Tab value="posts">{t("posts")}</Tabs.Tab>
-							<Tabs.Tab value="replies">{t("replies")}</Tabs.Tab>
-							<Tabs.Tab value="media">{coreT("media")}</Tabs.Tab>
-							<Tabs.Indicator />
-						</Tabs.List>
-					</Tabs.Root>
+					<div className={styles["tabBar"]} role="tablist">
+						{(
+							[
+								["posts", t("posts")],
+								["replies", t("replies")],
+								["media", coreT("media")],
+							] as const
+						).map(([value, label]) => {
+							const active = tab === value;
+							return (
+								<button
+									aria-selected={active}
+									className={styles["tabBtn"]}
+									data-active={active || undefined}
+									key={value}
+									onClick={() => setTab(value as ProfileTab)}
+									role="tab"
+									type="button"
+								>
+									<span className={styles["tabLabel"]}>
+										{label}
+										{active ? <span className={styles["tabPill"]} /> : null}
+									</span>
+								</button>
+							);
+						})}
+					</div>
 
 					{postsError ? (
 						<div className={styles["stateBox"]}>

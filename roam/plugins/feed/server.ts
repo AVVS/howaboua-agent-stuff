@@ -35,10 +35,29 @@ export default defineFacet((host, self) => {
 	let actorProviders: readonly FeedActorProvider[] = [];
 	let cardValidator: FeedCardValidatorService | undefined;
 	let service: FeedService | undefined;
+	const readyWaiters = new Set<(svc: FeedService) => void>();
 
 	const requireService = () => {
 		if (!service) throw invalid("args", "Feed is still starting");
 		return service;
+	};
+
+	const waitForService = async (
+		ctx: Parameters<typeof untilAborted>[0],
+	): Promise<FeedService | undefined> => {
+		if (service) return service;
+		let onReady: ((svc: FeedService) => void) | undefined;
+		try {
+			return await Promise.race([
+				new Promise<FeedService>((resolve) => {
+					onReady = resolve;
+					readyWaiters.add(resolve);
+				}),
+				untilAborted(ctx).then(() => undefined),
+			]);
+		} finally {
+			if (onReady) readyWaiters.delete(onReady);
+		}
 	};
 
 	host.serve(FeedActors, {
@@ -68,6 +87,8 @@ export default defineFacet((host, self) => {
 		guardrails,
 		onReady: (ready) => {
 			service = ready;
+			for (const waiter of readyWaiters) waiter(ready);
+			readyWaiters.clear();
 		},
 	});
 
@@ -96,9 +117,10 @@ export default defineFacet((host, self) => {
 			const revW = object.writable(service?.getRevision() ?? 0);
 			const revision = object.derive([revW], ([v]) => v);
 			object.onLive(async (ctx) => {
-				if (!service) return;
-				revW.set(service.getRevision());
-				const unsub = service.subscribeRevision((rev) => revW.set(rev));
+				const svc = await waitForService(ctx);
+				if (!svc) return;
+				revW.set(svc.getRevision());
+				const unsub = svc.subscribeRevision((rev) => revW.set(rev));
 				try {
 					await untilAborted(ctx);
 				} finally {
@@ -184,9 +206,10 @@ export default defineFacet((host, self) => {
 			const unreadW = object.writable(0);
 			const unreadCount = object.derive([unreadW], ([v]) => v);
 			object.onLive(async (ctx) => {
-				if (!service) return;
-				unreadW.set(await service.getUnread(personId, ctx));
-				const unsub = service.subscribeUnread(personId, (count) =>
+				const svc = await waitForService(ctx);
+				if (!svc) return;
+				unreadW.set(await svc.getUnread(personId, ctx));
+				const unsub = svc.subscribeUnread(personId, (count) =>
 					unreadW.set(count),
 				);
 				try {

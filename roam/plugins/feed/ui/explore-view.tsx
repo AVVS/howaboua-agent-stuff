@@ -1,4 +1,4 @@
-import { Button, Input, Tabs } from "@earendil-works/elanor-react";
+import { Button, Input } from "@earendil-works/elanor-react";
 import { withAbortSignal } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
@@ -154,20 +154,35 @@ export function ExploreView() {
 					</div>
 				</div>
 				{!trimmed ? (
-					<Tabs.Root
-						className={styles["homeTabs"]}
-						onValueChange={(v) => setFilter(v as DirectoryFilter)}
-						value={filter}
-					>
-						<Tabs.List className={styles["homeTabsList"]}>
-							<Tabs.Tab value="all">{t("all")}</Tabs.Tab>
-							<Tabs.Tab value="bot">{t("bots")}</Tabs.Tab>
-							<Tabs.Tab value="guest">{t("guests")}</Tabs.Tab>
-							<Tabs.Tab value="person">{t("people")}</Tabs.Tab>
-							<Tabs.Tab value="session">{t("sessions")}</Tabs.Tab>
-							<Tabs.Indicator />
-						</Tabs.List>
-					</Tabs.Root>
+					<div className={styles["tabBar"]} role="tablist">
+						{(
+							[
+								["all", t("all")],
+								["bot", t("bots")],
+								["guest", t("guests")],
+								["person", t("people")],
+								["session", t("sessions")],
+							] as const
+						).map(([value, label]) => {
+							const active = filter === value;
+							return (
+								<button
+									aria-selected={active}
+									className={styles["tabBtn"]}
+									data-active={active || undefined}
+									key={value}
+									onClick={() => setFilter(value as DirectoryFilter)}
+									role="tab"
+									type="button"
+								>
+									<span className={styles["tabLabel"]}>
+										{label}
+										{active ? <span className={styles["tabPill"]} /> : null}
+									</span>
+								</button>
+							);
+						})}
+					</div>
 				) : null}
 			</header>
 

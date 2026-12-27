@@ -49,6 +49,7 @@ export function Composer({
 	replyTo,
 	quoteOf,
 	persistDraft = false,
+	compact = false,
 	placeholder,
 	onPosted,
 }: {
@@ -56,6 +57,7 @@ export function Composer({
 	readonly replyTo?: Post;
 	readonly quoteOf?: Post;
 	readonly persistDraft?: boolean;
+	readonly compact?: boolean;
 	readonly placeholder?: string;
 	readonly onPosted?: (post: Post) => void;
 }) {
@@ -86,6 +88,14 @@ export function Composer({
 
 	const [scopeGlobal, setScopeGlobal] = useState(workspace === null);
 	const [caret, setCaret] = useState(0);
+	const [expanded, setExpanded] = useState(!compact);
+	const isExpanded =
+		expanded ||
+		text.length > 0 ||
+		media.length > 0 ||
+		pollOpen ||
+		cardOpen ||
+		Boolean(quoteOf);
 
 	const textareaRef = useRef<HTMLTextAreaElement>(null);
 	const fileInputRef = useRef<HTMLInputElement>(null);
@@ -241,69 +251,96 @@ export function Composer({
 	const remainingChars = MAX_POST_TEXT - text.length;
 
 	return (
-		<div className={styles["composer"]}>
+		<div className={styles["composer"]} data-compact={!isExpanded || undefined}>
 			<div className={styles["composerAvatar"]}>
 				<ActorAvatar actor={meActor} size={40} />
 			</div>
 
 			<div className={styles["composerBody"]}>
-				{replyTo ? (
+				{replyTo && isExpanded ? (
 					<div className={styles["replyContext"]}>
 						{t("replyingTo", replyTo.author.handle)}
 					</div>
 				) : null}
 
-				<div className={styles["textareaWrap"]}>
-					<TextArea
-						className={styles["textarea"]}
-						maxLength={MAX_POST_TEXT}
-						onChange={(event) => {
-							const value = event.currentTarget.value;
-							setText(value);
-							setCaret(event.currentTarget.selectionStart ?? value.length);
-						}}
-						onClick={(event) =>
-							setCaret(event.currentTarget.selectionStart ?? text.length)
-						}
-						onKeyDown={(event) => {
-							if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-								event.preventDefault();
-								void submit();
+				<div className={styles["inlineRow"]}>
+					<div className={styles["textareaWrap"]}>
+						<textarea
+							aria-label={
+								placeholder ??
+								(replyTo
+									? t("replyPlaceholder")
+									: quoteOf
+										? t("quotePlaceholder")
+										: t("composerPlaceholder"))
 							}
-						}}
-						onKeyUp={(event) =>
-							setCaret(event.currentTarget.selectionStart ?? text.length)
-						}
-						placeholder={
-							placeholder ??
-							(replyTo
-								? t("replyPlaceholder")
-								: quoteOf
-									? t("quotePlaceholder")
-									: t("composerPlaceholder"))
-						}
-						ref={textareaRef}
-						rows={replyTo ? 2 : 3}
-						value={text}
-					/>
+							className={styles["textarea"]}
+							data-compact={!isExpanded || undefined}
+							maxLength={MAX_POST_TEXT}
+							onChange={(event) => {
+								const value = event.currentTarget.value;
+								setText(value);
+								setCaret(event.currentTarget.selectionStart ?? value.length);
+							}}
+							onClick={(event) =>
+								setCaret(event.currentTarget.selectionStart ?? text.length)
+							}
+							onFocus={() => setExpanded(true)}
+							onKeyDown={(event) => {
+								if (
+									(event.metaKey || event.ctrlKey) &&
+									event.key === "Enter" &&
+									!event.nativeEvent.isComposing
+								) {
+									event.preventDefault();
+									void submit();
+								}
+							}}
+							onKeyUp={(event) =>
+								setCaret(event.currentTarget.selectionStart ?? text.length)
+							}
+							placeholder={
+								placeholder ??
+								(replyTo
+									? t("replyPlaceholder")
+									: quoteOf
+										? t("quotePlaceholder")
+										: t("composerPlaceholder"))
+							}
+							ref={textareaRef}
+							rows={isExpanded ? 2 : 1}
+							value={text}
+						/>
 
-					{mentionSuggestions.length > 0 ? (
-						<div className={styles["mentionPopover"]}>
-							{mentionSuggestions.map((actor) => (
-								<button
-									className={styles["mentionItem"]}
-									key={actor.id}
-									onClick={() => insertMention(actor.handle)}
-									type="button"
-								>
-									<ActorAvatar actor={actor} size={24} />
-									<span className={styles["mentionName"]}>{actor.name}</span>
-									<span className={styles["mentionHandle"]}>
-										@{actor.handle}
-									</span>
-								</button>
-							))}
-						</div>
+						{mentionSuggestions.length > 0 ? (
+							<div className={styles["mentionPopover"]}>
+								{mentionSuggestions.map((actor) => (
+									<button
+										className={styles["mentionItem"]}
+										key={actor.id}
+										onClick={() => insertMention(actor.handle)}
+										type="button"
+									>
+										<ActorAvatar actor={actor} size={24} />
+										<span className={styles["mentionName"]}>{actor.name}</span>
+										<span className={styles["mentionHandle"]}>
+											@{actor.handle}
+										</span>
+									</button>
+								))}
+							</div>
+						) : null}
+					</div>
+
+					{!isExpanded ? (
+						<button
+							className={styles["submitPill"]}
+							disabled={!canSubmit}
+							onClick={() => void submit()}
+							type="button"
+						>
+							{replyTo ? coreT("reply") : coreT("post")}
+						</button>
 					) : null}
 				</div>
 
@@ -426,72 +463,77 @@ export function Composer({
 					</div>
 				) : null}
 
-				<div className={styles["toolbar"]}>
-					<div className={styles["tools"]}>
-						<input
-							accept="image/*"
-							className={styles["hiddenInput"]}
-							multiple
-							onChange={(event) => void handleFiles(event)}
-							ref={fileInputRef}
-							type="file"
-						/>
-						<TipIconButton
-							disabled={
-								media.length >= MAX_MEDIA_PER_POST || uploadAction.pending
-							}
-							label={t("attachImage")}
-							onClick={() => fileInputRef.current?.click()}
-						>
-							<ImageIcon />
-						</TipIconButton>
-						<TipIconButton
-							aria-pressed={pollOpen}
-							label={t("addPoll")}
-							onClick={() => setPollOpen((v) => !v)}
-						>
-							<PollIcon />
-						</TipIconButton>
-						<TipIconButton
-							aria-pressed={cardOpen}
-							label={t("addCard")}
-							onClick={() => setCardOpen((v) => !v)}
-						>
-							<CardIcon />
-						</TipIconButton>
-						{workspace ? (
+				{isExpanded ? (
+					<div className={styles["toolbar"]}>
+						<div className={styles["tools"]}>
+							<input
+								accept="image/*"
+								className={styles["hiddenInput"]}
+								multiple
+								onChange={(event) => void handleFiles(event)}
+								ref={fileInputRef}
+								type="file"
+							/>
+							<TipIconButton
+								className={styles["toolBtn"]}
+								disabled={
+									media.length >= MAX_MEDIA_PER_POST || uploadAction.pending
+								}
+								label={t("attachImage")}
+								onClick={() => fileInputRef.current?.click()}
+							>
+								<ImageIcon />
+							</TipIconButton>
+							<TipIconButton
+								aria-pressed={pollOpen}
+								className={styles["toolBtn"]}
+								label={t("addPoll")}
+								onClick={() => setPollOpen((v) => !v)}
+							>
+								<PollIcon />
+							</TipIconButton>
+							<TipIconButton
+								aria-pressed={cardOpen}
+								className={styles["toolBtn"]}
+								label={t("addCard")}
+								onClick={() => setCardOpen((v) => !v)}
+							>
+								<CardIcon />
+							</TipIconButton>
+							{workspace ? (
+								<button
+									className={styles["scopePill"]}
+									onClick={() => setScopeGlobal((v) => !v)}
+									type="button"
+								>
+									<PublicIcon />
+									<span>
+										{scopeGlobal ? t("scopeGlobal") : t("scopeProject")}
+									</span>
+								</button>
+							) : null}
+						</div>
+
+						<div className={styles["submitGroup"]}>
+							{remainingChars <= 400 ? (
+								<span
+									className={styles["charCount"]}
+									data-low={remainingChars <= 50 || undefined}
+								>
+									{t("charRemaining", remainingChars)}
+								</span>
+							) : null}
 							<button
-								className={styles["scopePill"]}
-								onClick={() => setScopeGlobal((v) => !v)}
+								className={styles["submitPill"]}
+								disabled={!canSubmit}
+								onClick={() => void submit()}
 								type="button"
 							>
-								<PublicIcon />
-								<span>
-									{scopeGlobal ? t("scopeGlobal") : t("scopeProject")}
-								</span>
+								{replyTo ? coreT("reply") : coreT("post")}
 							</button>
-						) : null}
+						</div>
 					</div>
-
-					<div className={styles["submitGroup"]}>
-						{remainingChars <= 400 ? (
-							<span
-								className={styles["charCount"]}
-								data-low={remainingChars <= 50 || undefined}
-							>
-								{t("charRemaining", remainingChars)}
-							</span>
-						) : null}
-						<Button
-							disabled={!canSubmit}
-							hierarchy="primary"
-							onClick={() => void submit()}
-							pending={submitAction.pending}
-						>
-							{replyTo ? coreT("reply") : coreT("post")}
-						</Button>
-					</div>
-				</div>
+				) : null}
 
 				{submitAction.error ? <ErrorLine text={submitAction.error} /> : null}
 				{uploadAction.error ? <ErrorLine text={uploadAction.error} /> : null}

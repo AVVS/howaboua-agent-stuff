@@ -1,4 +1,3 @@
-import { Button } from "@earendil-works/elanor-react";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import {
 	CodeIcon,
@@ -10,17 +9,38 @@ import {
 	SearchIcon,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
+import { useMemo } from "react";
+import { messages } from "../messages.ts";
+import { ActorAvatar } from "./avatar.tsx";
 import { useFeed } from "./context.tsx";
 import { BellIcon, BookmarkIcon } from "./icons.tsx";
 import { webMessages } from "./messages.ts";
 import { TipIconButton } from "./tooltip-button.tsx";
 import styles from "./feed.module.css";
-import { messages } from "../messages.ts";
 
 export function DesktopNav() {
 	const { t } = useMessages(webMessages);
 	const { t: coreT } = useMessages(messages);
-	const { route, go, unreadCount, meActorId, openCompose } = useFeed();
+	const {
+		route,
+		go,
+		unreadCount,
+		meActorId,
+		personName,
+		directory,
+		openCompose,
+	} = useFeed();
+
+	const meActor = useMemo(
+		() =>
+			directory.actors.find((actor) => actor.id === meActorId) ?? {
+				id: meActorId ?? "me",
+				kind: "person" as const,
+				name: personName ?? "You",
+				face: "",
+			},
+		[directory.actors, meActorId, personName],
+	);
 
 	const items = [
 		{
@@ -31,12 +51,19 @@ export function DesktopNav() {
 			onClick: () => go({ kind: "home" }),
 		},
 		{
+			key: "explore",
+			label: coreT("explore"),
+			active: route.kind === "explore",
+			icon: <SearchIcon />,
+			onClick: () => go({ kind: "explore" }),
+		},
+		{
 			key: "notifications",
 			label: coreT("notifications"),
 			active: route.kind === "notifications",
 			icon: (
 				<span className={styles["navIconWrap"]}>
-					<BellIcon size={20} />
+					<BellIcon size={21} />
 					{unreadCount > 0 ? (
 						<span className={styles["navBadge"]}>
 							{unreadCount > 99 ? "99+" : unreadCount}
@@ -47,17 +74,10 @@ export function DesktopNav() {
 			onClick: () => go({ kind: "notifications" }),
 		},
 		{
-			key: "explore",
-			label: coreT("explore"),
-			active: route.kind === "explore",
-			icon: <SearchIcon />,
-			onClick: () => go({ kind: "explore" }),
-		},
-		{
 			key: "bookmarks",
 			label: coreT("bookmarks"),
 			active: route.kind === "bookmarks",
-			icon: <BookmarkIcon size={20} />,
+			icon: <BookmarkIcon size={21} />,
 			onClick: () => go({ kind: "bookmarks" }),
 		},
 		{
@@ -78,6 +98,7 @@ export function DesktopNav() {
 					aria-label={coreT("title")}
 					className={styles["brandMark"]}
 					onClick={() => go({ kind: "home" })}
+					title={coreT("title")}
 					type="button"
 				>
 					<ForumIcon />
@@ -88,31 +109,58 @@ export function DesktopNav() {
 					{items.map((item) => (
 						<button
 							aria-current={item.active ? "page" : undefined}
+							aria-label={item.label}
 							className={styles["navItem"]}
 							data-active={item.active || undefined}
 							key={item.key}
 							onClick={item.onClick}
+							title={item.label}
 							type="button"
 						>
 							{item.icon}
 							<span className={styles["navLabel"]}>{item.label}</span>
 						</button>
 					))}
+
+					<a
+						aria-label={t("coding")}
+						className={styles["navItem"]}
+						href={homePath([], CodingApp)}
+						title={t("coding")}
+					>
+						<CodeIcon />
+						<span className={styles["navLabel"]}>{t("coding")}</span>
+					</a>
 				</div>
 
-				<Button
-					className={styles["composeBtn"]}
-					hierarchy="primary"
-					iconStart={<EditSquareIcon />}
+				<button
+					aria-label={t("compose")}
+					className={styles["composePillBtn"]}
 					onClick={() => openCompose({ kind: "new" })}
+					title={t("compose")}
+					type="button"
 				>
-					{t("compose")}
-				</Button>
+					<EditSquareIcon />
+					<span className={styles["composePillLabel"]}>{t("compose")}</span>
+				</button>
 
-				<a className={styles["codingLink"]} href={homePath([], CodingApp)}>
-					<CodeIcon />
-					<span className={styles["navLabel"]}>{t("coding")}</span>
-				</a>
+				{meActorId ? (
+					<button
+						aria-label={coreT("profile")}
+						className={styles["navMeBtn"]}
+						onClick={() => go({ kind: "profile", actorId: meActorId })}
+						title={meActor.name}
+						type="button"
+					>
+						<ActorAvatar actor={meActor} size={36} />
+						<span className={styles["navMeMeta"]}>
+							<span className={styles["navMeName"]}>{meActor.name}</span>
+							{"handle" in meActor && meActor.handle ? (
+								<span className={styles["navMeHandle"]}>@{meActor.handle}</span>
+							) : null}
+						</span>
+					</button>
+				) : null}
 			</div>
 		</nav>
 	);
