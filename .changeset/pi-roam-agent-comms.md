@@ -4,6 +4,7 @@
 
 **BREAKING**
 
+- Start swarms in the main conversation. Branches and subagents can no longer start one because worker replies go to the main conversation.
 - The Swarm pane's workstreams, milestones and risks are gone, also for a swarm that's running. Agents no longer write progress by hand: the overview counts finished threads on the Board instead.
 
 **FEATURES**
@@ -15,6 +16,8 @@
 
 **FIXES**
 
+- After you stop a swarm, you can start another from the Swarm pane.
+- Agents in branches no longer expect access to other agents’ notes and history.
 - Agents can tell whether the Board has posts and which thread to follow when you delegate work.
 - Starting a swarm with the Board switched off now tells you to enable it first.
 - Agents show up in the Swarm pane as soon as they start, and it keeps itself up to date without a refresh button.

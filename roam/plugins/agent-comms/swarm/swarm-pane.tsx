@@ -3,6 +3,8 @@
 import { IconButton } from "@earendil-works/elanor-react";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-roam/v1";
 import {
+	AddIcon,
+	CloseIcon,
 	ErrorLine,
 	StopCircleIcon,
 	useMessages,
@@ -31,6 +33,7 @@ export function SwarmPaneView({
 	const crew = useCrew(session, swarm);
 	const [failure, setFailure] = useState<string>();
 	const [thread, setThread] = useState<string>();
+	const [replacing, setReplacing] = useState<string>();
 	const tab = route.value.tab ?? "overview";
 	const show = (next: SwarmTab) => route.replace({ tab: next });
 
@@ -45,6 +48,21 @@ export function SwarmPaneView({
 		}
 	};
 	const problem = failure ?? error;
+	const start = send ? (
+		<StartSwarm
+			start={(title, task) =>
+				void run(async () => {
+					await send.startSwarm(
+						{ conversation, title, task },
+						BACKGROUND_CONTEXT,
+					);
+					setReplacing(undefined);
+					setThread(undefined);
+					show("overview");
+				})
+			}
+		/>
+	) : null;
 
 	if (!swarm)
 		return (
@@ -53,21 +71,12 @@ export function SwarmPaneView({
 				{unavailable !== "ready" && unavailable !== "loading" ? (
 					<ErrorLine text={t("boardUnavailable")} />
 				) : null}
-				{swarm === null && send ? (
-					<StartSwarm
-						start={(title, task) =>
-							void run(() =>
-								send.startSwarm(
-									{ conversation, title, task },
-									BACKGROUND_CONTEXT,
-								),
-							)
-						}
-					/>
-				) : null}
+				{swarm === null ? start : null}
 			</section>
 		);
 
+	const drafting = !swarm.swarm.active && replacing === swarm.swarm.threadId;
+	const toggleLabel = drafting ? t("cancel") : t("startSwarm");
 	const parts = partsOf(swarm);
 	const pieces = parts.reduce((sum, part) => sum + part.pieces.length, 0);
 	const done = parts.reduce((sum, part) => sum + part.done, 0);
@@ -102,8 +111,20 @@ export function SwarmPaneView({
 					>
 						<StopCircleIcon />
 					</IconButton>
+				) : send ? (
+					<IconButton
+						aria-label={toggleLabel}
+						title={toggleLabel}
+						onClick={() => {
+							setFailure(undefined);
+							setReplacing(drafting ? undefined : swarm.swarm.threadId);
+						}}
+					>
+						{drafting ? <CloseIcon /> : <AddIcon />}
+					</IconButton>
 				) : null}
 			</header>
+			{drafting ? start : null}
 			<div className={css["tabs"]} role="tablist">
 				{tabs.map(([name, label, count]) => (
 					<button

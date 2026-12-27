@@ -83,7 +83,6 @@ import {
 	createNeedsUserTool,
 	createSwarmDetectHook,
 	createSwarmSection,
-	SWARM_REQUIRES_BOARD,
 } from "./swarm/swarm-agent.ts";
 import { readSwarmSnapshot } from "./swarm/swarm-snapshot.ts";
 import {
@@ -123,8 +122,13 @@ export default defineFacet((host, self) => {
 			? withTicks(effective.ref, "use")
 			: undefined;
 	const inEffect = (thing: string) => thing === effective?.thing;
-	const boardEnabled = () =>
-		settings()?.disabled.value.includes("board") === false;
+	const swarmStartBlocker = (id: ConversationId) => {
+		if (settings()?.disabled.value.includes("board") !== false)
+			return "Enable Board in Comms settings before starting a swarm.";
+		if (id !== mainConversation)
+			return "Start the swarm in the main conversation. Subagent reports go there.";
+		return undefined;
+	};
 	const notifyState = () => {
 		for (const listener of stateListeners) listener();
 	};
@@ -213,7 +217,7 @@ export default defineFacet((host, self) => {
 				}, getConversation),
 				createSwarmDetectHook({
 					sessionId,
-					boardEnabled,
+					swarmStartBlocker,
 					getConversation,
 					onActivated: () => {
 						setSwarm(true);
@@ -225,8 +229,10 @@ export default defineFacet((host, self) => {
 		});
 
 	// Reusable tool instances (guarded per held settings thing).
-	const sharedAgents = () =>
-		(settings()?.shareSubagentContext.value ?? false) ? agents : undefined;
+	const sharedAgents = (id: ConversationId) =>
+		settings()?.shareSubagentContext.value && [...agents.values()].includes(id)
+			? agents
+			: undefined;
 	const notesTool = createNotesTool(
 		() => bumpRevision(),
 		Date.now,
@@ -248,13 +254,13 @@ export default defineFacet((host, self) => {
 			[needsUserTool.name]: { alias: "needs_user" },
 		});
 	});
-	const notesSection = createNotesSection(() => {
+	const notesSection = createNotesSection((id) => {
 		const use = settings();
 		const rollover = !!use && !use.disabled.value.includes("new-context");
 		return {
 			manual: rollover && use.newWindowRequests.value !== "off",
 			taskCompletionRollover: rollover && use.taskCompletionRollover.value,
-			shareSubagentContext: use?.shareSubagentContext.value ?? false,
+			shareSubagentContext: sharedAgents(id) !== undefined,
 		};
 	});
 	const swarmSection = createSwarmSection();
@@ -588,7 +594,8 @@ export default defineFacet((host, self) => {
 					let admitted = false;
 					try {
 						await coordinator.commit(async (tx) => {
-							if (!boardEnabled()) throw invalid("args", SWARM_REQUIRES_BOARD);
+							const blocker = swarmStartBlocker(coordinator.id);
+							if (blocker) throw invalid("args", blocker);
 							if ((await tx.doc(SwarmDoc)).swarms[boardId]?.active)
 								throw invalid("args", "A swarm is already active");
 							await startSwarmInTx(tx, {

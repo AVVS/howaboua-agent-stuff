@@ -38,8 +38,6 @@ import {
 } from "./swarm-store.ts";
 
 const NEEDS_USER_TOOL = agentTool(CommsSettingsKind.name, "needs_user");
-export const SWARM_REQUIRES_BOARD =
-	"Enable Board in Comms settings before starting a swarm.";
 
 /** Added to the prompt only while a swarm runs. */
 const SWARM_GUIDANCE = [
@@ -110,7 +108,7 @@ export function createNeedsUserTool(
 /** Detects `/swarm` in the latest user entry and activates `SwarmDoc` automatically. */
 export function createSwarmDetectHook(options: {
 	sessionId: string;
-	boardEnabled: () => boolean;
+	swarmStartBlocker: (id: ConversationId) => string | undefined;
 	getConversation: (
 		id: ConversationId,
 		context: Context,
@@ -137,7 +135,8 @@ export function createSwarmDetectHook(options: {
 					.join("\n");
 				const match = /^\s*\/swarm(?:\s+([\s\S]*))?$/.exec(text);
 				if (!match) return false;
-				if (!options.boardEnabled()) return "disabled";
+				const blocker = options.swarmStartBlocker(api.conversationId);
+				if (blocker) return blocker;
 				const store = await tx.doc(SwarmDoc);
 				const previous = store.swarms[boardId];
 				if (previous?.active || previous?.commandEntry === first) return false;
@@ -154,14 +153,13 @@ export function createSwarmDetectHook(options: {
 				swarm.commandEntry = first;
 				return true;
 			}, context);
-			if (activated === "disabled")
+			if (typeof activated === "string")
 				return {
 					messages: [
 						...request.messages,
 						{
 							role: "system" as const,
-							content:
-								"/swarm not started. Tell the user: " + SWARM_REQUIRES_BOARD,
+							content: "/swarm not started. Tell the user: " + activated,
 							timestamp: api.now(),
 						},
 					],

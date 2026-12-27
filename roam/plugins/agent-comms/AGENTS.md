@@ -1,3 +1,4 @@
+- Only the session's current main conversation may start a swarm, from either the pane or /swarm. Roam delivers asynchronous reports there, even when a branch spawns the agent. Keep old swarms readable.
 - Resolve the context limit with the agent’s provider Thing ID. Probe with a transported assistant message whose provider name differs from that ID. A same-name fixture misses skipped reminders.
 - A local checkpoint qualifies a rollover; it never requests one. Task-completion rollover permits explicit `new_context({resume:false})`. Let the agent reply, then reset only after that run answers successfully. Never carry the request into a retry or successor.
 - Keep idle admission separate. Recheck the latest answer, live run, compactions and inbox in the transaction that appends the reset. A queued input wins.

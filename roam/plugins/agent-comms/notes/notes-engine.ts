@@ -448,8 +448,9 @@ export function createNotesTool(
 	onChange: () => void,
 	now: () => number = Date.now,
 	getNoteSaveMarkers: () => boolean = () => false,
-	sharedAgents: () => ReadonlyMap<string, ConversationId> | undefined = () =>
-		undefined,
+	sharedAgents: (
+		id: ConversationId,
+	) => ReadonlyMap<string, ConversationId> | undefined = () => undefined,
 ): HarnessTool {
 	return defineTool({
 		name: NOTES_TOOL,
@@ -467,14 +468,12 @@ export function createNotesTool(
 		executionMode: "sequential",
 		execute: async (args, api, context) => {
 			const action = requireAction("notes", NOTES_CONTRACT, args);
-			const family = sharedAgents();
-			const canShare =
-				family && [...family.values()].includes(api.conversationId);
+			const family = sharedAgents(api.conversationId);
 			if (!action)
 				return jsonResult({
 					actions: allActionHelp(NOTES_CONTRACT),
 					rules: {
-						...(canShare
+						...(family
 							? {
 									agents: [...family.keys()],
 									sharing: "agent→list, read or search peer notes",
@@ -488,7 +487,7 @@ export function createNotesTool(
 			const run = api.commit(async (tx): Promise<Record<string, JsonValue>> => {
 				let owner = api.conversationId;
 				if (args.agent !== undefined) {
-					const peer = canShare ? family.get(args.agent) : undefined;
+					const peer = family?.get(args.agent);
 					if (peer === undefined || !(await tx.conversation(peer)))
 						throw new Error("No such shared agent");
 					owner = peer;
@@ -834,7 +833,7 @@ export function createWindowHook(
 
 /** Stable Notes guidance, independent of the changing file catalogue. */
 export function createNotesSection(
-	getOptions: () => {
+	getOptions: (id: ConversationId) => {
 		manual: boolean;
 		taskCompletionRollover: boolean;
 		shareSubagentContext: boolean;
@@ -844,8 +843,8 @@ export function createNotesSection(
 		shareSubagentContext: false,
 	}),
 ) {
-	return section("notes", () => {
-		const opts = getOptions();
+	return section("notes", ({ conversationId }) => {
+		const opts = getOptions(conversationId);
 		const lines = [
 			NOTES_ROUTING_GUIDELINE,
 			...(opts.manual
