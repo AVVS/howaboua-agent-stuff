@@ -59,6 +59,7 @@ export type FeedContextValue = {
 	readonly openTag: (tag: string) => void;
 	readonly openCompose: (mode: ComposeMode) => void;
 	readonly scopedWorkspace: WorkspaceId | null;
+	readonly embedded: boolean;
 	readonly feedVersion: number;
 	readonly notifyChanged: () => void;
 };
@@ -93,6 +94,7 @@ export function FeedProvider({
 	viewer,
 	openCompose,
 	scopedWorkspace = null,
+	embedded = false,
 	children,
 }: {
 	readonly apiHeld: FeedApiHeld;
@@ -102,6 +104,7 @@ export function FeedProvider({
 	readonly viewer: ImageViewerHandle;
 	readonly openCompose: (mode: ComposeMode) => void;
 	readonly scopedWorkspace?: WorkspaceId | null;
+	readonly embedded?: boolean;
 	readonly children: ReactNode;
 }) {
 	const me = useMe();
@@ -207,6 +210,7 @@ export function FeedProvider({
 			openTag,
 			openCompose,
 			scopedWorkspace,
+			embedded,
 			feedVersion,
 			notifyChanged,
 		}),
@@ -230,6 +234,7 @@ export function FeedProvider({
 			openTag,
 			openCompose,
 			scopedWorkspace,
+			embedded,
 			feedVersion,
 			notifyChanged,
 		],

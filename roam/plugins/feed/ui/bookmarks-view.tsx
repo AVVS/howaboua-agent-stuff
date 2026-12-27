@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Post } from "../contract.ts";
 import { useFeed } from "./context.tsx";
 import { webMessages } from "./messages.ts";
+import { EmbeddedNavActions } from "./nav.tsx";
 import { PostCard } from "./post-card.tsx";
 import styles from "./feed.module.css";
 import { messages } from "../messages.ts";
@@ -58,6 +59,7 @@ export function BookmarksView() {
 			<header className={styles["viewHeader"]}>
 				<div className={styles["headerSplitRow"]}>
 					<h1 className={styles["headerTitle"]}>{coreT("bookmarks")}</h1>
+					<EmbeddedNavActions />
 				</div>
 			</header>
 

@@ -154,79 +154,89 @@ export function DesktopNav() {
 	);
 }
 
-export function EmbeddedTopNav() {
+export function EmbeddedNavActions() {
 	const { t } = useMessages(webMessages);
 	const { t: coreT } = useMessages(messages);
-	const { route, go, unreadCount, meActorId, openCompose } = useFeed();
+	const { embedded, route, go, unreadCount, meActorId, openCompose } =
+		useFeed();
 
-	const items = [
-		{
-			key: "home",
-			label: t("home"),
-			active: route.kind === "home" || route.kind === "tag",
-			icon: <HomeIcon />,
-			onClick: () => go({ kind: "home" }),
-		},
-		{
-			key: "explore",
-			label: coreT("explore"),
-			active: route.kind === "explore",
-			icon: <SearchIcon />,
-			onClick: () => go({ kind: "explore" }),
-		},
-		{
-			key: "notifications",
-			label: coreT("notifications"),
-			active: route.kind === "notifications",
-			icon: (
+	if (!embedded) return null;
+
+	const isHome = route.kind === "home" || route.kind === "tag";
+
+	return (
+		<div className={styles["embeddedActions"]}>
+			{isHome ? null : (
+				<button
+					aria-label={t("home")}
+					className={styles["embeddedIconBtn"]}
+					onClick={() => go({ kind: "home" })}
+					title={t("home")}
+					type="button"
+				>
+					<HomeIcon />
+				</button>
+			)}
+			<button
+				aria-current={route.kind === "explore" ? "page" : undefined}
+				aria-label={coreT("explore")}
+				className={styles["embeddedIconBtn"]}
+				data-active={route.kind === "explore" || undefined}
+				onClick={() => go({ kind: "explore" })}
+				title={coreT("explore")}
+				type="button"
+			>
+				<SearchIcon />
+			</button>
+			<button
+				aria-current={route.kind === "notifications" ? "page" : undefined}
+				aria-label={coreT("notifications")}
+				className={styles["embeddedIconBtn"]}
+				data-active={route.kind === "notifications" || undefined}
+				onClick={() => go({ kind: "notifications" })}
+				title={coreT("notifications")}
+				type="button"
+			>
 				<span className={styles["navIconWrap"]}>
-					<BellIcon size={19} />
+					<BellIcon size={18} />
 					{unreadCount > 0 ? (
 						<span className={styles["navBadge"]}>
 							{unreadCount > 99 ? "99+" : unreadCount}
 						</span>
 					) : null}
 				</span>
-			),
-			onClick: () => go({ kind: "notifications" }),
-		},
-		{
-			key: "bookmarks",
-			label: coreT("bookmarks"),
-			active: route.kind === "bookmarks",
-			icon: <BookmarkIcon size={19} />,
-			onClick: () => go({ kind: "bookmarks" }),
-		},
-		{
-			key: "profile",
-			label: coreT("profile"),
-			active: route.kind === "profile" && route.actorId === meActorId,
-			icon: <PersonIcon />,
-			onClick: () => {
-				if (meActorId) go({ kind: "profile", actorId: meActorId });
-			},
-		},
-	] as const;
-
-	return (
-		<nav aria-label={coreT("title")} className={styles["embeddedNav"]}>
-			<div className={styles["embeddedNavItems"]}>
-				{items.map((item) => (
-					<button
-						aria-current={item.active ? "page" : undefined}
-						aria-label={item.label}
-						className={styles["embeddedNavItem"]}
-						data-active={item.active || undefined}
-						key={item.key}
-						onClick={item.onClick}
-						title={item.label}
-						type="button"
-					>
-						{item.icon}
-						<span className={styles["embeddedNavLabel"]}>{item.label}</span>
-					</button>
-				))}
-			</div>
+			</button>
+			<button
+				aria-current={route.kind === "bookmarks" ? "page" : undefined}
+				aria-label={coreT("bookmarks")}
+				className={styles["embeddedIconBtn"]}
+				data-active={route.kind === "bookmarks" || undefined}
+				onClick={() => go({ kind: "bookmarks" })}
+				title={coreT("bookmarks")}
+				type="button"
+			>
+				<BookmarkIcon size={18} />
+			</button>
+			{meActorId ? (
+				<button
+					aria-current={
+						route.kind === "profile" && route.actorId === meActorId
+							? "page"
+							: undefined
+					}
+					aria-label={coreT("profile")}
+					className={styles["embeddedIconBtn"]}
+					data-active={
+						(route.kind === "profile" && route.actorId === meActorId) ||
+						undefined
+					}
+					onClick={() => go({ kind: "profile", actorId: meActorId })}
+					title={coreT("profile")}
+					type="button"
+				>
+					<PersonIcon />
+				</button>
+			) : null}
 			<button
 				aria-label={t("compose")}
 				className={styles["embeddedComposeBtn"]}
@@ -235,9 +245,8 @@ export function EmbeddedTopNav() {
 				type="button"
 			>
 				<EditSquareIcon />
-				<span>{t("compose")}</span>
 			</button>
-		</nav>
+		</div>
 	);
 }
 

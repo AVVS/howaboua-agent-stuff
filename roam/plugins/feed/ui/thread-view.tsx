@@ -10,6 +10,7 @@ import { messages } from "../messages.ts";
 import { Composer } from "./composer.tsx";
 import { useFeed, useFeedRevision } from "./context.tsx";
 import { webMessages } from "./messages.ts";
+import { EmbeddedNavActions } from "./nav.tsx";
 import { PostCard } from "./post-card.tsx";
 import { TipIconButton } from "./tooltip-button.tsx";
 import styles from "./feed.module.css";
@@ -70,20 +71,23 @@ export function ThreadView({ postId }: { readonly postId: string }) {
 	return (
 		<div className={styles["view"]}>
 			<header className={styles["viewHeader"]}>
-				<div className={styles["headerBackRow"]}>
-					<TipIconButton
-						label={t("back")}
-						onClick={() => {
-							if (window.history.length > 1) {
-								window.history.back();
-							} else {
-								go({ kind: "home" });
-							}
-						}}
-					>
-						<ArrowBackIcon />
-					</TipIconButton>
-					<h1 className={styles["headerTitle"]}>{coreT("post")}</h1>
+				<div className={styles["headerSplitRow"]}>
+					<div className={styles["headerBackInline"]}>
+						<TipIconButton
+							label={t("back")}
+							onClick={() => {
+								if (window.history.length > 1) {
+									window.history.back();
+								} else {
+									go({ kind: "home" });
+								}
+							}}
+						>
+							<ArrowBackIcon />
+						</TipIconButton>
+						<h1 className={styles["headerTitle"]}>{coreT("post")}</h1>
+					</div>
+					<EmbeddedNavActions />
 				</div>
 			</header>
 

@@ -19,6 +19,7 @@ import {
 	SparkleIcon,
 } from "./icons.tsx";
 import { webMessages } from "./messages.ts";
+import { EmbeddedNavActions } from "./nav.tsx";
 import styles from "./feed.module.css";
 import { messages } from "../messages.ts";
 
@@ -115,17 +116,20 @@ export function NotificationsView() {
 			<header className={styles["viewHeader"]}>
 				<div className={styles["headerSplitRow"]}>
 					<h1 className={styles["headerTitle"]}>{coreT("notifications")}</h1>
-					{items.some((item) => !item.read) ? (
-						<Button
-							density="compact"
-							disabled={markAction.pending}
-							hierarchy="tertiary"
-							iconStart={<CheckIcon />}
-							onClick={() => void markAllRead()}
-						>
-							{t("markAllRead")}
-						</Button>
-					) : null}
+					<div className={styles["headerRightGroup"]}>
+						{items.some((item) => !item.read) ? (
+							<Button
+								density="compact"
+								disabled={markAction.pending}
+								hierarchy="tertiary"
+								iconStart={<CheckIcon />}
+								onClick={() => void markAllRead()}
+							>
+								{t("markAllRead")}
+							</Button>
+						) : null}
+						<EmbeddedNavActions />
+					</div>
 				</div>
 			</header>
 

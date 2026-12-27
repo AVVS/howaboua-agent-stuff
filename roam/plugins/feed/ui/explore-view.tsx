@@ -1,4 +1,4 @@
-import { Button, Input } from "@earendil-works/elanor-react";
+import { Button } from "@earendil-works/elanor-react";
 import { withAbortSignal } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
@@ -12,6 +12,7 @@ import { ActorAvatar } from "./avatar.tsx";
 import { useFeed } from "./context.tsx";
 import { actorKindLabel, formatCount } from "./format.ts";
 import { webMessages } from "./messages.ts";
+import { EmbeddedNavActions } from "./nav.tsx";
 import { PostCard } from "./post-card.tsx";
 import styles from "./feed.module.css";
 import { messages } from "../messages.ts";
@@ -143,15 +144,16 @@ export function ExploreView() {
 				<div className={styles["searchHeaderRow"]}>
 					<div className={styles["searchBox"]}>
 						<SearchIcon />
-						<Input
+						<input
 							aria-label={t("search")}
 							className={styles["searchInput"]}
 							onChange={(event) => setSearchQuery(event.currentTarget.value)}
 							placeholder={t("searchPlaceholder")}
-							type="text"
+							type="search"
 							value={searchQuery}
 						/>
 					</div>
+					<EmbeddedNavActions />
 				</div>
 				{!trimmed ? (
 					<div className={styles["tabBar"]} role="tablist">

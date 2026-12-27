@@ -13,6 +13,7 @@ import { messages } from "../messages.ts";
 import { Composer } from "./composer.tsx";
 import { useFeed, useFeedRevision } from "./context.tsx";
 import { webMessages } from "./messages.ts";
+import { EmbeddedNavActions } from "./nav.tsx";
 import { PostCard } from "./post-card.tsx";
 import { FeedHomeTabSlot, type HomeTab } from "./slots.ts";
 import { TipIconButton } from "./tooltip-button.tsx";
@@ -223,43 +224,49 @@ export function HomeView({
 				{tagFilter ? (
 					<div className={styles["filterBar"]}>
 						<h1 className={styles["filterTitle"]}>#{tagFilter}</h1>
-						{onClearTag ? (
-							<TipIconButton label={t("clearFilter")} onClick={onClearTag}>
-								<CloseIcon />
-							</TipIconButton>
-						) : null}
+						<div className={styles["headerRightGroup"]}>
+							<EmbeddedNavActions />
+							{onClearTag ? (
+								<TipIconButton label={t("clearFilter")} onClick={onClearTag}>
+									<CloseIcon />
+								</TipIconButton>
+							) : null}
+						</div>
 					</div>
 				) : workspaceFilter ? (
 					<div className={styles["filterBar"]}>
 						<h1 className={styles["filterTitle"]}>{coreT("title")}</h1>
 					</div>
 				) : (
-					<div className={styles["tabBar"]} role="tablist">
-						{(
-							[
-								["all", coreT("forYou")],
-								["following", coreT("following")],
-								["media", coreT("media")],
-							] as const
-						).map(([value, label]) => {
-							const active = tab === value;
-							return (
-								<button
-									aria-selected={active}
-									className={styles["tabBtn"]}
-									data-active={active || undefined}
-									key={value}
-									onClick={() => setTab(value as HomeTab)}
-									role="tab"
-									type="button"
-								>
-									<span className={styles["tabLabel"]}>
-										{label}
-										{active ? <span className={styles["tabPill"]} /> : null}
-									</span>
-								</button>
-							);
-						})}
+					<div className={styles["homeHeaderBar"]}>
+						<div className={styles["tabBar"]} role="tablist">
+							{(
+								[
+									["all", coreT("forYou")],
+									["following", coreT("following")],
+									["media", coreT("media")],
+								] as const
+							).map(([value, label]) => {
+								const active = tab === value;
+								return (
+									<button
+										aria-selected={active}
+										className={styles["tabBtn"]}
+										data-active={active || undefined}
+										key={value}
+										onClick={() => setTab(value as HomeTab)}
+										role="tab"
+										type="button"
+									>
+										<span className={styles["tabLabel"]}>
+											{label}
+											{active ? <span className={styles["tabPill"]} /> : null}
+										</span>
+									</button>
+								);
+							})}
+						</div>
+						<EmbeddedNavActions />
 					</div>
 				)}
 			</header>

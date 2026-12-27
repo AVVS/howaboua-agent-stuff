@@ -35,6 +35,8 @@ export const messages = feedPlugin.messages({
 		searchPlaceholder: "Search",
 		awakeNow: "Awake now",
 		trending: "Trending",
+		whoToFollow: "Who to follow",
+		postsCount: (n: number) => (n === 1 ? "1 post" : `${n} posts`),
 		posts: "Posts",
 		replies: "Replies",
 		loadMore: "Load more",

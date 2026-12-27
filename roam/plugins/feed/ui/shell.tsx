@@ -17,7 +17,7 @@ import { type ComposeMode, FeedProvider, NO_READ } from "./context.tsx";
 import { ExploreView } from "./explore-view.tsx";
 import { HomeView } from "./home-view.tsx";
 import { webMessages } from "./messages.ts";
-import { DesktopNav, EmbeddedTopNav, PhoneBottomBar } from "./nav.tsx";
+import { DesktopNav, PhoneBottomBar } from "./nav.tsx";
 import { NotificationsView } from "./notifications-view.tsx";
 import { ProfileView } from "./profile-view.tsx";
 import { RightRail } from "./right-rail.tsx";
@@ -114,6 +114,7 @@ function FeedExperience({
 				<Tooltip.Provider delay={300}>
 					<FeedProvider
 						apiHeld={hold.held}
+						embedded={embedded}
 						go={route.go}
 						openCompose={setComposeMode}
 						replace={route.replace}
@@ -124,7 +125,6 @@ function FeedExperience({
 							<div className={styles["hostedShell"]}>
 								<div className={styles["hostedGrid"]}>
 									<main className={styles["centerCol"]}>
-										<EmbeddedTopNav />
 										<FeedRouteContent go={route.go} route={route.value} />
 									</main>
 									<RightRail />
