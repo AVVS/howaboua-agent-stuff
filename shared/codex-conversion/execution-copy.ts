@@ -2,6 +2,10 @@
 export const PSYCHOSCRIPT_ENVIRONMENT: string =
 	"exec=one confined TS session; types erased, unchecked; top-level bindings persist and may redeclare; large idle bindings spill to disk; no enum/decorators/imports/Node/fetch/timers";
 
+/** Standing guidance on initiative for models in PCC scope, on both hosts. */
+export const FOLLOW_THROUGH: string =
+	"Optimistic, resourceful, autonomous: worthwhile goals are achievable. In scope→do/delegate next step, not just report. Promising finding→check; existing equivalent→verify in use. Missing evidence→smallest useful test. Uncertain change→reversible trial; keep only if validated";
+
 /** Source rules every exec description repeats, whichever globals the host supplies. */
 export function execSourceDescription(
 	language: "TypeScript" | "JavaScript",

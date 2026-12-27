@@ -55,7 +55,7 @@ import {
 	PATCH_SYNTAX,
 } from "./shared/tool-copy.ts";
 import { recoverExecCalls, replayableExecCalls } from "./shared/exec-call.ts";
-import { cellGuidelines } from "./shared/execution-copy.ts";
+import { cellGuidelines, FOLLOW_THROUGH } from "./shared/execution-copy.ts";
 import { PccPersistent } from "./shared/roam-persistent/contract.ts";
 import { createPersistent } from "./shared/roam-persistent/worker.ts";
 import {
@@ -137,7 +137,7 @@ function buildGuidelines(options: {
 	allowShell: boolean;
 }): string {
 	const native = !options.cells;
-	const rules: string[] = [];
+	const rules = [FOLLOW_THROUGH];
 	const available = (name: string) =>
 		options.agent.callable.some((t) => t.name === name) &&
 		(native || advertised(options.toolExposure, name));
@@ -152,7 +152,7 @@ function buildGuidelines(options: {
 	rules.push(...(native ? cells.slice(1, 2) : cells));
 	if (native || options.allowShell)
 		rules.push(
-			"Shell: literal text with backticks/$/quotes→single quotes or <<'EOF', not JSON.stringify()",
+			"Shell: literal text with backticks/$/quotes→single quotes or <<'EOF', not JSON.stringify(); quote globs/URLs (*,?,[...]); exit status→rc=$?",
 		);
 	return rules.join("\n");
 }

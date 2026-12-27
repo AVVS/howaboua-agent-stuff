@@ -196,7 +196,9 @@ export function discovery(
 		...signatures,
 		groups.length ? "Groups: {action,...args}\n" + groups.join("\n") : "",
 		deferred.length ? "Deferred:\n" + deferred.join("\n") : "",
-		spawn && spawn + " async. Reuse by name.",
+		spawn &&
+			spawn +
+				" async. Reuse by name. Own a scope or delegate it; don’t do both.",
 		send && send + " steers the next step.",
 		(spawn || send) && "End your turn for automatic reports; never poll.",
 		peer && peer + " steers across sessions; no report.",
