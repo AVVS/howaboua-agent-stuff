@@ -8,7 +8,7 @@ Roam attributes updates to the plugin through `<sender kind="plugin">`. The TUI 
 
 ## Provider: subscription models and account controls
 
-- **Daybreak Blue and Red** are additional Codex subscription models. A catalog entry does not establish account access. The Daybreak switch requests access on the selected model; it does not select Blue or Red.
+- **Daybreak** is a switch that requests access on the selected model, as in Codex. The hidden Daybreak Blue and Red models are not offered on subscriptions. Terminal sessions already on them keep working. Roam cannot keep a model it does not list.
 - **Luna Reserve.** An allowance may appear in usage. Switching requires backend authorization, a private conversation-only model override and safe restoration. Roam requires a listed model, and changing the main conversation’s selection also changes the session default. The failure hook can observe a failure but cannot redirect the request. Roam does not switch to Reserve or spend a reset credit as a substitute.
 - **Usage.** The conversation ledger groups models under `openai-codex` across Direct and subscription routes and all accounts sharing that ID. It cannot separate accounts. Estimated costs are not subscription charges. Account limits and expiring reset credits come from a separate subscription check.
 - **Persistent mode** stays on when you select it in the main conversation’s composer. Another agent can send `/persistent <task>` for one turn instead. The instructions and budget apply from the first request that sees the message. The sleep tool becomes available on the next request because Roam has already chosen the first request’s tools. Persistent does not switch models or lock roles.
