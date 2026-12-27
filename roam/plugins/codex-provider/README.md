@@ -22,6 +22,7 @@ Then pick the new **Codex** or **API** entry in the model picker. Rename it if y
 ## Settings
 
 - **Fast mode**: off, priority or ultrafast. The account sets the default for each model family. Faster tiers use more quota.
+- **Latest models only**: hides older versions, so you see one Astra, one Sol, one Terra and one Luna. It covers the model picker and what agents can choose for subagents, everywhere you use the account. Chats, subagents and defaults still on an older model stop until you pick another. Off at first.
 - **Verbosity**: how wordy answers are. Doesn't change how hard the model thinks.
 - **Daybreak**: use your account's Daybreak access. Requests stop if your account doesn't have it for that model.
 - **Keep the cache warm**: a small request now and then while you're away, so your next message is quick and cheap. Off at first, because it uses quota.

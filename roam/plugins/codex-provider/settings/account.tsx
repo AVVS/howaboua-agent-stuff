@@ -100,6 +100,7 @@ function Settings({
 	const mode = useWatch(readableEdit?.mode);
 	const subagentHeaders = useWatch(readableEdit?.subagentHeaders);
 	const options = useWatch(readableEdit?.options);
+	const latestModelsOnly = useWatch(readableEdit?.latestModelsOnly);
 	const promptCache = useWatch(read?.promptCache);
 	const action = useAction(held);
 	const direct = mode === "direct";
@@ -170,6 +171,26 @@ function Settings({
 						}
 						press="row"
 					/>
+				</RowList>
+			) : null}
+			{models ? (
+				<RowList>
+					<ModelsRow models={models.rows} providerName={info.providerName} />
+					{latestModelsOnly !== undefined ? (
+						<SwitchRow
+							checked={latestModelsOnly}
+							description={t("latestModelsOnlyLine")}
+							label={t("latestModelsOnly")}
+							{...(edit
+								? {
+										onChange: (enabled) =>
+											void action.run((ctx) =>
+												edit.setLatestModelsOnly({ enabled }, ctx),
+											),
+									}
+								: {})}
+						/>
+					) : null}
 				</RowList>
 			) : null}
 			{options ? (
@@ -329,12 +350,6 @@ function Settings({
 					</RowList>
 				</>
 			) : null}
-			{models ? (
-				<RowList>
-					<ModelsRow models={models.rows} providerName={info.providerName} />
-				</RowList>
-			) : null}
-
 			{edit && mode === "codex" ? <RecommendedSettings held={held} /> : null}
 			{action.error !== undefined ? <ErrorLine text={action.error} /> : null}
 		</Stack>

@@ -58,6 +58,9 @@ export const messages = openaiResponsesPlugin.messages({
 			"Sessions need access to both providers. Manage the sign-in on the original provider.",
 		signInAgainAction: "Sign in again",
 		models: "Models",
+		latestModelsOnly: "Latest models only",
+		latestModelsOnlyLine:
+			"Hides older versions from the model picker and from agents. Chats still on one need a new model.",
 		mode: "Mode",
 		modeCodex: "Codex (ChatGPT subscription)",
 		modeDirect: "OpenAI API",

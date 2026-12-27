@@ -162,8 +162,7 @@ export const OpenAIOptions = obj({
 /** Request options (see `OpenAIOptions`). */
 export type OpenAIOptions = Static<typeof OpenAIOptions>;
 
-/** Howaboua Codex model provider kind (`howaboua.openai-responses.provider`). */
-export const OpenAIResponsesKind = openaiResponsesPlugin.thing("provider", {
+const OpenAIResponsesKindV1 = openaiResponsesPlugin.thing("provider", {
 	implements: ModelProvider,
 	version: 1,
 	make: { atLeast: editor, for: "people" },
@@ -225,6 +224,36 @@ export const OpenAIResponsesKind = openaiResponsesPlugin.thing("provider", {
 		},
 	},
 });
+
+/**
+ * Howaboua Codex model provider kind (`howaboua.openai-responses.provider`). Version 2 can offer only the latest models.
+ */
+export const OpenAIResponsesKind = OpenAIResponsesKindV1.evolve((e) =>
+	e
+		.addState("latestModelsOnly", bool())
+		.addMethod("setLatestModelsOnly", obj({ enabled: bool() }), bool())
+		.changeTick("edit", {
+			gives: [
+				"nativeSignIn",
+				"mode",
+				"subagentHeaders",
+				"options",
+				"setMode",
+				"setDaybreak",
+				"setDiagnostics",
+				"setSubagentHeaders",
+				"setVerbosity",
+				"setVerbosityScope",
+				"setFast",
+				"setCodexFeatures",
+				"setProxyResponsesLite",
+				"setKeepalive",
+				"setCompaction",
+				"latestModelsOnly",
+				"setLatestModelsOnly",
+			],
+		}),
+);
 
 /** A Howaboua Codex provider thing's id. */
 export type OpenAIResponsesId = IdOf<typeof OpenAIResponsesKind>;

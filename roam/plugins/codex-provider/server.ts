@@ -82,6 +82,7 @@ import {
 	currentResets,
 	keepResetChoice,
 } from "./quota/server.ts";
+import { latestModels } from "./latest-models.ts";
 import { messages } from "./messages.ts";
 import {
 	openaiResponsesPlugin,
@@ -295,6 +296,16 @@ const OptionsValue = openaiResponsesPlugin.thingValue(
 				...(from < 3 ? { cacheDiagnostics: "off" as const } : {}),
 			};
 		},
+	},
+);
+
+const ModelList = openaiResponsesPlugin.thingValue(
+	OpenAIResponsesKind,
+	"model-list",
+	{
+		version: 1,
+		schema: obj({ latestOnly: bool() }),
+		empty: { latestOnly: false },
 	},
 );
 
@@ -516,7 +527,10 @@ export default defineFacet((host, self) => {
 		return {
 			rows: modelRows(
 				localSelf,
-				localSelf.derive([stockModels], ([list]) => list),
+				localSelf.derive(
+					[stockModels, ModelList.at(localSelf, provider).value],
+					([list, { latestOnly }]) => (latestOnly ? latestModels(list) : list),
+				),
 			),
 			setMode: async ({ mode }) => {
 				await load(mode);
@@ -591,7 +605,13 @@ export default defineFacet((host, self) => {
 
 	thingServer(host, OpenAIResponsesKind, {
 		policy: { restrict: {} },
-		values: [StoredConfig, PromptCacheValue, OptionsValue, NativeSource],
+		values: [
+			StoredConfig,
+			PromptCacheValue,
+			OptionsValue,
+			NativeSource,
+			ModelList,
+		],
 		making: async ({ thing, input, by }, ctx) => {
 			if ("native" in input && "attempt" in input)
 				throw invalid("args", "Choose one sign-in.");
@@ -637,6 +657,7 @@ export default defineFacet((host, self) => {
 			const source = NativeSource.at(objSelf, thing).value;
 			const { config, options, authorize } = providerAccess(objSelf, thing);
 			const promptCache = PromptCacheValue.at(objSelf, thing);
+			const modelList = ModelList.at(objSelf, thing);
 			const registry = objSelf.get(QuotaRegistry, {});
 			const runner = objSelf.get(QuotaRunner, { thing });
 			const offered = objSelf.get(OpenAIModelsOffered, { provider: thing });
@@ -697,6 +718,12 @@ export default defineFacet((host, self) => {
 					}, ctx);
 					await offered.setMode({ mode }, ctx);
 					return mode;
+				},
+				latestModelsOnly: () =>
+					objSelf.derive([modelList.value], ([list]) => list.latestOnly),
+				setLatestModelsOnly: async ({ enabled }, ctx) => {
+					await modelList.update(() => ({ latestOnly: enabled }), ctx);
+					return enabled;
 				},
 				setDaybreak: async ({ enabled }, ctx) => {
 					await options.update((draft) => {
