@@ -195,6 +195,33 @@ export async function queryThread(
 			visibleReplies.push(r);
 		}
 	}
+	if (caller.kind === "person") {
+		const viewedIds = new Set<string>([
+			target.id,
+			...visibleReplies.map((r) => r.id),
+		]);
+		const cleared = await env.tx(async (tx) => {
+			const { items } = await tx.page(
+				env.tables.notifs,
+				query(NotificationsTable)
+					.where((r) => and(eq(r.recipientId, viewerId), eq(r.read, false)))
+					.orderBy((r) => r.createdAt, "desc"),
+				200,
+			);
+			let count = 0;
+			for (const item of items) {
+				if (item.postId && viewedIds.has(item.postId)) {
+					tx.put(env.tables.notifs, { ...item, read: true });
+					count += 1;
+				}
+			}
+			return count;
+		}, ctx);
+		if (cleared > 0) {
+			await env.emitUnread(viewerId, ctx);
+			env.bumpRevision();
+		}
+	}
 	const [hp, hParents, hReplies] = await Promise.all([
 		hydratePosts(env, [target], viewerId, access, ctx),
 		hydratePosts(env, visibleParents, viewerId, access, ctx),
@@ -364,9 +391,18 @@ export async function queryNotifications(
 export async function markNotificationsRead(
 	env: StoreEnv,
 	personId: string,
+	upTo: string | undefined,
 	ctx: RoamContext,
 ): Promise<null> {
-	await env.tx(async (tx) => {
+	const changed = await env.tx(async (tx) => {
+		if (upTo) {
+			const one = await tx.get(env.tables.notifs, { id: upTo });
+			if (one && one.recipientId === personId && !one.read) {
+				tx.put(env.tables.notifs, { ...one, read: true });
+				return 1;
+			}
+			return 0;
+		}
 		const { items } = await tx.page(
 			env.tables.notifs,
 			query(NotificationsTable)
@@ -375,10 +411,12 @@ export async function markNotificationsRead(
 			500,
 		);
 		for (const item of items) {
-			tx.update(env.tables.notifs, { id: item.id }, { read: true });
+			tx.put(env.tables.notifs, { ...item, read: true });
 		}
+		return items.length;
 	}, ctx);
 	await env.emitUnread(personId, ctx);
+	if (changed > 0) env.bumpRevision();
 	return null;
 }
 

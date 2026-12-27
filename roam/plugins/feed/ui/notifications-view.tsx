@@ -151,6 +151,16 @@ export function NotificationsView() {
 							data-unread={!item.read || undefined}
 							key={item.id}
 							onClick={() => {
+								if (!item.read) {
+									setItems((prev) =>
+										prev.map((n) =>
+											n.id === item.id ? { ...n, read: true } : n,
+										),
+									);
+									void markAction.overlap((ctx) =>
+										api.markNotificationsRead({ upTo: item.id }, ctx),
+									);
+								}
 								if (item.postId) {
 									openPost(item.postId);
 								} else {

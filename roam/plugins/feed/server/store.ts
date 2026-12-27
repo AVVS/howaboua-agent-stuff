@@ -263,8 +263,8 @@ export function serveFeedService(
 				queryMentions(env, caller, viewerId, args, ctx),
 			notifications: (personId, args, ctx) =>
 				queryNotifications(env, personId, args, ctx),
-			markNotificationsRead: (personId, _upTo, ctx) =>
-				markNotificationsRead(env, personId, ctx),
+			markNotificationsRead: (personId, upTo, ctx) =>
+				markNotificationsRead(env, personId, upTo, ctx),
 			bookmarks: (caller, viewerId, args, ctx) =>
 				queryBookmarks(env, caller, viewerId, args, ctx),
 			actors: async (viewerId, args, ctx) => {
