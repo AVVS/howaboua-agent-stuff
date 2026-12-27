@@ -550,7 +550,11 @@ export function PostCard({
 	}
 
 	return (
-		<article className={styles["post"]} data-variant={variant}>
+		<article
+			className={styles["post"]}
+			data-connected={connectBelow ? "true" : undefined}
+			data-variant={variant}
+		>
 			<button
 				aria-label={t("openThread")}
 				className={styles["postOverlayBtn"]}

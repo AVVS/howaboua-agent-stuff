@@ -51,7 +51,8 @@
 	background: transparent;
 }
 
-.post[data-variant="parent"] {
+.post[data-variant="parent"],
+.post[data-connected="true"] {
 	border-block-end: none;
 	padding-block-end: 6px;
 }

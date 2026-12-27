@@ -120,27 +120,50 @@ export function ThreadView({ postId }: { readonly postId: string }) {
 					<div className={styles["composerWrap"]}>
 						<Composer
 							compact
-							onPosted={(reply) =>
-								setReplies((prev) => [
-									...prev.filter((r) => r.id !== reply.id),
-									reply,
-								])
-							}
+							onPosted={(reply) => {
+								setReplies((prev) =>
+									prev.some((r) => r.id === reply.id) ? prev : [...prev, reply],
+								);
+								setPost((prev) =>
+									prev ? { ...prev, replyCount: prev.replyCount + 1 } : prev,
+								);
+							}}
 							replyTo={post}
 							workspace={post.workspace}
 						/>
 					</div>
 
 					<div>
-						{replies.map((reply) => (
-							<PostCard
-								key={reply.id}
-								onDeleted={(id) =>
-									setReplies((prev) => prev.filter((item) => item.id !== id))
-								}
-								post={reply}
-							/>
-						))}
+						{replies.map((reply, idx) => {
+							const prev = idx > 0 ? replies[idx - 1] : undefined;
+							const next =
+								idx + 1 < replies.length ? replies[idx + 1] : undefined;
+							const connectAbove =
+								prev !== undefined && reply.replyTo === prev.id;
+							const connectBelow =
+								next !== undefined && next.replyTo === reply.id;
+							return (
+								<PostCard
+									connectAbove={connectAbove}
+									connectBelow={connectBelow}
+									key={reply.id}
+									onDeleted={(id) => {
+										setReplies((items) =>
+											items.filter((item) => item.id !== id),
+										);
+										setPost((cur) =>
+											cur
+												? {
+														...cur,
+														replyCount: Math.max(0, cur.replyCount - 1),
+													}
+												: cur,
+										);
+									}}
+									post={reply}
+								/>
+							);
+						})}
 					</div>
 				</>
 			) : null}

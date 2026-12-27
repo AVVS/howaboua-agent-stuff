@@ -149,7 +149,7 @@ export async function queryThread(
 	ctx: RoamContext,
 ) {
 	const access = new AccessChecker(caller, env.runtime(), ctx);
-	const { target, parents, replies } = await env.tx(async (tx) => {
+	const { target, parents, replies, ancestorIds } = await env.tx(async (tx) => {
 		const target = (await tx.get(env.tables.posts, { id: postId })) as
 			| PostRow
 			| undefined;
@@ -170,14 +170,16 @@ export async function queryThread(
 		const descendants = await tx.page(
 			env.tables.posts,
 			query(PostsTable)
-				.where((r) => eq(r.rootId, rootId))
+				.where((r) => and(eq(r.rootId, rootId), eq(r.deleted, false)))
 				.orderBy((r) => r.createdAt, "asc"),
 			500,
 		);
-		const replyRows = (descendants.items as PostRow[]).filter(
-			(r) => r.id !== target.id && !seen.has(r.id),
-		);
-		return { target, parents, replies: replyRows };
+		return {
+			target,
+			parents,
+			replies: descendants.items as PostRow[],
+			ancestorIds: seen,
+		};
 	}, ctx);
 
 	if (!(await access.canReadWorkspace(optWs(target.workspace)))) {
@@ -189,12 +191,25 @@ export async function queryThread(
 			visibleParents.push(p);
 		}
 	}
-	const visibleReplies: PostRow[] = [];
+	const byParent = new Map<string, PostRow[]>();
 	for (const r of replies) {
-		if (await access.canReadWorkspace(optWs(r.workspace))) {
-			visibleReplies.push(r);
-		}
+		if (!r.replyTo || ancestorIds.has(r.id)) continue;
+		if (!(await access.canReadWorkspace(optWs(r.workspace)))) continue;
+		const list = byParent.get(r.replyTo) ?? [];
+		list.push(r);
+		byParent.set(r.replyTo, list);
 	}
+	const visibleReplies: PostRow[] = [];
+	const visited = new Set<string>([target.id, ...ancestorIds]);
+	const walk = (parentId: string) => {
+		for (const child of byParent.get(parentId) ?? []) {
+			if (visited.has(child.id)) continue;
+			visited.add(child.id);
+			visibleReplies.push(child);
+			walk(child.id);
+		}
+	};
+	walk(target.id);
 	if (caller.kind === "person") {
 		const viewedIds = new Set<string>([
 			target.id,

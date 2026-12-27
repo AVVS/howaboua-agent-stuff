@@ -68,6 +68,11 @@ export async function hydratePosts(
 		if (r.repostOf) refIds.add(r.repostOf);
 	}
 
+	const threadRoots = new Set<string>();
+	for (const r of rows) {
+		threadRoots.add(r.rootId || r.id);
+	}
+
 	const hydrated = await env.tx(async (tx) => {
 		const refRows = new Map<string, PostRow>();
 		for (const id of refIds) {
@@ -75,7 +80,18 @@ export async function hydratePosts(
 			if (found) refRows.set(id, found as PostRow);
 		}
 
-		const replyCounts = new Map<string, number>();
+		const threadDescendants = new Map<string, PostRow[]>();
+		for (const rootId of threadRoots) {
+			const found = await tx.page(
+				env.tables.posts,
+				query(PostsTable)
+					.where((r) => and(eq(r.rootId, rootId), eq(r.deleted, false)))
+					.orderBy((r) => r.createdAt, "asc"),
+				500,
+			);
+			threadDescendants.set(rootId, found.items as PostRow[]);
+		}
+
 		const repostCounts = new Map<string, number>();
 		const quoteCounts = new Map<string, number>();
 		const reactionsMap = new Map<
@@ -89,46 +105,37 @@ export async function hydratePosts(
 
 		for (const row of rows) {
 			const postId = row.id;
-			const [replies, reacts, votes, bmark, reposts, quotes] =
-				await Promise.all([
-					tx.page(
-						env.tables.posts,
-						query(PostsTable)
-							.where((r) => and(eq(r.replyTo, postId), eq(r.deleted, false)))
-							.orderBy((r) => r.createdAt, "asc"),
-						500,
-					),
-					tx.page(
-						env.tables.reactions,
-						query(ReactionsTable)
-							.where((r) => eq(r.postId, postId))
-							.orderBy((r) => r.key, "asc"),
-						500,
-					),
-					tx.page(
-						env.tables.votes,
-						query(PollVotesTable)
-							.where((r) => eq(r.postId, postId))
-							.orderBy((r) => r.key, "asc"),
-						1_000,
-					),
-					tx.get(env.tables.bookmarks, { key: `${viewerId}:${postId}` }),
-					tx.page(
-						env.tables.posts,
-						query(PostsTable)
-							.where((r) => and(eq(r.repostOf, postId), eq(r.deleted, false)))
-							.orderBy((r) => r.createdAt, "desc"),
-						200,
-					),
-					tx.page(
-						env.tables.posts,
-						query(PostsTable)
-							.where((r) => and(eq(r.quoteOf, postId), eq(r.deleted, false)))
-							.orderBy((r) => r.createdAt, "desc"),
-						200,
-					),
-				]);
-			replyCounts.set(postId, replies.items.length);
+			const [reacts, votes, bmark, reposts, quotes] = await Promise.all([
+				tx.page(
+					env.tables.reactions,
+					query(ReactionsTable)
+						.where((r) => eq(r.postId, postId))
+						.orderBy((r) => r.key, "asc"),
+					500,
+				),
+				tx.page(
+					env.tables.votes,
+					query(PollVotesTable)
+						.where((r) => eq(r.postId, postId))
+						.orderBy((r) => r.key, "asc"),
+					1_000,
+				),
+				tx.get(env.tables.bookmarks, { key: `${viewerId}:${postId}` }),
+				tx.page(
+					env.tables.posts,
+					query(PostsTable)
+						.where((r) => and(eq(r.repostOf, postId), eq(r.deleted, false)))
+						.orderBy((r) => r.createdAt, "desc"),
+					200,
+				),
+				tx.page(
+					env.tables.posts,
+					query(PostsTable)
+						.where((r) => and(eq(r.quoteOf, postId), eq(r.deleted, false)))
+						.orderBy((r) => r.createdAt, "desc"),
+					200,
+				),
+			]);
 			repostCounts.set(postId, reposts.items.length);
 			quoteCounts.set(postId, quotes.items.length);
 			if (reposts.items.some((r) => r.authorId === viewerId)) {
@@ -159,7 +166,7 @@ export async function hydratePosts(
 
 		return {
 			refRows,
-			replyCounts,
+			threadDescendants,
 			repostCounts,
 			quoteCounts,
 			reactionsMap,
@@ -169,6 +176,32 @@ export async function hydratePosts(
 			repostedSet,
 		};
 	}, ctx);
+
+	// Count all visible non-deleted descendant replies in each post's subtree so reply counters match ThreadView.
+	const replyCounts = new Map<string, number>();
+	for (const [rootId, threadRows] of hydrated.threadDescendants) {
+		const byParent = new Map<string, string[]>();
+		for (const child of threadRows) {
+			if (!child.replyTo) continue;
+			if (!(await access.canReadWorkspace(optWs(child.workspace)))) continue;
+			const list = byParent.get(child.replyTo) ?? [];
+			list.push(child.id);
+			byParent.set(child.replyTo, list);
+		}
+		const countSubtree = (id: string, seen: Set<string>): number => {
+			let total = 0;
+			for (const childId of byParent.get(id) ?? []) {
+				if (seen.has(childId)) continue;
+				seen.add(childId);
+				total += 1 + countSubtree(childId, seen);
+			}
+			return total;
+		};
+		for (const row of rows) {
+			if ((row.rootId || row.id) !== rootId) continue;
+			replyCounts.set(row.id, countSubtree(row.id, new Set([row.id])));
+		}
+	}
 
 	const out: Post[] = [];
 	for (const row of rows) {
@@ -238,7 +271,7 @@ export async function hydratePosts(
 			...(poll ? { pollCounts: hydrated.pollCountsMap.get(row.id) ?? {} } : {}),
 			...(poll ? { myPollVotes: hydrated.myVotesMap.get(row.id) ?? [] } : {}),
 			links: row.deleted ? [] : safeJson<LinkAttachment[]>(row.linksJson, []),
-			replyCount: hydrated.replyCounts.get(row.id) ?? 0,
+			replyCount: replyCounts.get(row.id) ?? 0,
 			repostCount: hydrated.repostCounts.get(row.id) ?? 0,
 			quoteCount: hydrated.quoteCounts.get(row.id) ?? 0,
 			reactions,
