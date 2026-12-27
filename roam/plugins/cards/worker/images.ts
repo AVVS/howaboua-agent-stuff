@@ -54,7 +54,7 @@ async function recentImages(tx: Tx, conversationId: ConversationId) {
 
 export async function imageGuide(tx: Tx, conversationId: ConversationId) {
 	const recent = await recentImages(tx, conversationId);
-	if (!recent.length) return "No recent images available. Omit Image.";
+	if (!recent.length) return "No recent chat images available.";
 	return [
 		"Recent images (newest entries first, original order within each):",
 		...recent.map(({ image, role, bytes }) =>
@@ -75,16 +75,18 @@ export async function cardData(
 ): Promise<CardData> {
 	// Aliases can live in lists or state, not just literal Image arguments.
 	const aliases = new Set<string>();
+	let inline = false;
 	const code = card.replace(/"(?:\\.|[^"\\])*"/g, (literal) => {
 		if (literal.startsWith('"img:')) aliases.add(literal.slice(1, -1));
+		else if (/^"\s*data:/i.test(literal)) inline = true;
 		return '""';
 	});
-	if (!/\bImage\s*\(/.test(code)) return { card };
+	if (!/\bImage\s*\(/.test(code) || (inline && !aliases.size)) return { card };
 	const recent = await recentImages(tx, conversationId);
 	const selected = recent.filter(({ image }) => aliases.has(image.alias));
 	if (!selected.length || selected.length !== aliases.size)
 		throw new Error(
-			'Not shown. Use only current image aliases from {parts:["Image"]}.',
+			'Not shown. Refresh chat image aliases with {parts:["Image"]}.',
 		);
 	if (selected.reduce((sum, item) => sum + item.bytes, 0) > MAX_TOTAL_BYTES)
 		throw new Error("Not shown. Choose fewer images (32 MiB total).");

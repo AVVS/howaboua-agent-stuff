@@ -30,7 +30,7 @@ const PARTS = {
 	Badge: `Badge(text, color?:neutral|info|success|warning|danger|purple|pink, icon?)`,
 	Icon: `Icon(name, size?:sm|md|lg|xl, color?)`,
 	Link: `Link(text, url) http or https`,
-	Image: `Image(alias, alt, aspectRatio?, radius?, fit?:cover|contain) → recent chat images only. Copy listed aliases literally into the card, never URLs or paths. Give each a short description. Ratio 0.2–5. Example with one alias, replace it and add the other rows:
+	Image: `Image(src, alt, aspectRatio?, radius?, fit?:cover|contain) → copy a listed chat image alias literally. Existing inline data: images also work. No web URLs or paths. Give each a short description. Ratio 0.2–5. Example with one alias, replace it and add the other rows:
 photos = [{src: "img:42:0:1", name: "Blue chair"}]
 choices = Carousel(@Each(photos, "p", Pressable([Image(p.src, p.name, 1, "md", "contain")], @ToAssistant("I choose " + p.name))))`,
 	Markdown: `Markdown(text)`,

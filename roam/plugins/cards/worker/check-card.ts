@@ -46,10 +46,10 @@ function described({ message, statementId }: Problem): string {
 function* mistakes(card: string): Generator<string> {
 	// Keep image calls visible without matching examples inside text or code.
 	const code = card.replace(/"(?:\\.|[^"\\])*"/g, (literal: string) =>
-		literal.startsWith('"img:') ? '"img:"' : '""',
+		literal.startsWith('"img:') || /^"\s*data:/i.test(literal) ? '"src"' : '""',
 	);
 	if (/\bImage\s*\(\s*""\s*[,)]/.test(code))
-		yield 'Image needs a chat image, not a URL or path. Ask for {parts:["Image"]} and copy a listed alias';
+		yield 'Image cannot load web URLs or files. Ask for {parts:["Image"]} and copy a listed alias';
 	if (/\+\s*\[/.test(code))
 		yield "+ cannot join lists. Add with @Append(list, item), join with @Concat(a, b)";
 	const open: string[] = [];
