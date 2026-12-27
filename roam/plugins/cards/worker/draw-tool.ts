@@ -61,12 +61,13 @@ export const drawTool = defineTool({
 		if (unknown.length) throw new Error(unknownParts(unknown));
 		const text = await api.commit(async (tx) => {
 			const read = await guideRead(tx, api.conversationId);
+			const guide = [guideFor(asked, read)];
+			if (asked.includes("Image"))
+				guide.push(await imageGuide(tx, api.conversationId));
 			await tx.appendEntry(GuideRead, api.conversationId, {
 				data: { parts: asked },
 			});
-			const guide = guideFor(asked, read);
-			if (!parts.includes("Image")) return guide;
-			return [guide, await imageGuide(tx, api.conversationId)].join("\n");
+			return guide.join("\n");
 		}, context);
 		return answered(text);
 	},
