@@ -99,7 +99,7 @@ import {
 	mediaToolName,
 	patchToolName,
 	reasoningToolName,
-	replaced,
+	replacedCodingTools,
 	rolloverToolName,
 } from "./catalog/translation.ts";
 import { tailorSection } from "./catalog/roam-scaffold.ts";
@@ -131,17 +131,21 @@ const OUT_OF_SCOPE_PATCH_MESSAGE =
 	"You can’t use apply_patch on this model. Use another editing tool.";
 
 function buildGuidelines(options: {
+	agent: Agent;
 	toolExposure: ToolExposure;
 	cells: boolean;
 	allowShell: boolean;
 }): string {
 	const native = !options.cells;
 	const rules: string[] = [];
-	if (native || advertised(options.toolExposure, patchToolName))
+	const available = (name: string) =>
+		options.agent.callable.some((t) => t.name === name) &&
+		(native || advertised(options.toolExposure, name));
+	if (available(patchToolName))
 		rules.push(
 			"apply_patch→targeted edits; reread changed files before patching; one patch/file; batch independent files; finish patches before formatting",
 		);
-	if (native || advertised(options.toolExposure, mediaToolName))
+	if (available(mediaToolName))
 		rules.push("view_media→inspect local images, audio, videos");
 	const cells = cellGuidelines({ typescript: true });
 	// Roam's own Code Mode needs only the source rule. It has its own guidance.
@@ -456,6 +460,10 @@ export default defineFacet((host, self) => {
 							reasoningAvailable,
 						);
 						const native = new Set(callable.map((t) => t.name));
+						const replaced = replacedCodingTools(
+							activeConfig.allowShell,
+							native.has(patchToolName),
+						);
 						native.delete(rolloverToolName);
 						for (const [name, presentation] of toolPresentations()) {
 							if (presentation.viewMediaFor) native.add(name);
@@ -801,14 +809,16 @@ export default defineFacet((host, self) => {
 			}
 
 			const prompt: NonNullable<HarnessPart["prompt"]>[number][] = [];
-			const text = buildGuidelines({
-				toolExposure: use.toolExposure.value,
-				cells: runCells,
-				allowShell: use.allowShell.value,
-			});
 			prompt.push(
 				section("pcc-guidelines", ({ agent }) =>
-					inScope(agent) ? text : undefined,
+					inScope(agent)
+						? buildGuidelines({
+								agent,
+								toolExposure: activeConfig.toolExposure,
+								cells: runCells,
+								allowShell: activeConfig.allowShell,
+							})
+						: undefined,
 				),
 				section("pcc-tools", (input) => catalogue(input)?.prompt),
 				section("pcc-notebook", async (input, context) => {

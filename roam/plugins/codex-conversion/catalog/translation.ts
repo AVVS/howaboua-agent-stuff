@@ -5,7 +5,16 @@ import { agentGuidance } from "./agent-guidance.ts";
 import type { ToolPresentations } from "../tool-presentation.ts";
 
 type Native = Agent["callable"][number];
-export const replaced = new Set(["read", "write", "edit", "bash"]);
+const codingTools = new Set(["read", "write", "edit", "bash"]);
+
+// Keep granted fallbacks as direct model tools, never as a second shell in cells.
+export function replacedCodingTools(allowShell: boolean, hasPatch: boolean) {
+	return new Set([
+		"bash",
+		...(allowShell ? ["read"] : []),
+		...(hasPatch ? ["write", "edit"] : []),
+	]);
+}
 export function providerViewer(
 	{ callable, model }: Pick<Agent, "callable" | "model">,
 	presentations: ToolPresentations,
@@ -35,7 +44,7 @@ export function cellRegistrations(
 			(!presentations.get(t.name)?.viewMediaFor ||
 				(!delegate && t === viewer)) &&
 			(reasoningAvailable || t.name !== reasoningToolName) &&
-			!replaced.has(t.name) &&
+			!codingTools.has(t.name) &&
 			// Roam observes a one-shot subagent's reply only as a top-level result.
 			(t.name !== "reply" ||
 				t.description !==
@@ -68,7 +77,7 @@ export type Route = {
 	grouped: boolean;
 };
 const reserved = new Set([
-	...replaced,
+	...codingTools,
 	"exec_command",
 	"write_stdin",
 	"then",
@@ -310,12 +319,15 @@ function fieldNotes(schema: unknown, path = ""): string[] {
 	return notes;
 }
 
-function instructions(members: readonly Native[]) {
+export function namespaceNotes(members: readonly Pick<Native, "namespace">[]) {
 	return [
 		...new Set(
-			members.flatMap(({ namespace }) =>
-				namespace?.instructions ? [namespace.instructions] : [],
-			),
+			members
+				.flatMap(({ namespace }) => [
+					namespace?.description ?? "",
+					namespace?.instructions ?? "",
+				])
+				.filter(Boolean),
 		),
 	];
 }
@@ -324,19 +336,28 @@ function instructions(members: readonly Native[]) {
 export function describeTool(
 	{ name, grouped }: Pick<Route, "name" | "grouped">,
 	tool: Pick<Native, "name" | "parameters"> &
-		Partial<Pick<Native, "description" | "namespace">>,
+		Partial<
+			Pick<Native, "description" | "namespace" | "structuredOutputSchema">
+		>,
 	references: References = (text) => text,
 ) {
 	const notes = fieldNotes(tool.parameters);
+	const result = tool.structuredOutputSchema
+		? signature(tool.structuredOutputSchema)
+		: tool.description === undefined
+			? undefined
+			: "string";
 	return [
-		directSignature(name, grouped, tool),
-		...[
-			tool.description ?? "",
-			...(tool.name === patchToolName
-				? notes.map((note) => note.replace(/^input: /, "patch: "))
-				: notes),
-			tool.namespace?.instructions ?? "",
-		].map(references),
+		...new Set([
+			directSignature(name, grouped, tool) + (result ? " → " + result : ""),
+			...[
+				tool.description ?? "",
+				...(tool.name === patchToolName
+					? notes.map((note) => note.replace(/^input: /, "patch: "))
+					: notes),
+				...namespaceNotes([tool]),
+			].map(references),
+		]),
 	]
 		.filter(Boolean)
 		.join("\n");
@@ -353,7 +374,7 @@ export function describeRoute(route: Route, references: References) {
 				" — " +
 				references(outline(t.description)),
 		),
-		...instructions(route.members).map(references),
+		...namespaceNotes(route.members).map(references),
 	].join("\n");
 }
 

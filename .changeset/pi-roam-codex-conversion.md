@@ -16,3 +16,6 @@
 
 - PCC no longer asks bots to rename their home chat after the first task.
 - Steering during `exec` or `wait` lets the agent see your message sooner. Running commands keep their session IDs and output. Follow-ups still wait for the turn to end.
+- Turning off shell commands keeps Roam’s file reader available. If the agent lacks `apply_patch`, it keeps any Roam editing tools you gave it.
+- The agent sees what deferred tools and groups do before choosing one. Looking up a tool also shows its instructions and what it returns.
+- Cells now warn the agent when a tool returned only part of its text.

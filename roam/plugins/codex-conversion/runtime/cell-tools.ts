@@ -30,6 +30,7 @@ import {
 	patchToolName,
 	rolloverToolName,
 	directSignature,
+	namespaceNotes,
 	resolveCall,
 	outline,
 	actionTool,
@@ -243,17 +244,25 @@ export class CellTools {
 		if (route) return describeRoute(route, references);
 		// Native Roam sections can refer to a registered namespace.
 		if (name.includes("__")) {
-			const calls = Array.from(this.#public.values()).flatMap((route) =>
+			const matches = Array.from(this.#public.values()).flatMap((route) =>
 				route.members
-					.filter((tool) => tool.name.startsWith(name + "__"))
-					.map(
+					.filter(
 						(tool) =>
+							tool.namespace?.name === name ||
+							tool.name.startsWith(name + "__"),
+					)
+					.map((tool) => ({ route, tool })),
+			);
+			if (matches.length)
+				return [
+					...matches.map(
+						({ route, tool }) =>
 							directSignature(route.name, route.grouped, tool) +
 							" — " +
 							references(outline(tool.description)),
 					),
-			);
-			if (calls.length) return calls.join("\n");
+					...namespaceNotes(matches.map(({ tool }) => tool)).map(references),
+				].join("\n");
 		}
 		throw Host.fail("Error", "Unknown tool: " + name);
 	}
@@ -363,6 +372,16 @@ export class CellTools {
 				throw error;
 			});
 			end(result.structuredOutput, result.isError, result.subject);
+			// A structured result can be complete even when its preview was clipped.
+			if (!result.structured) {
+				const note = result.diagnostics.find((d) => d.code === "truncated");
+				if (note)
+					this.activity.truncated(
+						name,
+						note.message,
+						result.diagnostics.find((d) => d.code === "full_output")?.message,
+					);
+			}
 			if (
 				result.isError &&
 				!(result.structured && result.structuredOutput !== undefined)

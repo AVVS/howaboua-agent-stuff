@@ -8,6 +8,7 @@ export class ExecutionMetadata {
 	#calls: JsonObject[] = [];
 	#omitted = 0;
 	#failures: string[] = [];
+	#truncations: string[] = [];
 	readonly #shells = new Set<number>();
 	readonly #source: string;
 
@@ -33,12 +34,23 @@ export class ExecutionMetadata {
 		);
 	}
 
+	truncated(name: string, message: string, spill?: string) {
+		if (this.#truncations.length < 8)
+			this.#truncations.push(
+				name +
+					": " +
+					message.slice(0, 500) +
+					(spill ? "\n" + spill.slice(0, 500) : ""),
+			);
+	}
+
 	/** Agent-facing lines the transcript card already shows in its own form. */
 	guidance(error?: string) {
 		const failures = this.#failures.filter(
 			(line) => !error?.includes(line.slice(line.indexOf(": ") + 2)),
 		);
-		const lines: string[] = [];
+		const lines = this.#truncations;
+		this.#truncations = [];
 		if (failures.length)
 			lines.push(
 				"Nested tool failures (the cell may have handled them):",

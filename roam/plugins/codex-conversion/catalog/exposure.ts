@@ -118,10 +118,10 @@ export function discovery(
 		groups: string[] = [],
 		deferred: string[] = [];
 	for (const route of routes.values()) {
-		let listed = false;
+		const listed: Agent["callable"][number][] = [];
 		for (const tool of route.members) {
 			const mode = exposure(modes, tool.name, presentations);
-			if (mode === "deferred") listed = true;
+			if (mode === "deferred") listed.push(tool);
 			else if (mode === "direct") {
 				const call = directSignature(route.name, route.grouped, tool);
 				if (tool.name === reasoningToolName)
@@ -138,7 +138,23 @@ export function discovery(
 					);
 			}
 		}
-		if (listed) (route.grouped ? groups : deferred).push(route.name);
+		const first = listed[0];
+		if (!first) continue;
+		const namespace =
+			listed.length === route.members.length
+				? first.namespace?.description
+				: undefined;
+		const purpose = route.grouped
+			? namespace ||
+				listed
+					.map((t) => summary(t.description) || t.name.split("__").at(-1))
+					.join("; ")
+			: first.description;
+		const hint = cellNames(summary(purpose));
+		const label = hint.length > 112 ? hint.slice(0, 111) + "…" : hint;
+		(route.grouped ? groups : deferred).push(
+			label && label !== route.name ? route.name + ": " + label : route.name,
+		);
 	}
 	if (allowShell) {
 		for (const tool of shellContracts)
@@ -154,14 +170,12 @@ export function discovery(
 		PSYCHOSCRIPT_ENVIRONMENT,
 		"exec: await tools.NAME(args); text(value)→output. Direct signatures:",
 		...signatures,
-		groups.length
-			? "Groups: " + groups.join(", ") + ". Call with {action,...args}"
-			: "",
-		deferred.length ? "Deferred: " + deferred.join(", ") : "",
-		spawn && spawn + " async; wait/once ignored. Reuse by name.",
-		send && send + " always steers the next step; wait ignored.",
+		groups.length ? "Groups: {action,...args}\n" + groups.join("\n") : "",
+		deferred.length ? "Deferred:\n" + deferred.join("\n") : "",
+		spawn && spawn + " async. Reuse by name.",
+		send && send + " steers the next step.",
 		(spawn || send) && "End your turn for automatic reports; never poll.",
-		peer && peer + " always steers across sessions, even with steer:false.",
+		peer && peer + " steers across sessions; no report.",
 		"Call known signatures directly. All callable names: text(api()). Search ALL_TOOLS by name or description. Deferred: text(api(name)). Group actions: text(api(group)). Full action contract: text(api(group,action))",
 	]
 		.filter(Boolean)

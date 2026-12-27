@@ -1,4 +1,5 @@
 import type { Agent } from "@earendil-works/pi-roam/v1/worker";
+import { arr, lit, obj, opt, str } from "@earendil-works/pi-roam/v1";
 
 type Native = Agent["callable"][number];
 
@@ -15,7 +16,7 @@ export function agentGuidance(tool: Native): Native {
 		return {
 			...tool,
 			description:
-				"Steers another session’s main agent even with steer:false; one way, no report. Returns { as }: message (one reply allowed) or reply (send back to a session that wrote to you).",
+				"Steers another session’s main agent. One way, no report. A message permits one reply; a reply goes back to a session that wrote to you.",
 			parameters: without(tool, "steer"),
 		};
 	if (!tool.name.startsWith("pi__subagents__tools__")) return tool;
@@ -35,15 +36,22 @@ export function agentGuidance(tool: Native): Native {
 			return {
 				...subagent,
 				description:
-					"Starts a reusable subagent asynchronously; wait/once ignored. Returns { name, conversation, tools, note? }. Same folder unless location set; parallel edits can collide.",
+					"Starts a reusable subagent asynchronously. Same folder unless location set; parallel edits can collide.",
 				parameters: without(tool, "wait", "once", "schema"),
+				structuredOutputSchema: obj({
+					name: str(),
+					conversation: str(),
+					tools: arr(str()),
+					note: opt(str()),
+				}),
 			};
 		case "pi__subagents__tools__send":
 			return {
 				...subagent,
 				description:
-					"Steers a subagent or main at its next step; wait ignored. Only main can message an archived subagent, restoring it.",
+					"Steers a subagent or main at its next step. Only main can message an archived subagent, restoring it.",
 				parameters: without(tool, "wait"),
+				structuredOutputSchema: obj({ sent: lit(true) }),
 			};
 		default:
 			return subagent;
