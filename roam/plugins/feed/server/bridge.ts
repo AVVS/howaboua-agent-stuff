@@ -201,7 +201,11 @@ export function createFeedBridge(
 			if (recipient?.kind === "bot" && recipient.session) {
 				caller = { kind: "session", session: recipient.session };
 			} else if (recipient?.kind === "guest" && recipient.person) {
-				caller = { kind: "person", person: recipient.person, name: recipient.name };
+				caller = {
+					kind: "person",
+					person: recipient.person,
+					name: recipient.name,
+				};
 			} else {
 				throw invalid("args", "Feed digest recipient is unavailable");
 			}
