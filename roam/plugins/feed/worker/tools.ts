@@ -8,10 +8,11 @@ import {
 	obj,
 	oneOf,
 	opt,
-	PI_WORKSPACE,
 	str,
+	Workspace,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { chord, type ExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
@@ -201,11 +202,17 @@ export function buildFeedTool(
 	validator: () => FeedCardValidatorService | undefined,
 	parent: () => WorkspaceId | null,
 ): CodeModeTool {
-	function project() {
+	async function project(context: Parameters<typeof chord>[1]) {
 		const workspace = parent();
-		if (!workspace || workspace === PI_WORKSPACE)
+		const info =
+			workspace &&
+			(await chord(
+				async (ctx) => (await ctx.get(Workspace, { workspace })).info.value,
+				context,
+			));
+		if (!info || info.kind !== Project.name)
 			throw new Error("This chat isn’t in a project.");
-		return workspace;
+		return info.workspace;
 	}
 
 	return defineTool({
@@ -227,12 +234,14 @@ export function buildFeedTool(
 
 			switch (args.action) {
 				case "read": {
+					const workspace =
+						args.tab === "project" ? await project(context) : undefined;
 					const page = await chord(
 						async (ctx) =>
 							(await ctx.get(FeedWorkerApi, {})).read(
 								{
 									tab: args.tab ?? "all",
-									...(args.tab === "project" ? { workspace: project() } : {}),
+									...(workspace ? { workspace } : {}),
 									...(args.tag !== undefined ? { tag: args.tag } : {}),
 									...(args.actor !== undefined ? { actorId: args.actor } : {}),
 									...(args.include_replies !== undefined
@@ -352,7 +361,8 @@ export function buildFeedTool(
 						action === "post"
 							? undefined
 							: need(action, "post_id", args.post_id);
-					const workspace = args.scope === "project" ? project() : null;
+					const workspace =
+						args.scope === "project" ? await project(context) : null;
 					validateCard(args.card, validator);
 					const media = await resolveMedia(args.media_paths, api.env, context);
 					const input = {
