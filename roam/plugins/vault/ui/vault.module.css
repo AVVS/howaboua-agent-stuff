@@ -860,8 +860,18 @@
 }
 
 .miniTag {
+	padding: 1px 7px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-full);
+	background: transparent;
 	color: var(--semantic-color-text-link);
 	font: var(--semantic-typography-ui-tertiary);
+	cursor: pointer;
+}
+
+.miniTag:hover {
+	background: var(--semantic-color-background-fill-ghost-hover);
+	border-color: var(--semantic-color-border-primary);
 }
 
 .propertiesGrid {
@@ -1227,11 +1237,20 @@
 }
 
 .outlineLink {
+	display: block;
+	inline-size: 100%;
+	border: none;
+	background: transparent;
 	font: var(--semantic-typography-ui-tertiary);
 	color: var(--semantic-color-text-secondary);
+	text-align: start;
 	text-decoration: none;
-	padding: 3px 6px;
+	padding: 4px 6px;
 	border-radius: var(--semantic-dimension-radius-small);
+	cursor: pointer;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .outlineLink:hover {
