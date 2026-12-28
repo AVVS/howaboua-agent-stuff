@@ -1,4 +1,4 @@
-import { contribute, defineFacet, withTicks } from "@earendil-works/pi-roam/v1";
+import { defineFacet, withTicks } from "@earendil-works/pi-roam/v1";
 import { defineExtension, section } from "@earendil-works/pi-roam/v1/worker";
 import {
 	againWhen,
@@ -12,7 +12,6 @@ import {
 	FeedCardValidator,
 	type FeedCardValidatorService,
 } from "./registries.ts";
-import { feedPresentations, PccToolPresentation } from "./worker/pcc.ts";
 import { DESCRIPTION, STANDING } from "./worker/tool-copy.ts";
 import { buildFeedTool, FEED_TOOL } from "./worker/tools.ts";
 
@@ -27,10 +26,6 @@ export default defineFacet((host, self) => {
 			cardValidator = table.find(({ value }) => value)?.value;
 			return cardValidator;
 		},
-	});
-
-	contribute(host, feedPlugin.id("pcc-tools"), (part) => {
-		part.contribute(PccToolPresentation, feedPresentations);
 	});
 
 	self.contribute(HarnessPlugins, [
