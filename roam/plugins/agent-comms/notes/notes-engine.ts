@@ -646,8 +646,8 @@ export function handoffText(
 		...(instructions?.trim() ? ["", instructions.trim()] : []),
 		"",
 		reason === "wait"
-			? "Read relevant notes before continuing earlier work. Use history for earlier messages."
-			: "Read relevant notes, then resume any unfinished task. Use history for earlier messages. Follow current instructions.",
+			? "Read relevant notes before continuing earlier work."
+			: "Read relevant notes, then resume any unfinished task. Follow current instructions.",
 	].join("\n");
 }
 
@@ -835,10 +835,12 @@ export function createWindowHook(
 export function createNotesSection(
 	getOptions: (id: ConversationId) => {
 		manual: boolean;
+		history: boolean;
 		taskCompletionRollover: boolean;
 		shareSubagentContext: boolean;
 	} = () => ({
 		manual: true,
+		history: true,
 		taskCompletionRollover: false,
 		shareSubagentContext: false,
 	}),
@@ -859,7 +861,7 @@ export function createNotesSection(
 				: []),
 			...(opts.shareSubagentContext
 				? [
-						"Shared notes and history: list/read/search with agent: main or active subagent name. Local writes only",
+						`Shared ${opts.history ? "notes and history" : "notes"}: list/read/search with agent: main or active subagent name. Local writes only`,
 					]
 				: []),
 		];

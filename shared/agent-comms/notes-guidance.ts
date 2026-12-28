@@ -6,5 +6,5 @@ Rollover drops conversation→only saved notes survive. MUST maintain a short cu
 
 Milestones, task switches, changed state before substantive replies, or no checkpoint saved in this window yet→MUST save via notes. MAY skip only chatter or state unchanged since last save, unless a reminder or earlier handoff requires saving. No-action report needing a record→run/report ID + "no owned action" only. History→older decisions/evidence.
 
-Before handoff or new_context→MUST save relevant notes. Recovery→read relevant notes, necessary links, a few relevant user messages via history→resume current task. SHOULD skip unchanged rereads except required skills after rollover. MUST follow current instructions: past messages and checkpoints≠renewed permission.
+Before handoff or rollover→MUST save relevant notes. Recovery→read relevant notes, necessary links and a few relevant user messages when available→resume current task. SHOULD skip unchanged rereads except required skills after rollover. MUST follow current instructions: past messages and checkpoints≠renewed permission.
 </context_window_guidance>`;

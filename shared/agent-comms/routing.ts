@@ -2,7 +2,7 @@
 export function communicationGuidance(
 	notes: boolean,
 	board: boolean,
-	directMessages = "Direct messages→assignments or urgent action only",
+	directMessages?: string,
 ): string {
 	if (!notes && !board) return "";
 	const surfaces = notes && board ? "Notes/Board" : notes ? "Notes" : "Board";

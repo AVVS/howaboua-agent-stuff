@@ -259,6 +259,7 @@ export default defineFacet((host, self) => {
 		const rollover = !!use && !use.disabled.value.includes("new-context");
 		return {
 			manual: rollover && use.newWindowRequests.value !== "off",
+			history: !!use && !use.disabled.value.includes("history"),
 			taskCompletionRollover: rollover && use.taskCompletionRollover.value,
 			shareSubagentContext: sharedAgents(id) !== undefined,
 		};

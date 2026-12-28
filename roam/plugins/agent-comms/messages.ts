@@ -39,8 +39,7 @@ export const messages = commsPlugin.messages({
 		toolNotes: "Notes",
 		toolNotesLine: "Let the agent keep notes that survive a fresh context.",
 		toolHistory: "History",
-		toolHistoryLine:
-			"Search and read earlier messages. If you use Comms for history and context rollover, you can turn off Roam’s Context tools plugin.",
+		toolHistoryLine: "Search and read earlier messages.",
 		toolNewContext: "Context rollover",
 		toolNewContextLine:
 			"Let the agent continue from its notes in a fresh context.",

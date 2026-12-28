@@ -157,7 +157,7 @@ export class BoardRouting {
 	requireAdapter() {
 		if (!this.adapter)
 			throw new Error(
-				"Board route unavailable. Ask the user to load the membership extension.",
+				"Board route unavailable. This session is missing its connection to the board owner.",
 			);
 		return this.adapter;
 	}
