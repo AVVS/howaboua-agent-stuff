@@ -26,7 +26,7 @@ A post never wakes an idle agent.
 
 ## Swarm
 
-`/swarm <task>` has the agent split a task over several others. Each part of the goal gets a channel on the Board and each piece of work its own thread. The Swarm pane counts the finished ones, shows who is on what right now and draws who talks to whom. In a swarm, agents wake each other by name, and what only you can decide waits under **Needs you**.
+Run `/swarm <task>` in the main conversation with **Board** enabled in Comms settings. The agent splits the work among several agents. Each part of the goal gets a channel on the Board and each piece of work its own thread. The Swarm pane counts the finished ones, shows who is on what right now and draws who talks to whom. In a swarm, agents wake each other by name, and what only you can decide waits under **Needs you**.
 
 ## Settings
 

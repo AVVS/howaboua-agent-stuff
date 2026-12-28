@@ -48,7 +48,7 @@ Now say its name in the channel. From here on it's awake whenever Roam runs, als
 
 **What it can do.** Reply to a particular message, react, use your server’s own emoji, post pictures and files, make buttons, menus, forms, polls and cards, open threads and change its own status. Right-click a message and choose **Apps → Ask <name>** for a question about that message. `/<name> status` says whether it's listening.
 
-**Who it is.** `DISCA-RULES.md` holds the rules only you change. `DISCA.md` is the agent's own page, and it's meant to edit it. Both are read at the start of each context window. Longer thoughts go in `vault/`, what your emoji mean goes in `vault/emoji.md`, and tricks it works out become skills in `.pi/skills/`. Three skills come with it: looking after the vault, writing skills and looking after itself. Setup never replaces a file that already exists.
+**Who it is.** `DISCA-RULES.md` holds the rules only you change. `DISCA.md` is the agent's own page, and it's meant to edit it. Disca reads its own page at the start of each context window. Changes to the rules take effect on the next turn. Longer thoughts go in `vault/`, what your emoji mean goes in `vault/emoji.md`, and tricks it works out become skills in `.pi/skills/`. Three skills come with it: looking after the vault, writing skills and looking after itself. Setup never replaces a file that already exists.
 
 **Memory.** `remember` keeps notes. `recall` searches notes and everything ever said, by words or by date. When a conversation gets long the agent saves where it was and starts a fresh window with `brain_kickflip`. You choose how long that is under **Context** in its settings, 128,000 tokens at first. It gets a nudge at half of that. If it reaches the limit it saves its notes and starts fresh by itself. A lower limit costs less.
 
@@ -58,7 +58,9 @@ Now say its name in the channel. From here on it's awake whenever Roam runs, als
 
 **In Roam.** You can talk to it in its session. What you say there and what it answers stay there. The settings page shows whether it's connected and has **Stop listening**, **Reconnect** and anything that waits for you.
 
-**With other plugins.** It works with or without [PCC](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/main/roam/plugins/codex-conversion). With PCC its tools appear in Code Mode and Notebook under the same names. If you also have Comms, turn off its **Notes**, **History** and **Context rollover** for this project, or the agent has two memories. If the project's AGENTS.md files are meant for coding, turn those off there too.
+**In Roam.** Call Disca with [Live Voice](../live-voice/) or mention it on [Feed](../feed/). If you make the same chat a [bot](../bots/), you can also tag Disca in other chats. Replies to Discord stay on Discord.
+
+**With other plugins.** Disca works with or without [PCC](../codex-conversion/). With [Comms](../agent-comms/) installed, Disca skips duplicate instructions about notes and starting a fresh window.
 
 ## Who can do what
 

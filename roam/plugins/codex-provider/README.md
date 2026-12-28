@@ -56,7 +56,7 @@ The message box shows what's left of your limits and when they reset. Hide it fo
 
 ## Persistent mode
 
-Pick GPT-6.3 Astra, choose **Persistent** in the thinking level menu and give it a task. It gets a 24-hour budget and can sleep while it waits. A final answer still ends the turn. Choose any other level to turn it off. With [PCC](../codex-conversion) you can do this on other models too.
+On GPT-6.3 Astra, use the infinity button beside the model picker to turn **Persistent** on or off without changing the thinking level. The agent gets a 24-hour budget and can sleep while it waits. A final answer ends the turn. With [PCC](../codex-conversion/) you can also use Persistent on other models.
 
 ## Recordings
 

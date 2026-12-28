@@ -10,6 +10,8 @@ Ask the agent to watch a pull request, issue or Actions run. Give it a URL, `own
 
 Updates go to the conversation that started the watch. The transcript shows a short summary. A working agent receives the details at its next step. The server keeps the watches across restarts. It never runs `gh` in place of an unavailable machine.
 
+With [Feed](../feed/) installed, new and existing watches also post the update and GitHub link to the watching session’s feed. Turn off **Post updates to Feed** in GitHub Watch settings to keep updates in the chat.
+
 ## What triggers an update?
 
 - **Pull requests:** A new head commit, new or edited feedback, or a new, reopened or changed unresolved review thread. The first check includes existing unresolved threads. Resolving a thread alone sends no update. Merging or closing a PR sends a final notice.

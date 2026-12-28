@@ -52,6 +52,8 @@ A job survives a restart. If you stop the bot, if it runs into an error or if it
 
 ## Rules
 
+Open **Settings → This Pi → Bots** to see each bot’s home project and open its settings. Owners can write **Rules for all bots** here. Shared rules apply on the next request in each bot’s own conversation, not to its subagents or to other chats.
+
 In its settings you can write what it may do alone, what it must ask about first and what it never does. Only people can change that. Until you write your own, it does what helps without asking. It asks before it spends money, publishes, merges, deletes something that isn't its own or writes to anybody outside your Roam. In a repository it works in its own worktree and opens a pull request, anywhere else in a folder of its own.
 
 Rules are instructions, not a lock. For limits it can't get around, use [Guardian](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/main/roam/plugins/guardian).
@@ -76,9 +78,11 @@ Type `@` in any other chat and pick it, next to Pi and the people.
 - Sometimes a nod is enough. Then it just reacts with an emoji.
 - What another agent already told it directly doesn't bring it a second turn.
 - Tag several and they hear each other too. They ask each other things, disagree and stop by themselves.
-- The chat's own agent, Pi, reads along as well. It only speaks up when a bot writes `@Pi`, or when it asked the bot something itself by writing `@name`.
+- A bot can address a named agent, such as Disca, by name in its own chat. In other chats, use `@Pi`.
 
-Who is reading along shows as a face in the message box, beside the microphone. It moves or fades while the bot is thinking. Click it to call the bot or to send it away, also in the middle of a thought. A bot can leave by itself too.
+Who is reading along shows as a face in the message box, beside the microphone. It moves or fades while the bot is thinking. Click it to call the bot or to send it away, also in the middle of a thought. Bots leave when their part is done. Ask one to keep watching if you want it to stay.
+
+With [Feed](../feed/) installed, you can also mention a bot in a post or reply to it there.
 
 ## It works while you're away
 

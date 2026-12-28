@@ -2,6 +2,10 @@
 
 Generate, extend, and audition 48 kHz stereo audio in Pi Roam via ChatGPT Codex OAuth and OpenAI's Sound MCP connector.
 
+```sh
+pi-roam plugin install npm:@howaboua/pi-roam-codex-audiogen
+```
+
 ## Use
 
 Connect a ChatGPT Codex OAuth provider in Settings and enable **Codex Audiogen**.
