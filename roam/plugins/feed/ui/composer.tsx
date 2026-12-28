@@ -34,6 +34,7 @@ import { useFeed } from "./context.tsx";
 import { readFileAsBase64 } from "./format.ts";
 import { PollIcon } from "./icons.tsx";
 import { LinkPreviewCard } from "./link-preview.tsx";
+import { MentionTextarea } from "./mention-textarea.tsx";
 import { webMessages } from "./messages.ts";
 import { formatScheduleLabel, ScheduleSheet } from "./schedule-sheet.tsx";
 import styles from "./composer.module.css";
@@ -121,6 +122,10 @@ export function Composer({
 
 	const [scopeGlobal, setScopeGlobal] = useState(workspace === null);
 	const [caret, setCaret] = useState(0);
+	const [mentionIndex, setMentionIndex] = useState(0);
+	const [dismissedMentionAt, setDismissedMentionAt] = useState<number | null>(
+		null,
+	);
 	const [dragging, setDragging] = useState(false);
 	const [expanded, setExpanded] = useState(!compact);
 	const [linkPreview, setLinkPreview] = useState<{
@@ -165,15 +170,22 @@ export function Composer({
 		[directory.actors, meActorId, personName],
 	);
 
+	const knownHandles = useMemo(
+		() => new Set(directory.actors.map((actor) => actor.handle.toLowerCase())),
+		[directory.actors],
+	);
+
 	const mention = useMemo(() => findMentionQuery(text, caret), [text, caret]);
-	const mentionOpen = mention !== null;
+	const mentionDismissed =
+		mention !== null && dismissedMentionAt === mention.start;
+	const mentionOpen = mention !== null && !mentionDismissed;
 	const { reload: reloadDirectory } = directory;
 	useEffect(() => {
 		if (mentionOpen) reloadDirectory();
 	}, [mentionOpen, reloadDirectory]);
 
 	const mentionSuggestions = useMemo(() => {
-		if (!mention) return [];
+		if (!mention || mentionDismissed) return [];
 		const q = mention.query.toLowerCase();
 		return directory.actors
 			.filter(
@@ -187,7 +199,12 @@ export function Composer({
 				const bMe = b.id === meActorId ? 1 : 0;
 				return aMe - bMe;
 			});
-	}, [directory.actors, meActorId, mention]);
+	}, [directory.actors, meActorId, mention, mentionDismissed]);
+
+	const activeMentionIndex =
+		mentionSuggestions.length > 0
+			? Math.min(mentionIndex, mentionSuggestions.length - 1)
+			: 0;
 
 	const insertMention = (handle: string) => {
 		if (!mention) return;
@@ -195,6 +212,8 @@ export function Composer({
 		setText(next);
 		const nextCaret = mention.start + handle.length + 2;
 		setCaret(nextCaret);
+		setMentionIndex(0);
+		setDismissedMentionAt(null);
 		requestAnimationFrame(() => {
 			textareaRef.current?.focus();
 			textareaRef.current?.setSelectionRange(nextCaret, nextCaret);
@@ -457,8 +476,8 @@ export function Composer({
 
 				<div className={styles["inlineRow"]}>
 					<div className={styles["textareaWrap"]}>
-						<textarea
-							aria-label={
+						<MentionTextarea
+							ariaLabel={
 								placeholder ??
 								(pollOpen
 									? t("pollQuestion")
@@ -468,19 +487,58 @@ export function Composer({
 											? t("quotePlaceholder")
 											: t("composerPlaceholder"))
 							}
-							className={styles["textarea"]}
-							data-compact={!isExpanded || undefined}
+							compact={!isExpanded}
+							knownHandles={knownHandles}
 							maxLength={MAX_POST_TEXT}
 							onChange={(event) => {
 								const value = event.currentTarget.value;
 								setText(value);
 								setCaret(event.currentTarget.selectionStart ?? value.length);
+								setMentionIndex(0);
+								setDismissedMentionAt(null);
 							}}
 							onClick={(event) =>
 								setCaret(event.currentTarget.selectionStart ?? text.length)
 							}
 							onFocus={() => setExpanded(true)}
 							onKeyDown={(event) => {
+								if (
+									mentionSuggestions.length > 0 &&
+									!event.nativeEvent.isComposing
+								) {
+									if (event.key === "ArrowDown") {
+										event.preventDefault();
+										setMentionIndex((i) => (i + 1) % mentionSuggestions.length);
+										return;
+									}
+									if (event.key === "ArrowUp") {
+										event.preventDefault();
+										setMentionIndex(
+											(i) =>
+												(i - 1 + mentionSuggestions.length) %
+												mentionSuggestions.length,
+										);
+										return;
+									}
+									if (
+										(event.key === "Enter" &&
+											!event.metaKey &&
+											!event.ctrlKey) ||
+										event.key === "Tab"
+									) {
+										const picked = mentionSuggestions[activeMentionIndex];
+										if (picked) {
+											event.preventDefault();
+											insertMention(picked.handle);
+											return;
+										}
+									}
+									if (event.key === "Escape" && mention) {
+										event.preventDefault();
+										setDismissedMentionAt(mention.start);
+										return;
+									}
+								}
 								if (
 									(event.metaKey || event.ctrlKey) &&
 									event.key === "Enter" &&
@@ -503,18 +561,20 @@ export function Composer({
 											? t("quotePlaceholder")
 											: t("composerPlaceholder"))
 							}
-							ref={textareaRef}
-							rows={isExpanded ? 2 : 1}
+							textareaRef={textareaRef}
 							value={text}
 						/>
 
 						{mentionSuggestions.length > 0 ? (
 							<div className={styles["mentionPopover"]}>
-								{mentionSuggestions.map((actor) => (
+								{mentionSuggestions.map((actor, idx) => (
 									<button
 										className={styles["mentionItem"]}
+										data-active={idx === activeMentionIndex || undefined}
 										key={actor.id}
 										onClick={() => insertMention(actor.handle)}
+										onMouseDown={(event) => event.preventDefault()}
+										onMouseEnter={() => setMentionIndex(idx)}
 										type="button"
 									>
 										<ActorAvatar actor={actor} size={24} />
