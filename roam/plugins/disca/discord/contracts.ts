@@ -38,7 +38,7 @@ export type DiscordThreadSeedPost = DiscordSessionMessage & {
 	authoredByAgent?: true;
 };
 
-export type DiscordReply =
+type DiscordReply =
 	| { parentId: string; truncated?: true }
 	| { missing: "unavailable" | "deleted" | "inaccessible" | "truncated" };
 
