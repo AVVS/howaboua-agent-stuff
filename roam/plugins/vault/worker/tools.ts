@@ -179,7 +179,6 @@ export function buildVaultTool(
 								...(n.pinned ? { pinned: true } : {}),
 								links: n.outLinkCount,
 								backlinks: n.backlinkCount,
-								...(n.source ? { source: n.source } : {}),
 							})),
 							spaces: overview.spaces,
 							tags: overview.tags.slice(0, 30),

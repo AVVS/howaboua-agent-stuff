@@ -1,18 +1,15 @@
-// Native Roam discovery & storage adapter (Documents, Workspaces, Project Markdown files, Canvases).
-// Zero SQLite: every note and canvas lives natively in Roam or inside a project folder on disk.
+// Native Roam discovery & storage adapter for Workspaces and Roam Documents.
+// Zero SQLite: every note lives natively in Roam as a pi.markdown-documents.document Thing.
 import {
 	type EpochMs,
 	epochNow,
 	invalid,
-	pathBelow,
 	type ThingId,
 	ThingsList,
-	until,
 	Workspace,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import {
 	DOCUMENT_BYTES_MAX,
 	DocumentKind,
@@ -22,19 +19,8 @@ import {
 	type ServerRuntime,
 	Things,
 } from "@earendil-works/pi-roam/v1/server";
-import {
-	type MachineHost,
-	type MachineKeep,
-	reachMachine,
-} from "@earendil-works/pi-roam/v1/server/environments";
-import {
-	inFolders,
-	placeReachNow,
-	reachablePath,
-} from "@earendil-works/pi-roam/v1/server/files";
-import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { MAX_NOTE_BYTES, type SpaceInfo } from "../contract.ts";
+import type { SpaceInfo } from "../contract.ts";
 import { normalizeNotePath } from "../markdown.ts";
 import { oxideParseNote } from "../oxide/bridge.ts";
 import type { RoamContext } from "../plugin.ts";
@@ -43,24 +29,7 @@ import type { NoteRow } from "./links.ts";
 
 const MAX_WORKSPACES = 300;
 const MAX_WORKSPACE_DEPTH = 6;
-const MAX_PROJECT_FILES = 400;
-const MAX_PROJECT_FILE_BYTES = 256 * 1024;
 const ROAM_NAME_MAX = 200;
-
-const EXCLUDED_DIRS = [
-	"node_modules",
-	".git",
-	"dist",
-	"build",
-	"target",
-	".blood",
-	".next",
-	".worktrees",
-	"coverage",
-	".turbo",
-	".cache",
-] as const;
-const EXCLUDED_DIR_SET = new Set<string>(EXCLUDED_DIRS);
 
 export interface DiscoveredWorkspace {
 	readonly space: string; // "" for Global (Pi root), else workspaceId
@@ -77,13 +46,6 @@ export interface DiscoveredSnapshot {
 	readonly notes: NoteRow[];
 }
 
-export interface ProjectFileCacheEntry {
-	readonly mtimeMs: number;
-	readonly size: number;
-	readonly content: string;
-	readonly meta: ParsedMeta;
-}
-
 interface ParsedMeta {
 	readonly title: string;
 	readonly description: string;
@@ -96,10 +58,6 @@ interface ParsedMeta {
 
 function docNoteId(thingId: ThingId): string {
 	return `doc:${thingId}`;
-}
-
-function fileNoteId(workspaceId: WorkspaceId, relPath: string): string {
-	return `file:${workspaceId}:${relPath}`;
 }
 
 export function spacePathKey(space: string, path: string): string {
@@ -144,213 +102,6 @@ export function resolveWorkspaceId(
 	piId: WorkspaceId,
 ): WorkspaceId {
 	return space ? (space as WorkspaceId) : piId;
-}
-
-export function normalizeProjectRelPath(raw: string): string {
-	const cleaned = raw.trim().replaceAll("\\", "/").replace(/^\/+/, "");
-	if (!cleaned || cleaned.includes("\0")) {
-		throw invalid("args", "Invalid file path");
-	}
-	const parts: string[] = [];
-	for (const segment of cleaned.split("/")) {
-		const part = segment.trim();
-		if (!part || part === ".") continue;
-		if (part === "..") {
-			throw invalid("args", "File path cannot escape the project folder");
-		}
-		parts.push(part);
-	}
-	if (parts.length === 0) {
-		throw invalid("args", "Invalid file path");
-	}
-	const last = parts[parts.length - 1]!;
-	if (!/\.(?:md|markdown)$/iu.test(last)) {
-		parts[parts.length - 1] = `${last}.md`;
-	}
-	return parts.join("/");
-}
-
-function isMarkdownFilename(relPath: string): boolean {
-	return /\.(?:md|markdown)$/iu.test(relPath);
-}
-
-function hasExcludedSegment(relPath: string): boolean {
-	const parts = relPath.split("/");
-	for (let i = 0; i < parts.length; i++) {
-		const seg = parts[i]!;
-		if (EXCLUDED_DIR_SET.has(seg)) return true;
-		if (seg.startsWith(".") && seg !== ".") return true;
-	}
-	return false;
-}
-
-function priorityScore(relPath: string): number {
-	const lower = relPath.toLowerCase();
-	if (lower === "readme.md") return 0;
-	if (lower === "index.md" || lower === "vault/index.md") return 1;
-	if (lower.startsWith("vault/")) return 2;
-	if (lower.startsWith("docs/")) return 3;
-	return 4;
-}
-
-function joinPosix(base: string, rel: string): string {
-	const trimmedBase =
-		base.endsWith("/") && base !== "/" ? base.slice(0, -1) : base;
-	if (trimmedBase === "/") return `/${rel}`;
-	return `${trimmedBase}/${rel}`;
-}
-
-function parentDirOf(fullPath: string): string | null {
-	const idx = fullPath.lastIndexOf("/");
-	if (idx < 0) return null;
-	if (idx === 0) return "/";
-	return fullPath.slice(0, idx);
-}
-
-async function ensurePathContained(
-	host: MachineHost,
-	rootCanon: string,
-	relPath: string,
-	root: Parameters<typeof until>[2],
-): Promise<string> {
-	const target = joinPosix(rootCanon, relPath);
-	const exact = await host.env.canonicalPath(target, root);
-	if (exact.ok) {
-		if (pathBelow(rootCanon, exact.value) === undefined) {
-			throw invalid("args", "File path escapes the project folder");
-		}
-		return exact.value;
-	}
-	// File may not exist yet: walk up to nearest existing parent and verify it stays below rootCanon.
-	const missingParts: string[] = [];
-	let cursor: string | null = target;
-	while (cursor && cursor !== rootCanon) {
-		const info = await host.env.fileInfo(cursor, root);
-		if (info.ok) {
-			if (info.value.kind === "symlink") {
-				throw invalid(
-					"args",
-					"File path cannot traverse symlinks outside the project",
-				);
-			}
-			const ancestorCanon = await host.env.canonicalPath(cursor, root);
-			if (
-				!ancestorCanon.ok ||
-				pathBelow(rootCanon, ancestorCanon.value) === undefined
-			) {
-				throw invalid("args", "File path escapes the project folder");
-			}
-			return missingParts.length > 0
-				? joinPosix(ancestorCanon.value, missingParts.reverse().join("/"))
-				: ancestorCanon.value;
-		}
-		const slash = cursor.lastIndexOf("/");
-		if (slash < 0) break;
-		missingParts.push(cursor.slice(slash + 1));
-		cursor = slash === 0 ? "/" : cursor.slice(0, slash);
-	}
-	if (pathBelow(rootCanon, target) === undefined) {
-		throw invalid("args", "File path escapes the project folder");
-	}
-	return target;
-}
-
-async function walkMarkdownFilesFallback(
-	host: MachineHost,
-	rootCanon: string,
-	root: Parameters<typeof until>[2],
-): Promise<string[]> {
-	const out: string[] = [];
-	const queue: { abs: string; rel: string; depth: number }[] = [
-		{ abs: rootCanon, rel: "", depth: 0 },
-	];
-	let visited = 0;
-
-	while (
-		queue.length > 0 &&
-		out.length < MAX_PROJECT_FILES * 2 &&
-		visited < 600
-	) {
-		const current = queue.shift()!;
-		visited += 1;
-		const listed = await host.env.listDir(current.abs, root);
-		if (!listed.ok) continue;
-		for (const entry of listed.value) {
-			if (entry.kind === "symlink") continue;
-			if (entry.name.startsWith(".") || EXCLUDED_DIR_SET.has(entry.name)) {
-				continue;
-			}
-			const rel = current.rel ? `${current.rel}/${entry.name}` : entry.name;
-			if (entry.kind === "directory") {
-				if (current.depth < 6) {
-					queue.push({
-						abs: entry.path,
-						rel,
-						depth: current.depth + 1,
-					});
-				}
-			} else if (entry.kind === "file" && isMarkdownFilename(rel)) {
-				out.push(rel);
-			}
-		}
-	}
-	return out;
-}
-
-async function listProjectMarkdownFiles(
-	host: MachineHost,
-	rootCanon: string,
-	root: Parameters<typeof until>[2],
-): Promise<string[]> {
-	let candidates: string[] | undefined;
-	if (host.env.listFiles) {
-		const res = await host.env.listFiles(
-			rootCanon,
-			{
-				hidden: false,
-				gitignore: true,
-				exclude: EXCLUDED_DIRS,
-				maxEntries: 5000,
-				timeoutMs: 8000,
-			},
-			root,
-		);
-		if (res.ok) {
-			candidates = [];
-			for (const entry of res.value.entries) {
-				if (entry.kind !== "file") continue;
-				if (!isMarkdownFilename(entry.path)) continue;
-				if (hasExcludedSegment(entry.path)) continue;
-				candidates.push(entry.path);
-			}
-		}
-	}
-	if (!candidates) {
-		candidates = await walkMarkdownFilesFallback(host, rootCanon, root);
-	}
-	candidates.sort(
-		(a, b) => priorityScore(a) - priorityScore(b) || a.localeCompare(b),
-	);
-	return candidates.slice(0, MAX_PROJECT_FILES);
-}
-
-async function resolveProjectLocation(
-	runtime: ServerRuntime,
-	workspaceId: WorkspaceId,
-	ctx: RoamContext,
-): Promise<{ machine: MachineId; folder: string } | null> {
-	try {
-		return await runtime.host.root(async (root) => {
-			const defaults = await nearestDefaults(workspaceId, root);
-			if (defaults.location?.kind !== "folder") return null;
-			return {
-				machine: defaults.location.location.machine,
-				folder: defaults.location.location.folder,
-			};
-		}, ctx);
-	} catch {
-		return null;
-	}
 }
 
 async function discoverWorkspaces(
@@ -503,7 +254,6 @@ async function discoverDocumentsInWorkspace(
 		const meta = parseNoteMeta(path, doc.markdown);
 		notes.push({
 			id: docNoteId(doc.thing),
-			source: "document",
 			space: ws.space,
 			workspaceId: ws.workspaceId,
 			thingId: doc.thing,
@@ -526,118 +276,9 @@ async function discoverDocumentsInWorkspace(
 	return notes;
 }
 
-async function discoverProjectFilesInWorkspace(
-	runtime: ServerRuntime,
-	keep: MachineKeep,
-	access: AccessChecker,
-	ws: DiscoveredWorkspace,
-	fileCache: Map<string, ProjectFileCacheEntry>,
-	ctx: RoamContext,
-): Promise<NoteRow[]> {
-	if (ws.kind !== "project") return [];
-	return runtime.host
-		.root(async (root) => {
-			const defaults = await nearestDefaults(ws.workspaceId, root);
-			if (defaults.location?.kind !== "folder") return [];
-			const { machine, folder } = defaults.location.location;
-
-			const things = await root.get(Things, {});
-			const reach = await placeReachNow(
-				things,
-				{ workspace: ws.workspaceId, machine },
-				access.roamCaller(),
-				root as unknown as Parameters<typeof placeReachNow>[3],
-			);
-			if (reach.kind === "none") return [];
-
-			const host = await reachMachine(
-				things,
-				keep,
-				ws.workspaceId,
-				machine,
-				root,
-			);
-			if (!host) return [];
-
-			const rootCanonRes = await host.env.canonicalPath(folder, root);
-			if (!rootCanonRes.ok) return [];
-			const rootCanon = rootCanonRes.value;
-
-			if (reach.kind === "read" && !inFolders(reach.folders, rootCanon)) {
-				return [];
-			}
-
-			const relPaths = await listProjectMarkdownFiles(host, rootCanon, root);
-			const notes: NoteRow[] = [];
-
-			for (const relPath of relPaths) {
-				const absPath = joinPosix(rootCanon, relPath);
-				const infoRes = await host.env.fileInfo(absPath, root);
-				if (!infoRes.ok || infoRes.value.kind !== "file") continue;
-				if (infoRes.value.size > MAX_PROJECT_FILE_BYTES) continue;
-
-				const cacheKey = `${ws.workspaceId}\t${relPath}`;
-				let cached = fileCache.get(cacheKey);
-				if (
-					!cached ||
-					cached.mtimeMs !== infoRes.value.mtimeMs ||
-					cached.size !== infoRes.value.size
-				) {
-					if (reach.kind === "read") {
-						try {
-							await reachablePath(host, reach, ws.workspaceId, absPath, root);
-						} catch {
-							continue;
-						}
-					}
-					const readRes = await host.env.readTextFile(absPath, root);
-					if (!readRes.ok) continue;
-					const content = readRes.value;
-					const meta = parseNoteMeta(relPath, content);
-					cached = {
-						mtimeMs: infoRes.value.mtimeMs,
-						size: infoRes.value.size,
-						content,
-						meta,
-					};
-					fileCache.set(cacheKey, cached);
-				}
-
-				const ts = Math.round(infoRes.value.mtimeMs) as EpochMs;
-				notes.push({
-					id: fileNoteId(ws.workspaceId, relPath),
-					source: "file",
-					space: ws.space,
-					workspaceId: ws.workspaceId,
-					machine,
-					projectRoot: rootCanon,
-					path: relPath,
-					spacePath: spacePathKey(ws.space, relPath),
-					title: cached.meta.title,
-					description: cached.meta.description,
-					noteType: cached.meta.noteType,
-					tagsJson: cached.meta.tagsJson,
-					aliasesJson: cached.meta.aliasesJson,
-					propertiesJson: cached.meta.propertiesJson,
-					content: cached.content,
-					pinned: cached.meta.pinned,
-					createdBy: ws.name,
-					updatedBy: ws.name,
-					createdAt: ts,
-					updatedAt: ts,
-				});
-			}
-
-			return notes;
-		}, ctx)
-		.catch(() => []);
-}
-
 export async function discoverSnapshot(
 	runtime: ServerRuntime,
-	keep: MachineKeep,
 	access: AccessChecker,
-	fileCache: Map<string, ProjectFileCacheEntry>,
 	ctx: RoamContext,
 ): Promise<DiscoveredSnapshot> {
 	const { piId, workspaces } = await discoverWorkspaces(runtime, access, ctx);
@@ -650,23 +291,10 @@ export async function discoverSnapshot(
 	for (let i = 0; i < workspaces.length; i += BATCH) {
 		const slice = workspaces.slice(i, i + BATCH);
 		const results = await Promise.all(
-			slice.map(async (ws) => {
-				const [docs, files] = await Promise.all([
-					discoverDocumentsInWorkspace(runtime, access, ws, ctx),
-					discoverProjectFilesInWorkspace(
-						runtime,
-						keep,
-						access,
-						ws,
-						fileCache,
-						ctx,
-					),
-				]);
-				return { docs, files };
-			}),
+			slice.map((ws) => discoverDocumentsInWorkspace(runtime, access, ws, ctx)),
 		);
-		for (const res of results) {
-			notes.push(...res.docs, ...res.files);
+		for (const docs of results) {
+			notes.push(...docs);
 		}
 	}
 
@@ -724,7 +352,6 @@ export async function createDocumentNote(
 	const meta = parseNoteMeta(normPath, content);
 	return {
 		id: docNoteId(created.thing),
-		source: "document",
 		space,
 		workspaceId,
 		thingId: created.thing,
@@ -752,7 +379,6 @@ export async function writeDocumentNote(
 	content: string,
 	ctx: RoamContext,
 ): Promise<NoteRow> {
-	if (!note.thingId) throw invalid("args", "Invalid document note");
 	if (!(await access.canWriteThing(note.workspaceId, note.thingId))) {
 		throw invalid("args", "You do not have permission to edit this document");
 	}
@@ -762,7 +388,7 @@ export async function writeDocumentNote(
 	await runtime.host.root(async (root) => {
 		const docHeld = await root.get(DocumentKind.contract, {
 			workspace: note.workspaceId,
-			thing: note.thingId!,
+			thing: note.thingId,
 		});
 		if (!docHeld.writeText) {
 			throw invalid("args", "Document cannot be written");
@@ -783,106 +409,5 @@ export async function writeDocumentNote(
 		pinned: meta.pinned,
 		updatedBy: access.authorLabel(),
 		updatedAt: now,
-	};
-}
-
-export async function writeProjectFile(
-	runtime: ServerRuntime,
-	keep: MachineKeep,
-	access: AccessChecker,
-	workspaceId: WorkspaceId,
-	space: string,
-	relPathRaw: string,
-	content: string,
-	createOnly: boolean,
-	fileCache: Map<string, ProjectFileCacheEntry>,
-	ctx: RoamContext,
-): Promise<NoteRow> {
-	const relPath = normalizeProjectRelPath(relPathRaw);
-	if (Buffer.byteLength(content, "utf8") > MAX_NOTE_BYTES) {
-		throw invalid("args", `Note exceeds ${MAX_NOTE_BYTES} bytes`);
-	}
-	const loc = await resolveProjectLocation(runtime, workspaceId, ctx);
-	if (!loc) {
-		throw invalid("args", "This project does not have a folder on disk");
-	}
-	if (!(await access.canWriteProjectFiles(workspaceId, loc.machine))) {
-		throw invalid(
-			"args",
-			"You do not have permission to write files in this project",
-		);
-	}
-
-	const { rootCanon, mtimeMs, size } = await runtime.host.root(async (root) => {
-		const things = await root.get(Things, {});
-		const host = await reachMachine(
-			things,
-			keep,
-			workspaceId,
-			loc.machine,
-			root,
-		);
-		if (!host) {
-			throw invalid("args", "Project machine is unreachable");
-		}
-		const rootRes = await host.env.canonicalPath(loc.folder, root);
-		if (!rootRes.ok) {
-			throw invalid("args", "Project folder is unreachable");
-		}
-		const target = await ensurePathContained(
-			host,
-			rootRes.value,
-			relPath,
-			root,
-		);
-		if (createOnly) {
-			const exists = await host.env.exists(target, root);
-			if (exists.ok && exists.value) {
-				throw invalid("args", `A file already exists at ${relPath}`);
-			}
-		}
-		const parent = parentDirOf(target);
-		if (parent && parent !== rootRes.value) {
-			const mk = await host.env.createDir(parent, { recursive: true }, root);
-			if (!mk.ok) {
-				throw invalid("args", mk.error.message || "Could not create folder");
-			}
-		}
-		const wr = await host.env.writeFile(target, content, root);
-		if (!wr.ok) {
-			throw invalid("args", wr.error.message || "Could not write file");
-		}
-		const info = await host.env.fileInfo(target, root);
-		return {
-			rootCanon: rootRes.value,
-			mtimeMs: info.ok ? info.value.mtimeMs : Date.now(),
-			size: info.ok ? info.value.size : Buffer.byteLength(content, "utf8"),
-		};
-	}, ctx);
-
-	const meta = parseNoteMeta(relPath, content);
-	fileCache.set(`${workspaceId}\t${relPath}`, { mtimeMs, size, content, meta });
-	const ts = Math.round(mtimeMs) as EpochMs;
-	return {
-		id: fileNoteId(workspaceId, relPath),
-		source: "file",
-		space,
-		workspaceId,
-		machine: loc.machine,
-		projectRoot: rootCanon,
-		path: relPath,
-		spacePath: spacePathKey(space, relPath),
-		title: meta.title,
-		description: meta.description,
-		noteType: meta.noteType,
-		tagsJson: meta.tagsJson,
-		aliasesJson: meta.aliasesJson,
-		propertiesJson: meta.propertiesJson,
-		content,
-		pinned: meta.pinned,
-		createdBy: access.authorLabel(),
-		updatedBy: access.authorLabel(),
-		createdAt: ts,
-		updatedAt: ts,
 	};
 }

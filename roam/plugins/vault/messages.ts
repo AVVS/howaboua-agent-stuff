@@ -42,7 +42,6 @@ export const messages = vaultPlugin.messages({
 		edit: "Edit",
 		editInRoam: "Edit in Roam",
 		openInRoam: "Open in Roam",
-		openProject: "Open project",
 		pin: "Pin note",
 		unpin: "Unpin note",
 		close: "Close",

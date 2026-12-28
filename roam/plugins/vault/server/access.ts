@@ -1,4 +1,4 @@
-// Server-side workspace, Thing, and project-file ACL checks using Roam's native access rules.
+// Server-side workspace and Thing ACL checks using Roam's native access rules.
 import {
 	type Caller,
 	type CallerKey,
@@ -12,9 +12,7 @@ import {
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { type ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
-import { placeReachNow } from "@earendil-works/pi-roam/v1/server/files";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { type RoamContext, vaultPlugin } from "../plugin.ts";
 
@@ -171,41 +169,6 @@ export class AccessChecker {
 		if (this.caller.kind === "server") return true;
 		const ticks = await this.thingTicks(workspace, workspace);
 		return ticks.includes("make");
-	}
-
-	async projectFileAccess(
-		workspace: WorkspaceId,
-		machine: MachineId,
-	): Promise<"use" | "read" | "none"> {
-		if (this.caller.kind === "server") return "use";
-		return this.runtime.host
-			.root(async (root) => {
-				const things = await root.get(Things, {});
-				const reach = await placeReachNow(
-					things,
-					{ workspace, machine },
-					this.roamCaller(),
-					root as unknown as Parameters<typeof placeReachNow>[3],
-				);
-				return reach.kind;
-			}, this.ctx)
-			.catch(() => "none" as const);
-	}
-
-	async canReadProjectFiles(
-		workspace: WorkspaceId,
-		machine: MachineId,
-	): Promise<boolean> {
-		const access = await this.projectFileAccess(workspace, machine);
-		return access === "read" || access === "use";
-	}
-
-	async canWriteProjectFiles(
-		workspace: WorkspaceId,
-		machine: MachineId,
-	): Promise<boolean> {
-		const access = await this.projectFileAccess(workspace, machine);
-		return access === "use";
 	}
 
 	spaceMeta(space: string): Promise<SpaceMeta> {

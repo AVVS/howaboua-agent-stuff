@@ -34,9 +34,6 @@ export type DefaultWriteScope = Static<typeof DefaultWriteScope>;
 export const MAX_NOTE_BYTES = 512 * 1024;
 export const MAX_NOTE_ID_LENGTH = 768;
 
-export const NoteSource = oneOf("document", "file");
-export type NoteSource = Static<typeof NoteSource>;
-
 export const DEFAULT_VAULT_SETTINGS = {
 	disabled: [] as VaultSwitch[],
 	defaultScope: "place" as DefaultWriteScope,
@@ -125,7 +122,6 @@ export const NoteSummary = obj({
 	updatedAt: EpochMs,
 	createdAt: EpochMs,
 	updatedBy: str(),
-	source: opt(NoteSource),
 });
 export type NoteSummary = Static<typeof NoteSummary>;
 
@@ -170,7 +166,6 @@ export const NoteDetail = obj({
 	updatedAt: EpochMs,
 	outgoing: arr(OutgoingLink),
 	backlinks: arr(Backlink),
-	source: opt(NoteSource),
 	workspaceId: opt(str()),
 	thingId: opt(str()),
 });
@@ -278,7 +273,6 @@ export const SaveNoteInput = obj({
 	content: str({ max: MAX_NOTE_BYTES }),
 	pinned: opt(bool()),
 	createOnly: opt(bool()),
-	source: opt(NoteSource),
 });
 export type SaveNoteInput = Static<typeof SaveNoteInput>;
 

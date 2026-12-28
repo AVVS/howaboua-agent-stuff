@@ -272,15 +272,10 @@ function NewNoteInner({
 	const [path, setPath] = useState(request.initialPath ?? "");
 	const [pathTouched, setPathTouched] = useState(Boolean(request.initialPath));
 	const [space, setSpace] = useState(request.initialSpace ?? defaultWriteSpace);
-	const [source, setSource] = useState<"document" | "file">("document");
 	const [template, setTemplate] = useState("concept");
 	const [error, setError] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
 	const titleRef = useRef<HTMLInputElement | null>(null);
-
-	const selectedSpace = (overview?.spaces ?? []).find((sp) => sp.id === space);
-	const isProjectSpace = selectedSpace?.kind === "project";
-	const effectiveSource = isProjectSpace ? source : "document";
 
 	useEffect(() => {
 		titleRef.current?.focus();
@@ -311,7 +306,6 @@ function NewNoteInner({
 						path: finalPath,
 						content: build(finalTitle),
 						createOnly: true,
-						source: effectiveSource,
 					},
 					ctx,
 				);
@@ -402,22 +396,6 @@ function NewNoteInner({
 						</select>
 					</label>
 				</div>
-
-				{isProjectSpace ? (
-					<label className={styles["fieldLabel"]}>
-						<span>Store as</span>
-						<select
-							className={styles["modalSelect"]}
-							onChange={(e) =>
-								setSource(e.target.value === "file" ? "file" : "document")
-							}
-							value={effectiveSource}
-						>
-							<option value="document">Roam Page</option>
-							<option value="file">Project file (.md)</option>
-						</select>
-					</label>
-				) : null}
 
 				{error ? <ErrorLine text={error} /> : null}
 

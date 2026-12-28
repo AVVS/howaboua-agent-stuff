@@ -286,11 +286,7 @@ function VaultPaneInner({
 
 	const openActiveInRoam = () => {
 		if (!activeNote) return;
-		if (
-			activeNote.source !== "file" &&
-			activeNote.workspaceId &&
-			activeNote.thingId
-		) {
+		if (activeNote.workspaceId && activeNote.thingId) {
 			links.open({
 				kind: "thing",
 				workspace: activeNote.workspaceId as WorkspaceId,
@@ -399,18 +395,10 @@ function VaultPaneInner({
 							</span>
 						</div>
 						<button
-							aria-label={
-								activeNote.source === "file"
-									? t("openProject")
-									: t("openInRoam")
-							}
+							aria-label={t("openInRoam")}
 							className={styles["iconBtn"]}
 							onClick={openActiveInRoam}
-							title={
-								activeNote.source === "file"
-									? t("openProject")
-									: t("openInRoam")
-							}
+							title={t("openInRoam")}
 							type="button"
 						>
 							<OpenInNewIcon />

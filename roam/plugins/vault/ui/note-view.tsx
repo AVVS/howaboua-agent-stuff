@@ -228,19 +228,16 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 		[note?.properties],
 	);
 
-	const isRoamDoc = Boolean(
-		note && note.source !== "file" && note.workspaceId && note.thingId,
-	);
 	const docTarget = useMemo(
 		() =>
-			isRoamDoc && note?.workspaceId && note.thingId
+			note?.workspaceId && note?.thingId
 				? {
 						kind: "thing" as const,
 						workspace: note.workspaceId as WorkspaceId,
 						thing: note.thingId as ThingId,
 					}
 				: null,
-		[isRoamDoc, note],
+		[note],
 	);
 
 	const openNative = () => {
@@ -298,7 +295,7 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 					</div>
 
 					<div className={styles["toolbarRight"]}>
-						{isRoamDoc ? (
+						{docTarget ? (
 							<div className={styles["segmented"]}>
 								<button
 									aria-pressed={mode === "read"}
@@ -334,10 +331,10 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 						</button>
 
 						<button
-							aria-label={isRoamDoc ? t("openInRoam") : t("openProject")}
+							aria-label={t("openInRoam")}
 							className={styles["iconBtn"]}
 							onClick={openNative}
-							title={isRoamDoc ? t("openInRoam") : t("openProject")}
+							title={t("openInRoam")}
 							type="button"
 						>
 							<OpenInNewIcon />

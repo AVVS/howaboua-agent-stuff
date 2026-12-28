@@ -1,7 +1,7 @@
 {
   "name": "@howaboua/pi-roam-vault",
   "version": "0.0.0",
-  "description": "Visual knowledge vault and constellation graph over your Roam workspaces, documents, and project Markdown files.",
+  "description": "Visual knowledge vault and constellation graph over your Roam workspaces and documents.",
   "type": "module",
   "license": "MIT",
   "repository": {

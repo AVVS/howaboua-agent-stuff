@@ -1,7 +1,6 @@
 // Thin server-side adapter between live Roam notes and the Blood-compiled Oxide WASM engine.
 import type { EpochMs, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
-import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
-import type { GraphData, NoteSource } from "../contract.ts";
+import type { GraphData } from "../contract.ts";
 import type {
 	OxideGraphOut,
 	OxideStoredLinkInput,
@@ -10,12 +9,9 @@ import type {
 
 export type NoteRow = {
 	readonly id: string;
-	readonly source: NoteSource;
 	readonly space: string;
 	readonly workspaceId: WorkspaceId;
-	readonly thingId?: ThingId;
-	readonly machine?: MachineId;
-	readonly projectRoot?: string;
+	readonly thingId: ThingId;
 	readonly path: string;
 	readonly spacePath: string;
 	readonly title: string;

@@ -1,10 +1,10 @@
 import type { DefaultWriteScope, VaultSwitch } from "../contract.ts";
 
 export const DESCRIPTION =
-	"Cross-space knowledge graph over Roam Documents and project Markdown files: search, graph, wikilink diagnostics, unlinked mentions, completions, transclusion embeds, and daily notes. Call {} for actions.";
+	"Cross-space knowledge graph over Roam Documents: search, graph, wikilink diagnostics, unlinked mentions, completions, transclusion embeds, and daily notes. Call {} for actions.";
 
 export const STANDING =
-	"vault: graph, search, diagnostics, mentions, embeds, and daily notes across Roam. {}→actions+args. Use native Roam document or file tools to read, edit, or delete notes.";
+	"vault: graph, search, diagnostics, mentions, embeds, and daily notes across Roam. {}→actions+args. Use native Roam document tools to read, edit, or delete notes.";
 
 export function formatDiscovery(
 	disabled: ReadonlySet<string>,
@@ -33,7 +33,7 @@ export function formatDiscovery(
 		);
 	}
 	lines.push(
-		"Use native Roam document tools or file tools to read, write, edit, rename, or delete notes.",
+		"Use native Roam document tools to read, write, edit, rename, or delete notes.",
 	);
 	return lines.join("\n");
 }

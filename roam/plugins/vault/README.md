@@ -1,6 +1,6 @@
 # Vault
 
-A Roam-native visual knowledge vault and constellation graph over your existing Roam workspaces, documents, and project Markdown files, backed by a Blood-compiled Markdown Oxide engine (`oxide/oxide.wasm`).
+A Roam-native visual knowledge vault and constellation graph over your existing Roam workspaces and documents, backed by a Blood-compiled Markdown Oxide engine (`oxide/oxide.wasm`).
 
 ## Install
 
@@ -10,20 +10,20 @@ Requires Pi Roam 1.12 or later.
 pi-roam plugin install npm:@howaboua/pi-roam-vault
 ```
 
-No separate LSP binary, external daemon, or extra database is needed. Vault bundles a single `529 KB` cross-platform WebAssembly engine (`oxide/oxide.wasm`). It discovers your existing Roam Documents, lists every workspace you can access, and surfaces `.md` and `.markdown` files inside project folders. Pins live in YAML frontmatter (`pinned: true`).
+No separate LSP binary, external daemon, or extra database is needed. Vault bundles a single `529 KB` cross-platform WebAssembly engine (`oxide/oxide.wasm`). It discovers your existing Roam Documents and lists every workspace you can access. Pins live in YAML frontmatter (`pinned: true`).
 
 ## Views
 
 - **Sidebar and Home:** Open **Vault** for the overarching view across Global and every readable workspace (Projects, Bots, and Sessions, even before adding notes).
-- **Projects:** Each project gets a **Vault** tab focused on its own Roam Documents and `.md`/`.markdown` files on disk, plus any cross-space notes connected to them.
+- **Projects:** Each project gets a **Vault** tab focused on its own Roam Documents, plus any cross-space notes connected to them.
 - **Sessions and Bots:** Open the **Vault** side pane beside any chat to see that slice's mini graph, connected notes, wikilink reader, and one-click jump into Roam or the full Vault.
 
 ## Features
 
 - **Graph view:** Force-directed constellation colored with your active Roam theme tokens by space, frontmatter `type`, or `#tag`, with hub glow, unresolved ghost `[[links]]`, spotlight search, and physics controls.
-- **Wikilink reader + native Roam editing:** Read notes with clickable `[[wikilinks]]`, `#Heading` and `^block-id` anchors, live `![[embed]]` transclusion, and the Knowledge Inspector (local graph, properties, broken-link diagnostics, backlinks, unlinked mentions with one-click linking, outgoing links, and outline). For Roam Documents, switch straight into Roam's collaborative CRDT editor or jump to the document or project view.
+- **Wikilink reader + native Roam editing:** Read notes with clickable `[[wikilinks]]`, `#Heading` and `^block-id` anchors, live `![[embed]]` transclusion, and the Knowledge Inspector (local graph, properties, broken-link diagnostics, backlinks, unlinked mentions with one-click linking, outgoing links, and outline). Every note is a Roam Document, so you can switch straight into Roam's collaborative CRDT editor or jump to the document view.
 - **Daily notes:** One click or a natural-date agent call (`"today"`, `"tomorrow"`, `"next friday"`, `"in 3 days"`) opens or creates the matching note in your configured daily folder.
-- **Agent tools:** Cross-space `search`, `graph`, `diagnose`, `unlinked_mentions`, `link_mention`, `complete`, `embed`, and `daily` only — normal reading, editing, renaming, and deleting stay in Roam's native document and file tools.
+- **Agent tools:** Cross-space `search`, `graph`, `diagnose`, `unlinked_mentions`, `link_mention`, `complete`, `embed`, and `daily` only — normal reading, editing, renaming, and deleting stay in Roam's native document tools.
 
 ## Performance
 
@@ -47,6 +47,6 @@ In **Vault** settings, choose which agent actions are enabled (`read`, `write`),
 
 ## Notes and limits
 
-- Maximum size is 512 KB for notes saved through Vault and 256 KB for indexed project files on disk (up to 400 Markdown files per project, respecting `.gitignore` and skipping build/cache directories such as `node_modules`, `.git`, `dist`, `target`, and `.worktrees`).
-- Access follows Roam's native permissions: people and agents only see workspaces, documents, and project folders they can read, and can only edit files when they have write permission on the underlying Roam Document or project machine.
+- Maximum size is 512 KB for notes saved through Vault.
+- Access follows Roam's native permissions: people and agents only see workspaces and documents they can read, and can only edit notes when they have write permission on the underlying Roam Document.
 - To rebuild `oxide.wasm` from the Blood sources under `oxide/`, install Blood and run `bun run test:oxide && bun run build:oxide`.

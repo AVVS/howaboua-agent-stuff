@@ -1,4 +1,4 @@
-// VaultServiceHost: zero-SQLite native Roam adapter over Documents, Workspaces, and Project .md files,
+// VaultServiceHost: zero-SQLite native Roam adapter over Workspaces and Roam Documents,
 // indexed in-memory by the Blood-compiled Oxide WASM engine.
 import {
 	callerKeyOf,
@@ -7,7 +7,6 @@ import {
 	type Static,
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import type {
 	Backlink,
 	CompletionItem,
@@ -63,12 +62,9 @@ import {
 	type DiscoveredWorkspace,
 	discoverSnapshot,
 	getPiWorkspaceId,
-	normalizeProjectRelPath,
-	type ProjectFileCacheEntry,
 	resolveWorkspaceId,
 	spacePathKey,
 	writeDocumentNote,
-	writeProjectFile,
 } from "./roam-source.ts";
 
 const SNAPSHOT_TTL_MS = 5_000;
@@ -349,11 +345,9 @@ export function serveVaultService(
 ) {
 	host.serve(VaultServiceHost, (_params, self) => {
 		const runtimeReg = self.registry(ServerRuntime);
-		const machineKeepReg = self.registry(MachineConnections);
 
 		// Persistent stateful Blood WASM index + short-TTL per-caller snapshot cache (zero SQLite).
 		const oxideIndex = new OxideVaultIndex();
-		const projectFileCache = new Map<string, ProjectFileCacheEntry>();
 		const snapshots = new Map<string, CallerSnapshot>();
 		let syncedCallerKey = "";
 		let syncedRevision = -1;
@@ -410,13 +404,7 @@ export function serveVaultService(
 				return cached;
 			}
 
-			const discovered = await discoverSnapshot(
-				runtimeReg.value,
-				machineKeepReg.value,
-				access,
-				projectFileCache,
-				ctx,
-			);
+			const discovered = await discoverSnapshot(runtimeReg.value, access, ctx);
 			const spaceNames = new Map<string, string>([["", "Global"]]);
 			for (const ws of discovered.workspaces) {
 				spaceNames.set(ws.space, ws.name);
@@ -485,7 +473,6 @@ export function serveVaultService(
 				updatedAt: note.updatedAt,
 				createdAt: note.createdAt,
 				updatedBy: note.updatedBy,
-				source: note.source,
 			};
 		};
 
@@ -546,9 +533,8 @@ export function serveVaultService(
 				updatedAt: note.updatedAt,
 				outgoing,
 				backlinks,
-				source: note.source,
 				workspaceId: note.workspaceId,
-				...(note.thingId ? { thingId: note.thingId } : {}),
+				thingId: note.thingId,
 			};
 		};
 
@@ -586,35 +572,6 @@ export function serveVaultService(
 				}
 			}
 			return { access, found, snap };
-		};
-
-		const writeNoteContent = async (
-			access: AccessChecker,
-			existing: NoteRow,
-			content: string,
-			ctx: RoamContext,
-		): Promise<NoteRow> => {
-			if (existing.source === "file") {
-				return writeProjectFile(
-					runtimeReg.value,
-					machineKeepReg.value,
-					access,
-					existing.workspaceId,
-					existing.space,
-					existing.path,
-					content,
-					false,
-					projectFileCache,
-					ctx,
-				);
-			}
-			return writeDocumentNote(
-				runtimeReg.value,
-				access,
-				existing,
-				content,
-				ctx,
-			);
 		};
 
 		const service: VaultService = {
@@ -749,18 +706,17 @@ export function serveVaultService(
 							pinned: input.pinned ? "true" : null,
 						});
 					}
-					saved = await writeNoteContent(access, existing, content, ctx);
-				} else {
-					const targetPath =
-						input.source === "file"
-							? normalizeProjectRelPath(input.path)
-							: normalizeNotePath(input.path);
-					const spKey = spacePathKey(space, targetPath);
-					const existingByPath = snap.notes.find(
-						(n) =>
-							n.spacePath === spKey &&
-							(!input.source || n.source === input.source),
+					saved = await writeDocumentNote(
+						runtimeReg.value,
+						access,
+						existing,
+						content,
+						ctx,
 					);
+				} else {
+					const targetPath = normalizeNotePath(input.path);
+					const spKey = spacePathKey(space, targetPath);
+					const existingByPath = snap.notes.find((n) => n.spacePath === spKey);
 					if (
 						input.pinned !== undefined &&
 						input.pinned !== (existingByPath?.pinned ?? false)
@@ -773,7 +729,8 @@ export function serveVaultService(
 						if (input.createOnly) {
 							throw invalid("args", `A note already exists at ${targetPath}`);
 						}
-						saved = await writeNoteContent(
+						saved = await writeDocumentNote(
+							runtimeReg.value,
 							access,
 							existingByPath,
 							content,
@@ -784,30 +741,15 @@ export function serveVaultService(
 							(snap.piId as (typeof snap.workspaces)[number]["workspaceId"]) ||
 							(await getPiWorkspaceId(runtimeReg.value, ctx));
 						const wsId = resolveWorkspaceId(space, piId);
-						if (input.source === "file") {
-							saved = await writeProjectFile(
-								runtimeReg.value,
-								machineKeepReg.value,
-								access,
-								wsId,
-								space,
-								targetPath,
-								content,
-								Boolean(input.createOnly),
-								projectFileCache,
-								ctx,
-							);
-						} else {
-							saved = await createDocumentNote(
-								runtimeReg.value,
-								access,
-								wsId,
-								space,
-								targetPath,
-								content,
-								ctx,
-							);
-						}
+						saved = await createDocumentNote(
+							runtimeReg.value,
+							access,
+							wsId,
+							space,
+							targetPath,
+							content,
+							ctx,
+						);
 					}
 				}
 
@@ -823,7 +765,13 @@ export function serveVaultService(
 				const nextContent = updateFrontmatter(found.content, {
 					pinned: pinned ? "true" : null,
 				});
-				await writeNoteContent(access, found, nextContent, ctx);
+				await writeDocumentNote(
+					runtimeReg.value,
+					access,
+					found,
+					nextContent,
+					ctx,
+				);
 				invalidateAll();
 				const freshSnap = await getSnapshot(caller, access, ctx, true);
 				const updated = freshSnap.notesById.get(id);
@@ -860,7 +808,8 @@ export function serveVaultService(
 							existing.found.content && !existing.found.content.endsWith("\n")
 								? "\n"
 								: "";
-						await writeNoteContent(
+						await writeDocumentNote(
+							runtimeReg.value,
 							access,
 							existing.found,
 							`${existing.found.content}${sep}${opts.append}`,
@@ -880,7 +829,7 @@ export function serveVaultService(
 					: initial;
 				return service.saveNote(
 					caller,
-					{ space, path: resolved.path, content, source: "document" },
+					{ space, path: resolved.path, content },
 					ctx,
 				);
 			},
@@ -1043,7 +992,13 @@ export function serveVaultService(
 					targetRef,
 				);
 				if (!res.linked) return false;
-				await writeNoteContent(access, source, res.text, ctx);
+				await writeDocumentNote(
+					runtimeReg.value,
+					access,
+					source,
+					res.text,
+					ctx,
+				);
 				invalidateAll();
 				return true;
 			},

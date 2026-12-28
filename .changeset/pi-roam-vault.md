@@ -2,10 +2,10 @@
 "@howaboua/pi-roam-vault": minor
 ---
 
-**First release.** A lean, Roam-native visual knowledge vault and constellation graph over your existing Roam workspaces, documents, and project Markdown files, powered by a Blood-compiled Markdown Oxide engine (`529 KB` `oxide/oxide.wasm`) with zero separate database.
+**First release.** A lean, Roam-native visual knowledge vault and constellation graph over your existing Roam workspaces and documents, powered by a Blood-compiled Markdown Oxide engine (`529 KB` `oxide/oxide.wasm`) with zero separate database.
 
-- Opens as a full multi-space Vault from the Coding sidebar and Home, automatically listing every readable workspace (Global, Projects, Bots, Sessions), Roam Document, and project `.md`/`.markdown` file on disk alongside a force-directed graph, folder tree, tag explorer, daily notes, quick switcher (`Ctrl/Cmd+K`), and refresh button.
+- Opens as a full multi-space Vault from the Coding sidebar and Home, automatically listing every readable workspace (Global, Projects, Bots, Sessions) and Roam Document alongside a force-directed graph, folder tree, tag explorer, daily notes, quick switcher (`Ctrl/Cmd+K`), and refresh button.
 - Focuses on the current place plus connected cross-space notes inside project tabs and the session or bot side pane, with a live mini graph, wikilink-aware reader, and one-click jump into Roam or the full Vault.
-- Renders wikilinks, `#Heading` and `^block-id` anchors, live `![[embed]]` transclusion, broken-link diagnostics, backlinks, unlinked mentions with one-click linking, and YAML frontmatter properties (`pinned: true`), and embeds Roam's native collaborative CRDT editor for editing Roam Documents instead of duplicating an editor or canvas.
-- Exposes graph-focused agent tools (`list`, `search`, `graph`, `diagnose`, `unlinked_mentions`, `link_mention`, `complete`, `embed`, `daily`) with `read` and `write` switches; normal CRUD and `@` mentions stay in Roam's native document and file plugins.
+- Renders wikilinks, `#Heading` and `^block-id` anchors, live `![[embed]]` transclusion, broken-link diagnostics, backlinks, unlinked mentions with one-click linking, and YAML frontmatter properties (`pinned: true`), and embeds Roam's native collaborative CRDT editor for editing every note instead of duplicating an editor or canvas.
+- Exposes graph-focused agent tools (`list`, `search`, `graph`, `diagnose`, `unlinked_mentions`, `link_mention`, `complete`, `embed`, `daily`) with `read` and `write` switches; normal CRUD and `@` mentions stay in Roam's native document plugins.
 - Uses Roam's semantic Elanor theme tokens everywhere, including dynamically resolved colors on the HTML5 graph canvas.
