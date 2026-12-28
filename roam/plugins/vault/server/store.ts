@@ -93,6 +93,65 @@ function resolveCallerSpace(caller: VaultCaller, raw?: string | null): string {
 	return normalizeSpace(raw);
 }
 
+const WIKILINK_UNSAFE_RE = /[\]|#\r\n]/;
+
+function stripNoteExtension(path: string): string {
+	return path.replace(/\.(?:markdown|md|txt)$/iu, "");
+}
+
+function stemOfNotePath(path: string): string {
+	const slash = path.lastIndexOf("/");
+	const base = slash === -1 ? path : path.slice(slash + 1);
+	return stripNoteExtension(base);
+}
+
+/**
+ * Picks the cleanest wikilink target string that resolves strictly to `target.id`
+ * from `source` under both the caller's readable scope and the persisted link index.
+ * Returns `undefined` when no wikilink can unambiguously target `target.id`.
+ */
+function resolveUnambiguousMentionTarget(
+	oxideIndex: OxideVaultIndex,
+	source: { readonly space: string; readonly path: string },
+	target: {
+		readonly id: string;
+		readonly title: string;
+		readonly path: string;
+	},
+	scope: OxideSpaceScope,
+): string | undefined {
+	const rawCandidates = [
+		target.title.trim(),
+		stemOfNotePath(target.path).trim(),
+		stripNoteExtension(target.path).trim(),
+		target.path.trim(),
+	];
+	const seen = new Set<string>();
+	for (const candidate of rawCandidates) {
+		if (!candidate || WIKILINK_UNSAFE_RE.test(candidate)) continue;
+		const key = candidate.toLowerCase();
+		if (seen.has(key)) continue;
+		seen.add(key);
+		const byCaller = oxideIndex.resolveTarget({
+			sourceSpace: source.space,
+			sourcePath: source.path,
+			targetRaw: candidate,
+			kind: "wikilink",
+			scope,
+		});
+		if (!byCaller.found || byCaller.note_id !== target.id) continue;
+		const byIndex = oxideIndex.resolveTarget({
+			sourceSpace: source.space,
+			sourcePath: source.path,
+			targetRaw: candidate,
+			kind: "wikilink",
+		});
+		if (!byIndex.found || byIndex.note_id !== target.id) continue;
+		return candidate;
+	}
+	return undefined;
+}
+
 async function collectAll<T>(iter: AsyncIterable<T>): Promise<T[]> {
 	const out: T[] = [];
 	for await (const row of iter) out.push(row);
@@ -302,7 +361,7 @@ function todayIsoLocal(): string {
 }
 
 function spacePathKey(space: string, path: string): string {
-	return `${space}\0${path.toLowerCase()}`;
+	return `${space}\t${path.toLowerCase()}`;
 }
 
 function noteMetadata(path: string, content: string) {
@@ -791,7 +850,7 @@ export function serveVaultService(
 					const idx = perSourceIdx.get(r.source_id) ?? 0;
 					perSourceIdx.set(r.source_id, idx + 1);
 					const row: LinkRow = {
-						key: `${r.source_id}\0${idx}\0${r.target_raw.toLowerCase().slice(0, 120)}`,
+						key: `${r.source_id}\t${idx}\t${r.target_raw.toLowerCase().slice(0, 120)}`,
 						sourceId: r.source_id,
 						targetRaw: r.target_raw,
 						targetId: r.target_id,
@@ -1763,11 +1822,28 @@ export function serveVaultService(
 					service.getNote(caller, { id: opts.sourceNoteId }, ctx),
 					service.getNote(caller, { id: opts.targetNoteId }, ctx),
 				]);
+				const access = new AccessChecker(caller, runtimeReg.value, ctx);
+				const state = await readAllState(ctx);
+				const { scope } = await filterReadable(access, state);
+
+				const targetRef = resolveUnambiguousMentionTarget(
+					oxideIndex,
+					source,
+					target,
+					scope,
+				);
+				if (!targetRef) {
+					throw invalid(
+						"args",
+						`No unambiguous wikilink resolves to "${target.path}" from "${source.path}"`,
+					);
+				}
+
 				const res = oxideLinkMention(
 					source.content,
 					opts.line,
 					opts.matchedText,
-					target.title,
+					targetRef,
 				);
 				if (!res.linked) return false;
 				await service.saveNote(

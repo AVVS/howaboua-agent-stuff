@@ -31,6 +31,7 @@
     "*.css",
     "docs",
     "oxide/bridge.ts",
+    "oxide/chord-plugins.d.ts",
     "oxide/oxide.wasm",
     "oxide/package.blood",
     "oxide/*.blood",
@@ -43,6 +44,7 @@
     "node": ">=26.15.1"
   },
   "peerDependencies": {
+    "@earendil-works/chord": "^1.12.0",
     "@earendil-works/pi-roam": "^1.12.0"
   },
   "devDependencies": {

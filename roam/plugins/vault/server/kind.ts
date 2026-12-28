@@ -124,10 +124,12 @@ export function serveVaultKind(host: RoamFacetHost) {
 		},
 		implement: ({ self, thing, workspace }) => {
 			const state = VaultToolsValue.at(self, thing);
-			configuredDailyFolders.set(
-				workspace,
-				normalizeDailyFolder(state.value.value.dailyFolder),
-			);
+			self.on(state.value, ({ value }) => {
+				configuredDailyFolders.set(
+					workspace,
+					normalizeDailyFolder(value.dailyFolder),
+				);
+			});
 			return {
 				disabled: () =>
 					self.derive([state.value], ([v]) => normalizeDisabled(v.disabled)),

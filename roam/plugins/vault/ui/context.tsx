@@ -12,6 +12,7 @@ import {
 import type {
 	NoteDetail,
 	OverviewResult,
+	SaveCanvasInput,
 	SaveNoteInput,
 	VaultApi,
 } from "../contract.ts";
@@ -49,6 +50,7 @@ export interface VaultContextValue {
 	readonly pendingAnchor: string | null;
 	readonly consumePendingAnchor: () => void;
 	readonly flushSaveNote: (payload: Static<typeof SaveNoteInput>) => void;
+	readonly flushSaveCanvas: (payload: Static<typeof SaveCanvasInput>) => void;
 	readonly openOrCreateLink: (
 		targetRaw: string,
 		fromNote?: { id: string; space: string },
@@ -174,6 +176,20 @@ export function VaultProvider({
 		[apiHeld, overlap],
 	);
 
+	// Fire-and-forget save executed in VaultProvider's scope so edits survive CanvasBoardView unmount.
+	const flushSaveCanvas = useCallback(
+		(payload: Static<typeof SaveCanvasInput>) => {
+			void overlap(async (ctx) => {
+				try {
+					await apiHeld.plain.saveCanvas(payload, ctx);
+				} catch {
+					// If the background flush fails, the next revision keeps the stored copy intact.
+				}
+			});
+		},
+		[apiHeld, overlap],
+	);
+
 	const openOrCreateLink = useCallback(
 		async (
 			targetRaw: string,
@@ -263,6 +279,7 @@ export function VaultProvider({
 			pendingAnchor,
 			consumePendingAnchor,
 			flushSaveNote,
+			flushSaveCanvas,
 			openOrCreateLink,
 			openTodayDaily,
 			openQuickSwitcher: onOpenQuickSwitcher,
@@ -276,6 +293,7 @@ export function VaultProvider({
 			consumePendingAnchor,
 			dailyFolder,
 			defaultWriteSpace,
+			flushSaveCanvas,
 			flushSaveNote,
 			go,
 			includeConnected,

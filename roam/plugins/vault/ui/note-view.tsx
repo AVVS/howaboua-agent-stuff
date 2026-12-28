@@ -402,15 +402,23 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 
 	const handleLinkMention = (mention: UnlinkedMention) => {
 		void overlap(async (ctx) => {
-			await api.plain.linkMention(
-				{
-					sourceNoteId: mention.sourceId,
-					targetNoteId: noteId,
-					line: mention.line,
-					matchedText: mention.matchedText,
-				},
-				ctx,
-			);
+			try {
+				await api.plain.linkMention(
+					{
+						sourceNoteId: mention.sourceId,
+						targetNoteId: noteId,
+						line: mention.line,
+						matchedText: mention.matchedText,
+					},
+					ctx,
+				);
+			} catch (err) {
+				if (mountedRef.current) {
+					setError(
+						err instanceof Error ? err.message : "Could not link mention",
+					);
+				}
+			}
 		});
 	};
 

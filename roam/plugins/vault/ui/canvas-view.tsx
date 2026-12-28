@@ -276,7 +276,7 @@ export function CanvasGalleryView() {
 }
 
 export function CanvasBoardView({ canvasId }: { readonly canvasId: string }) {
-	const { api, revision, overview, openNote, go } = useVault();
+	const { api, revision, overview, openNote, flushSaveCanvas, go } = useVault();
 	const { overlap } = useAction(api);
 
 	const [canvas, setCanvas] = useState<CanvasDetail | null>(null);
@@ -305,10 +305,97 @@ export function CanvasBoardView({ canvasId }: { readonly canvasId: string }) {
 	const boardRef = useRef<HTMLDivElement | null>(null);
 	const notePickerInputRef = useRef<HTMLInputElement | null>(null);
 	const dirtyRef = useRef(false);
+	const deletingRef = useRef(false);
+	const saveInFlightRef = useRef(false);
+	const mountedRef = useRef(true);
+	const canvasRef = useRef<CanvasDetail | null>(null);
+	const nameRef = useRef("");
+	const nodesRef = useRef<CanvasNode[]>([]);
+	const edgesRef = useRef<CanvasEdge[]>([]);
+	const viewportRef = useRef<CanvasViewport>({ x: 120, y: 120, zoom: 1 });
+	const flushSaveCanvasRef = useRef(flushSaveCanvas);
+
+	const markDirty = useCallback(() => {
+		dirtyRef.current = true;
+		setDirty(true);
+	}, []);
+
+	const applyName = useCallback(
+		(next: string) => {
+			nameRef.current = next;
+			setName(next);
+			markDirty();
+		},
+		[markDirty],
+	);
+
+	const applyNodes = useCallback(
+		(updater: CanvasNode[] | ((prev: CanvasNode[]) => CanvasNode[])) => {
+			const next =
+				typeof updater === "function" ? updater(nodesRef.current) : updater;
+			nodesRef.current = next;
+			setNodes(next);
+		},
+		[],
+	);
+
+	const applyEdges = useCallback(
+		(updater: CanvasEdge[] | ((prev: CanvasEdge[]) => CanvasEdge[])) => {
+			const next =
+				typeof updater === "function" ? updater(edgesRef.current) : updater;
+			edgesRef.current = next;
+			setEdges(next);
+		},
+		[],
+	);
+
+	const applyViewport = useCallback(
+		(updater: CanvasViewport | ((prev: CanvasViewport) => CanvasViewport)) => {
+			const next =
+				typeof updater === "function" ? updater(viewportRef.current) : updater;
+			viewportRef.current = next;
+			setViewport(next);
+		},
+		[],
+	);
 
 	useEffect(() => {
 		dirtyRef.current = dirty;
 	}, [dirty]);
+
+	useEffect(() => {
+		canvasRef.current = canvas;
+	}, [canvas]);
+
+	useEffect(() => {
+		flushSaveCanvasRef.current = flushSaveCanvas;
+	}, [flushSaveCanvas]);
+
+	// Flush pending dirty canvas edits via VaultProvider when navigating away or unmounting.
+	useEffect(() => {
+		mountedRef.current = true;
+		deletingRef.current = false;
+		return () => {
+			mountedRef.current = false;
+			if (
+				dirtyRef.current &&
+				!deletingRef.current &&
+				canvasRef.current &&
+				canvasRef.current.id === canvasId
+			) {
+				const current = canvasRef.current;
+				dirtyRef.current = false;
+				flushSaveCanvasRef.current({
+					id: current.id,
+					space: current.space,
+					name: nameRef.current.trim() || "Untitled Canvas",
+					nodes: nodesRef.current,
+					edges: edgesRef.current,
+					viewport: viewportRef.current,
+				});
+			}
+		};
+	}, [canvasId]);
 
 	useEffect(() => {
 		if (notePickerOpen) notePickerInputRef.current?.focus();
@@ -348,7 +435,12 @@ export function CanvasBoardView({ canvasId }: { readonly canvasId: string }) {
 				const loaded = await api.plain.getCanvas({ id: canvasId }, ctx);
 				if (cancelled) return;
 				setCanvas(loaded);
+				canvasRef.current = loaded;
 				if (!dirtyRef.current) {
+					nodesRef.current = loaded.nodes;
+					edgesRef.current = loaded.edges;
+					viewportRef.current = loaded.viewport;
+					nameRef.current = loaded.name;
 					setNodes(loaded.nodes);
 					setEdges(loaded.edges);
 					setViewport(loaded.viewport);
@@ -368,36 +460,66 @@ export function CanvasBoardView({ canvasId }: { readonly canvasId: string }) {
 
 	const persist = useCallback(
 		async (
-			nextName: string,
-			nextNodes: CanvasNode[],
-			nextEdges: CanvasEdge[],
-			nextViewport: CanvasViewport,
+			initialName: string,
+			initialNodes: CanvasNode[],
+			initialEdges: CanvasEdge[],
+			initialViewport: CanvasViewport,
 		) => {
-			if (!canvas) return;
+			if (saveInFlightRef.current || !canvasRef.current || deletingRef.current)
+				return;
+			saveInFlightRef.current = true;
 			await overlap(async (ctx) => {
 				try {
-					const saved = await api.plain.saveCanvas(
-						{
-							id: canvas.id,
-							space: canvas.space,
-							name: nextName.trim() || "Untitled Canvas",
-							nodes: nextNodes,
-							edges: nextEdges,
-							viewport: nextViewport,
-						},
-						ctx,
-					);
-					setCanvas(saved);
-					setDirty(false);
-					dirtyRef.current = false;
+					let nextName = initialName;
+					let nextNodes = initialNodes;
+					let nextEdges = initialEdges;
+					let nextViewport = initialViewport;
+					while (true) {
+						const current = canvasRef.current;
+						if (!current || deletingRef.current) break;
+						const saved = await api.plain.saveCanvas(
+							{
+								id: current.id,
+								space: current.space,
+								name: nextName.trim() || "Untitled Canvas",
+								nodes: nextNodes,
+								edges: nextEdges,
+								viewport: nextViewport,
+							},
+							ctx,
+						);
+						if (!mountedRef.current || deletingRef.current) return;
+						setCanvas(saved);
+						canvasRef.current = saved;
+						if (
+							nameRef.current === nextName &&
+							nodesRef.current === nextNodes &&
+							edgesRef.current === nextEdges &&
+							viewportRef.current === nextViewport
+						) {
+							setDirty(false);
+							dirtyRef.current = false;
+							setError(null);
+							break;
+						}
+						setDirty(true);
+						dirtyRef.current = true;
+						nextName = nameRef.current;
+						nextNodes = nodesRef.current;
+						nextEdges = edgesRef.current;
+						nextViewport = viewportRef.current;
+					}
 				} catch (err) {
+					if (!mountedRef.current) return;
 					setError(
 						err instanceof Error ? err.message : "Could not save canvas",
 					);
+				} finally {
+					saveInFlightRef.current = false;
 				}
 			});
 		},
-		[api, canvas, overlap],
+		[api, overlap],
 	);
 
 	// Autosave canvas edits
@@ -418,7 +540,7 @@ export function CanvasBoardView({ canvasId }: { readonly canvasId: string }) {
 			const rect = el.getBoundingClientRect();
 			const mx = e.clientX - rect.left;
 			const my = e.clientY - rect.top;
-			setViewport((vp) => {
+			applyViewport((vp) => {
 				const factor = e.deltaY < 0 ? 1.1 : 0.91;
 				const zoom = Math.max(0.25, Math.min(2.5, vp.zoom * factor));
 				const wx = (mx - vp.x) / vp.zoom;
@@ -429,11 +551,11 @@ export function CanvasBoardView({ canvasId }: { readonly canvasId: string }) {
 					zoom,
 				};
 			});
-			setDirty(true);
+			markDirty();
 		};
 		el.addEventListener("wheel", onWheel, { passive: false });
 		return () => el.removeEventListener("wheel", onWheel);
-	}, []);
+	}, [applyViewport, markDirty]);
 
 	const toBoard = (clientX: number, clientY: number) => {
 		const rect = boardRef.current?.getBoundingClientRect();
@@ -447,7 +569,7 @@ export function CanvasBoardView({ canvasId }: { readonly canvasId: string }) {
 	const fitCanvas = () => {
 		const el = boardRef.current;
 		if (!el || nodes.length === 0) {
-			setViewport({ x: 100, y: 100, zoom: 1 });
+			applyViewport({ x: 100, y: 100, zoom: 1 });
 			return;
 		}
 		let minX = Infinity;
@@ -473,12 +595,12 @@ export function CanvasBoardView({ canvasId }: { readonly canvasId: string }) {
 				),
 			),
 		);
-		setViewport({
+		applyViewport({
 			x: pad - minX * zoom + (bw - (maxX - minX) * zoom) / 2,
 			y: pad - minY * zoom + (bh - (maxY - minY) * zoom) / 2,
 			zoom,
 		});
-		setDirty(true);
+		markDirty();
 	};
 
 	const addNode = (partial: Omit<CanvasNode, "id" | "x" | "y">) => {
@@ -496,31 +618,33 @@ export function CanvasBoardView({ canvasId }: { readonly canvasId: string }) {
 			x: Math.round(centerX + jitter),
 			y: Math.round(centerY + jitter),
 		};
-		setNodes((prev) => [...prev, created]);
+		applyNodes((prev) => [...prev, created]);
 		setSelectedNodeId(created.id);
 		setSelectedEdgeId(null);
-		setDirty(true);
+		markDirty();
 	};
 
 	const updateNode = (id: string, patch: Partial<CanvasNode>) => {
-		setNodes((prev) => prev.map((n) => (n.id === id ? { ...n, ...patch } : n)));
-		setDirty(true);
+		applyNodes((prev) =>
+			prev.map((n) => (n.id === id ? { ...n, ...patch } : n)),
+		);
+		markDirty();
 	};
 
 	const removeSelected = () => {
 		if (selectedNodeId) {
-			setNodes((prev) => prev.filter((n) => n.id !== selectedNodeId));
-			setEdges((prev) =>
+			applyNodes((prev) => prev.filter((n) => n.id !== selectedNodeId));
+			applyEdges((prev) =>
 				prev.filter(
 					(e) => e.fromNode !== selectedNodeId && e.toNode !== selectedNodeId,
 				),
 			);
 			setSelectedNodeId(null);
-			setDirty(true);
+			markDirty();
 		} else if (selectedEdgeId) {
-			setEdges((prev) => prev.filter((e) => e.id !== selectedEdgeId));
+			applyEdges((prev) => prev.filter((e) => e.id !== selectedEdgeId));
 			setSelectedEdgeId(null);
-			setDirty(true);
+			markDirty();
 		}
 	};
 
@@ -549,7 +673,7 @@ export function CanvasBoardView({ canvasId }: { readonly canvasId: string }) {
 		const drag = dragRef.current;
 		if (!drag) return;
 		if (drag.kind === "pan") {
-			setViewport((vp) => ({
+			applyViewport((vp) => ({
 				...vp,
 				x: drag.origX + (e.clientX - drag.startX),
 				y: drag.origY + (e.clientY - drag.startY),
@@ -559,7 +683,7 @@ export function CanvasBoardView({ canvasId }: { readonly canvasId: string }) {
 		const dx = (e.clientX - drag.startX) / viewport.zoom;
 		const dy = (e.clientY - drag.startY) / viewport.zoom;
 		if (drag.kind === "move") {
-			setNodes((prev) =>
+			applyNodes((prev) =>
 				prev.map((n) =>
 					n.id === drag.nodeId
 						? {
@@ -571,7 +695,7 @@ export function CanvasBoardView({ canvasId }: { readonly canvasId: string }) {
 				),
 			);
 		} else if (drag.kind === "resize") {
-			setNodes((prev) =>
+			applyNodes((prev) =>
 				prev.map((n) =>
 					n.id === drag.nodeId
 						? {
@@ -588,7 +712,7 @@ export function CanvasBoardView({ canvasId }: { readonly canvasId: string }) {
 	const handleBoardPointerUp = () => {
 		if (dragRef.current) {
 			dragRef.current = null;
-			setDirty(true);
+			markDirty();
 		}
 		if (connecting) {
 			setConnecting(null);
@@ -607,9 +731,9 @@ export function CanvasBoardView({ canvasId }: { readonly canvasId: string }) {
 			toNode,
 			toSide,
 		};
-		setEdges((prev) => [...prev, edge]);
+		applyEdges((prev) => [...prev, edge]);
 		setConnecting(null);
-		setDirty(true);
+		markDirty();
 	};
 
 	const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
@@ -657,10 +781,7 @@ export function CanvasBoardView({ canvasId }: { readonly canvasId: string }) {
 					<input
 						aria-label="Canvas title"
 						className={styles["canvasNameInput"]}
-						onChange={(e) => {
-							setName(e.target.value);
-							setDirty(true);
-						}}
+						onChange={(e) => applyName(e.target.value)}
 						value={name}
 					/>
 					<span className={styles["saveStatus"]}>
@@ -722,9 +843,23 @@ export function CanvasBoardView({ canvasId }: { readonly canvasId: string }) {
 						aria-label="Delete canvas"
 						className={styles["iconBtn"]}
 						onClick={() => {
+							deletingRef.current = true;
+							dirtyRef.current = false;
+							setDirty(false);
 							void overlap(async (ctx) => {
-								await api.plain.deleteCanvas({ id: canvasId }, ctx);
-								go({ kind: "canvases" });
+								try {
+									await api.plain.deleteCanvas({ id: canvasId }, ctx);
+									go({ kind: "canvases" });
+								} catch (err) {
+									deletingRef.current = false;
+									if (mountedRef.current) {
+										setError(
+											err instanceof Error
+												? err.message
+												: "Could not delete canvas",
+										);
+									}
+								}
 							});
 						}}
 						title="Delete canvas"

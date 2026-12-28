@@ -6,6 +6,7 @@
 // - Numeric op IDs (`oxide_op_call`, `oxide_index_call`) to avoid double JSON parsing
 // - Persistent stateful `OxideVaultIndex` backed by Blood `std.hot` heap handles
 import { readFileSync } from "node:fs";
+import { pluginFile } from "@earendil-works/chord/plugins";
 
 interface OxideWasmExports {
 	readonly memory: WebAssembly.Memory;
@@ -235,8 +236,7 @@ let cachedRuntime: WasmRuntime | undefined;
 
 function getRuntime(): WasmRuntime {
 	if (cachedRuntime) return cachedRuntime;
-	const wasmUrl = new URL("./oxide.wasm", import.meta.url);
-	const bytes = readFileSync(wasmUrl);
+	const bytes = readFileSync(pluginFile("oxide/oxide.wasm"));
 	const mod = new WebAssembly.Module(bytes);
 	const instance = new WebAssembly.Instance(mod, {});
 	const ex = instance.exports as unknown as OxideWasmExports;
