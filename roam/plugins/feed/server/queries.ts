@@ -5,6 +5,7 @@ import {
 	eq,
 	invalid,
 	lt,
+	ne,
 	or,
 	query,
 	type Static,
@@ -13,6 +14,7 @@ import {
 import {
 	type Actor,
 	DEFAULT_PAGE_LIMIT,
+	type LinkAttachment,
 	MAX_PAGE_LIMIT,
 	type MediaRef,
 	type MuteItem,
@@ -508,6 +510,21 @@ export async function queryMutes(
 	}, ctx);
 }
 
+function referencesMedia(post: PostRow, id: string): boolean {
+	if (
+		post.mediaJson.includes(id) &&
+		safeJson<MediaRef[]>(post.mediaJson, []).some((ref) => ref.id === id)
+	)
+		return true;
+	if (!post.linksJson.includes(id)) return false;
+	return safeJson<LinkAttachment[]>(post.linksJson, []).some(
+		({ preview }) =>
+			preview?.authorAvatar?.id === id ||
+			preview?.media?.some((item) => item.media?.id === id) ||
+			preview?.quote?.media?.some((item) => item.media?.id === id),
+	);
+}
+
 export async function queryMedia(
 	env: StoreEnv,
 	caller: FeedCaller,
@@ -519,22 +536,17 @@ export async function queryMedia(
 	if (!meta) throw invalid("args", "Media not found");
 	if (caller.kind !== "server" && meta.uploaderId !== viewerId) {
 		const access = new AccessChecker(caller, env.runtime(), ctx);
-		const posts = await env.tx(
-			async (tx) =>
-				(
-					await tx.page(
-						env.tables.posts,
-						query(PostsTable)
-							.where((r) => eq(r.deleted, false))
-							.orderBy((r) => r.createdAt, "desc"),
-						SCAN_CAP,
-					)
-				).items as PostRow[],
-			ctx,
-		);
+		const candidates = query(PostsTable)
+			.where((r) =>
+				and(
+					eq(r.deleted, false),
+					or(ne(r.mediaJson, "[]"), ne(r.linksJson, "[]")),
+				),
+			)
+			.orderBy((r) => r.createdAt, "desc");
 		let allowed = false;
-		for (const p of posts) {
-			if (!p.mediaJson.includes(id) && !p.linksJson.includes(id)) continue;
+		for await (const p of env.tables.posts.rows(candidates, ctx)) {
+			if (!referencesMedia(p, id)) continue;
 			if (await access.canReadWorkspace(optWs(p.workspace))) {
 				allowed = true;
 				break;
