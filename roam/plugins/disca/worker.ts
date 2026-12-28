@@ -60,7 +60,7 @@ import { SETUP, setupTool } from "./setup/tool.ts";
 import { GuardianActionClassifiers } from "./shared/roam-guardian-policy/policy.ts";
 import { BotPresent, RestOwners } from "./shared/roam-resident/resident.ts";
 import { VoicePersonas } from "./shared/roam-voice/personas.ts";
-import { PccToolPresentation } from "./shared/tool-presentation.ts";
+import { PccToolPresentation } from "./shared/roam-pcc/tool-presentation.ts";
 import {
 	DEFERRED_TOOLS,
 	DIRECT_TOOLS,

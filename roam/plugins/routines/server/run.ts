@@ -3,7 +3,7 @@ import { type ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { author } from "../author.ts";
 import { type Outcome, type Routine, Runner } from "../contract.ts";
-import type { FeedBridgeService } from "../feed.ts";
+import type { FeedBridgeService } from "../shared/roam-feed-actors/bridge.ts";
 import type { RoamContext } from "../plugin.ts";
 import { failed } from "../tool-copy.ts";
 

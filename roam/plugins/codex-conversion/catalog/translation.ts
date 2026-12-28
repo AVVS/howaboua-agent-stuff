@@ -2,7 +2,7 @@ import type { Agent } from "@earendil-works/pi-roam/v1/worker";
 import type { JsonObject } from "@earendil-works/pi-roam/v1";
 import { signature } from "./signature.ts";
 import { agentGuidance } from "./agent-guidance.ts";
-import type { ToolPresentations } from "../tool-presentation.ts";
+import type { ToolPresentations } from "../shared/roam-pcc/tool-presentation.ts";
 
 type Native = Agent["callable"][number];
 const codingTools = new Set(["read", "write", "edit", "bash"]);

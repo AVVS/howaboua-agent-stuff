@@ -17,3 +17,4 @@
 
 - Cancellation examples show the arguments to use even when the tool has a different name.
 - Agents see the reminder to watch each Actions run separately from the pull request before they start watching.
+- GitHub Watch tools keep clean `github_watch` and `github_watch_config` names under PCC instead of `github_watch_github_watch`.

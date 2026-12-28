@@ -32,9 +32,19 @@ import {
 	GitHubWatchSettingsKind,
 } from "./contract.ts";
 import { githubWatchPlugin } from "./plugin.ts";
+import { PccToolPresentation } from "./shared/roam-pcc/tool-presentation.ts";
 import { WATCH_DESCRIPTION, WATCH_USAGE } from "./shared/tool-copy.ts";
 
+const WATCH_TOOL = agentTool(GitHubWatchSettingsKind.name, "github-watch");
+const CONFIG_TOOL = agentTool(GitHubWatchSettingsKind.name, "config");
+
 export default defineFacet((host, _self) => {
+	contribute(host, githubWatchPlugin.id("pcc-tools"), (part) => {
+		part.contribute(PccToolPresentation, {
+			[WATCH_TOOL]: { alias: "github_watch" },
+			[CONFIG_TOOL]: { alias: "github_watch_config" },
+		});
+	});
 	let current: HeldThing<typeof GitHubWatchSettingsKind> | undefined;
 	serveReader(host, (settings, ghHost) => {
 		const ref =
@@ -60,7 +70,7 @@ export default defineFacet((host, _self) => {
 				againWhen([use.ghHost], (v) => v),
 			);
 			const configTool = defineTool({
-				name: agentTool(GitHubWatchSettingsKind.name, "config"),
+				name: CONFIG_TOOL,
 				description:
 					"Read effective GitHub Watch settings and webhook readiness in this place.",
 				parameters: obj({}),
@@ -113,7 +123,7 @@ export default defineFacet((host, _self) => {
 				return repo + "#" + thread.replace(/^#/, "");
 			};
 			const watchTool = defineTool({
-				name: agentTool(GitHubWatchSettingsKind.name, "github-watch"),
+				name: WATCH_TOOL,
 				description:
 					"Watch PR and Actions run URLs separately, then read details with gh without polling. " +
 					WATCH_DESCRIPTION,

@@ -31,7 +31,7 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { PccSettingsKind } from "../contract.ts";
 import { providerViewer } from "../catalog/translation.ts";
-import type { ToolPresentations } from "../tool-presentation.ts";
+import type { ToolPresentations } from "../shared/roam-pcc/tool-presentation.ts";
 import { convertHeicToPng } from "../shared/media/ffmpeg.ts";
 import {
 	isHeic,

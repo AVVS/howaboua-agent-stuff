@@ -23,7 +23,10 @@ import {
 	Suggestion,
 	SWITCHES,
 } from "./contract.ts";
-import { FeedBridge, type FeedBridgeService } from "./feed.ts";
+import {
+	FeedBridge,
+	type FeedBridgeService,
+} from "./shared/roam-feed-actors/bridge.ts";
 import { routinesPlugin } from "./plugin.ts";
 import { followSuggestions } from "./server/suggestions.ts";
 import { RoutineStore, serveStore } from "./server/store.ts";

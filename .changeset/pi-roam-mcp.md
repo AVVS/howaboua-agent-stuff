@@ -11,3 +11,7 @@
 **CHANGES**
 
 - File listings point to the read action without assuming a particular tool name.
+
+**FIXES**
+
+- MCP resource calls keep the `mcp_resources` name under PCC instead of doubling the prefix to `mcp_mcp_resources`.

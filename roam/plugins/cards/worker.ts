@@ -9,7 +9,7 @@ import { CardsKind } from "./contract.ts";
 import { cardsPlugin } from "./plugin.ts";
 import { SuggestionSuppressors } from "./shared/roam-attention/attention.ts";
 import { CardValidator } from "./shared/roam-cards/cards.ts";
-import { PccToolPresentation } from "./shared/tool-presentation.ts";
+import { PccToolPresentation } from "./shared/roam-pcc/tool-presentation.ts";
 import { checkCard } from "./worker/check-card.ts";
 import { createDrawTool, DRAW_TOOL } from "./worker/draw-tool.ts";
 import { serveSharedCards } from "./worker/shared-state.ts";

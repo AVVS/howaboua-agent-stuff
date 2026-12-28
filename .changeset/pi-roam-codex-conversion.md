@@ -21,6 +21,7 @@
 - Agents are asked to check their findings and leave delegated work to the subagent.
 - The agent sees what deferred tools and groups do before choosing one. Looking up a tool also shows its instructions and what it returns.
 - If Roam lists an MCP server as connecting, a cell calling a tool by its full name waits up to a minute for it to appear.
+- Inline audio support is now declared by each model provider instead of being hardcoded to Codex Astra.
 
 **FIXES**
 

@@ -90,11 +90,18 @@ import {
 } from "./shared/patch/patch-outcome.ts";
 import { persistent } from "./persistent.ts";
 import { pccPlugin } from "./plugin.ts";
-import { PccShellChecks, type ShellCheck } from "./shell-check.ts";
+import {
+	type InlineAudioCapability,
+	PccInlineAudio,
+} from "./shared/roam-pcc/inline-audio.ts";
+import {
+	PccShellChecks,
+	type ShellCheck,
+} from "./shared/roam-pcc/shell-check.ts";
 import {
 	PccToolPresentation,
 	type ToolPresentations,
-} from "./tool-presentation.ts";
+} from "./shared/roam-pcc/tool-presentation.ts";
 import { createPsychoscriptController } from "./runtime/psychoscript.ts";
 import { notebookFiles } from "./notebook/files.ts";
 import { readNotebook } from "./shared/notebook-session.ts";
@@ -254,8 +261,13 @@ export default defineFacet((host, self) => {
 	host.serve(PccShellChecks, {
 		compose: (table) => table.flatMap(({ value }) => (value ? [value] : [])),
 	});
+	host.serve(PccInlineAudio, {
+		compose: (table) => table.flatMap(({ value }) => (value ? [value] : [])),
+	});
 	let toolPresentations: () => ToolPresentations = () => new Map();
 	let shellChecks: () => readonly ShellCheck[] = () => [];
+	let inlineAudioCapabilities: () => readonly InlineAudioCapability[] =
+		() => [];
 	host.serve(
 		ToolCatalogue,
 		(_params, _principal, _admitted, reader) => {
@@ -315,13 +327,20 @@ export default defineFacet((host, self) => {
 	/** Whether these settings apply in this session at all. */
 	let configured = false;
 	let providerTypes = new Map<string, string>();
-	const audioProviders = new Set<string>();
+	let providerKinds = new Map<string, string>();
 	/** OpenAI providers signed in with ChatGPT instead of an API key. */
 	const chatGptSignIns = new Set<string>();
 	const isChatGptSignIn = (provider: string) => chatGptSignIns.has(provider);
-	const allowAudio = (provider: string, modelId: string) =>
-		audioProviders.has(provider) &&
-		/(?:^|\/)gpt-6\.3-astra(?:$|[-@])/i.test(modelId);
+	const allowAudio = (provider: string, modelId: string) => {
+		const kind = providerKinds.get(provider);
+		return (
+			kind !== undefined &&
+			inlineAudioCapabilities().some(
+				(capability) =>
+					capability.kind === kind && capability.supportsInlineAudio(modelId),
+			)
+		);
+	};
 	const getProviderType = (providerId: string): string | undefined =>
 		providerTypes.get(providerId);
 
@@ -605,6 +624,8 @@ export default defineFacet((host, self) => {
 		toolPresentations = () => presentations.value;
 		const checks = object.registry(PccShellChecks);
 		shellChecks = () => checks.value;
+		const inlineAudio = object.registry(PccInlineAudio);
+		inlineAudioCapabilities = () => inlineAudio.value;
 		const runtime = object.registry(WorkerRuntime);
 		workerRuntime = () => runtime.value;
 		const busy = object.writable(0);
@@ -642,19 +663,19 @@ export default defineFacet((host, self) => {
 
 		thingHarness(object, ModelProvider, (things) => {
 			const next = new Map<string, string>();
-			audioProviders.clear();
+			const nextKinds = new Map<string, string>();
 			chatGptSignIns.clear();
 			for (const item of things) {
 				if (item.ref.state.value.kind === "live") {
 					const { providerType, method } = item.ref.info.value;
 					next.set(item.thing, providerType);
+					nextKinds.set(item.thing, item.kind);
 					if (providerType === "openai" && method === "oauth")
 						chatGptSignIns.add(item.thing);
-					if (item.kind === "howaboua.openai-responses.provider")
-						audioProviders.add(item.thing);
 				}
 			}
 			providerTypes = next;
+			providerKinds = nextKinds;
 			return {};
 		});
 

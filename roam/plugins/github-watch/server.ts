@@ -26,7 +26,10 @@ import {
 	DEFAULT_TIMEOUT_SECONDS,
 	GitHubWatchSettingsKind,
 } from "./contract.ts";
-import { FeedBridge, type FeedBridgeService } from "./feed.ts";
+import {
+	FeedBridge,
+	type FeedBridgeService,
+} from "./shared/roam-feed-actors/bridge.ts";
 import { serveStore, WatchStore } from "./polling/store.ts";
 import type { Stored } from "./polling/schedule.ts";
 import { type RoamContext, githubWatchPlugin } from "./plugin.ts";

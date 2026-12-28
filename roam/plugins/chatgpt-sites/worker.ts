@@ -29,7 +29,7 @@ import {
 import { SITES_GUARDIAN_CLASSIFIER } from "./guardian-policy.ts";
 import { sitesPlugin } from "./plugin.ts";
 import { GuardianActionClassifiers } from "./shared/roam-guardian-policy/policy.ts";
-import { PccToolPresentation } from "./shared/tool-presentation.ts";
+import { PccToolPresentation } from "./shared/roam-pcc/tool-presentation.ts";
 import {
 	NodeExecutionEnv,
 	type ToolExecutionApi,

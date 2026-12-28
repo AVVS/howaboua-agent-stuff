@@ -98,7 +98,7 @@ import {
 	SwarmDoc,
 	swarmParticipants,
 } from "./swarm/swarm-store.ts";
-import { PccToolPresentation } from "./shared/tool-presentation.ts";
+import { PccToolPresentation } from "./shared/roam-pcc/tool-presentation.ts";
 
 type Held = HeldThing<typeof CommsSettingsKind>;
 

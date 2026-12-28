@@ -16,7 +16,7 @@ import { type Call, callText, runsShell } from "./shared/rules.ts";
 
 const MATCH_MS = 250;
 
-/** Stands in for a shell call other plugins can't see (`shared/shell-check.ts`). */
+/** Stands in for a shell call other plugins can't see (`shared/roam-pcc/shell-check.ts`). */
 export const CHECK_SHELL = agentTool(GuardianKind.name, "check-shell");
 
 export interface RuleLayer {

@@ -32,7 +32,7 @@ import {
 	SKILLS_TOOL,
 	TASKS_TOOL,
 } from "./shared/tool-copy.ts";
-import { PccToolPresentation } from "./shared/tool-presentation.ts";
+import { PccToolPresentation } from "./shared/roam-pcc/tool-presentation.ts";
 import { McpFilesKind } from "./files-kind.ts";
 import { FileServers } from "./worker/file-servers.ts";
 import { filesTools } from "./worker/files-tools.ts";
@@ -65,6 +65,7 @@ export default defineFacet((host, self) => {
 			[TOOL_NAMES.skills]: { alias: SKILLS_TOOL.name, exposure: "direct" },
 			[TOOL_NAMES.events]: { alias: EVENTS_TOOL.name },
 			[TOOL_NAMES.tasks]: { alias: TASKS_TOOL.name },
+			[TOOL_NAMES.resources]: { alias: "mcp_resources" },
 		});
 	});
 	contribute(host, mcpPlugin.id("session"), (part) => {

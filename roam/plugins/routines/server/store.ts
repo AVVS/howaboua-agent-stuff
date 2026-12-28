@@ -20,7 +20,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { Routine, saveConflict } from "../contract.ts";
-import type { FeedBridgeService } from "../feed.ts";
+import type { FeedBridgeService } from "../shared/roam-feed-actors/bridge.ts";
 import {
 	type RoamContext,
 	type RoamFacetHost,

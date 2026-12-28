@@ -12,7 +12,7 @@ import {
 	translate,
 } from "./translation.ts";
 
-import type { ToolPresentations } from "../tool-presentation.ts";
+import type { ToolPresentations } from "../shared/roam-pcc/tool-presentation.ts";
 import { shellContracts } from "../shell/command.ts";
 
 const directTools = new Set([

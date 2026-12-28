@@ -1,4 +1,4 @@
-import type { FeedBridgeService } from "../feed.ts";
+import type { FeedBridgeService } from "../shared/roam-feed-actors/bridge.ts";
 import type { RoamContext } from "../plugin.ts";
 import { retryDelay } from "../shared/retries.ts";
 import { changes, feedback } from "../shared/notifications.ts";

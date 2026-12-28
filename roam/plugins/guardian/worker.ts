@@ -60,7 +60,7 @@ import {
 	GuardianActionClassifiers,
 } from "./shared/roam-guardian-policy/policy.ts";
 import { callText } from "./shared/rules.ts";
-import { PccShellChecks } from "./shared/shell-check.ts";
+import { PccShellChecks } from "./shared/roam-pcc/shell-check.ts";
 
 /** What a call was asked about: a yes counts for exactly this. */
 type Asked = {

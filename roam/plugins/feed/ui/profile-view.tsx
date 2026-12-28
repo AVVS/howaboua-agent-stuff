@@ -1,5 +1,4 @@
 import { Button, Input, TextArea } from "@earendil-works/elanor-react";
-import { plugin, type SessionId } from "@earendil-works/pi-roam/v1";
 import {
 	ArrowBackIcon,
 	ChatBubbleIcon,
@@ -22,12 +21,7 @@ import { PostCard } from "./post-card.tsx";
 import { TipIconButton } from "./tooltip-button.tsx";
 import styles from "./feed.module.css";
 import { messages } from "../messages.ts";
-
-// Optional zero-dep token from Live Voice (same pattern as roam/plugins/bots/voice.ts).
-const VoiceRing = plugin("howaboua.live-voice").registry<
-	(session: SessionId) => void,
-	((session: SessionId) => void) | undefined
->("ring", { version: 1 });
+import { VoiceRing } from "../shared/roam-voice/ring.ts";
 
 type ProfileTab = "posts" | "replies" | "media";
 

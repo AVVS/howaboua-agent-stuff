@@ -12,7 +12,7 @@ import type {
 import { Host } from "psychoscript";
 import { rememberCommandOutput } from "../shared/cell-text.ts";
 import type { ToolExposure } from "../contract.ts";
-import type { ToolPresentations } from "../tool-presentation.ts";
+import type { ToolPresentations } from "../shared/roam-pcc/tool-presentation.ts";
 export type CellToolSettings = {
 	presentations: ToolPresentations;
 	shellChecks: readonly ShellCheck[];
@@ -25,7 +25,7 @@ import { searchFolders } from "./search-folders.ts";
 import { waitForMcp } from "./pending-mcp.ts";
 import type { OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { shellContracts } from "../shell/command.ts";
-import type { ShellCheck } from "../shell-check.ts";
+import type { ShellCheck } from "../shared/roam-pcc/shell-check.ts";
 import type { ShellSessions } from "../shell/sessions.ts";
 import {
 	translate,
