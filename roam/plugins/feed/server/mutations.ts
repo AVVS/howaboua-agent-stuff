@@ -666,9 +666,23 @@ export async function toggleBookmark(
 export async function toggleFollow(
 	env: StoreEnv,
 	follower: ActorIdentity,
-	actorId: string,
+	target: string,
 	ctx: RoamContext,
 ) {
+	const actors = await allKnownActors(env, follower.id, ctx);
+	const handle = target.startsWith("@")
+		? target.slice(1).toLowerCase()
+		: undefined;
+	const matches = actors.filter((actor) =>
+		handle === undefined
+			? actor.id === target
+			: actor.handle.toLowerCase() === handle,
+	);
+	if (matches.length > 1) {
+		throw invalid("args", "Multiple actors have this handle. Use an actor ID.");
+	}
+	// An existing follow can still be removed after its actor leaves the directory.
+	const actorId = matches[0]?.id ?? target;
 	if (follower.id === actorId) {
 		throw invalid("args", "You cannot follow yourself");
 	}
@@ -679,6 +693,7 @@ export async function toggleFollow(
 		if (existing) {
 			tx.delete(env.tables.follows, { key });
 		} else {
+			if (!matches.length) throw invalid("args", "Unknown actor");
 			tx.put(env.tables.follows, {
 				key,
 				followerId: follower.id,
