@@ -1,4 +1,4 @@
-import type { LinkAttachment, Post } from "../contract.ts";
+import type { LinkAttachment, Post, PostSummary } from "./contract.ts";
 
 function formatLink(link: LinkAttachment): string {
 	const pr = link.preview;
@@ -23,9 +23,13 @@ function formatLink(link: LinkAttachment): string {
 	return lines.join("\n");
 }
 
-function attachments(p: Post): string[] {
-	if (p.deleted) return [];
-	const lines = p.links.map(formatLink);
+function content(
+	p: PostSummary,
+	counts?: Post["pollCounts"],
+	votes?: Post["myPollVotes"],
+): string[] {
+	if (p.deleted) return ["[deleted]"];
+	const lines = [p.text, ...p.links.map(formatLink)];
 	for (const { id, mime, alt } of p.media) {
 		lines.push(`> [media] ${mime} ${id}${alt ? " " + alt : ""}`);
 	}
@@ -34,14 +38,34 @@ function attachments(p: Post): string[] {
 		const options = p.poll.options.map(({ id, label }) => ({
 			id,
 			label,
-			count: p.pollCounts ? (p.pollCounts[id] ?? 0) : undefined,
-			mine: p.myPollVotes?.includes(id),
+			count: counts ? (counts[id] ?? 0) : undefined,
+			mine: votes?.includes(id),
 		}));
 		lines.push(
 			`> [poll:${p.poll.multi ? "multi" : "single"}] ${p.poll.question ?? ""} ${JSON.stringify(options)}`,
 		);
 	}
 	return lines;
+}
+
+export function formatPostContent(
+	p: Post,
+	votes?: Post["myPollVotes"],
+): string {
+	if (p.deleted) return "[deleted]";
+	const lines = content(p, p.pollCounts, votes);
+	if (p.repostedPost && !p.repostedPost.deleted) {
+		const ref = p.repostedPost;
+		lines.push(
+			`Reposted [${ref.id}] @${ref.author.handle}:`,
+			...content(ref, p.pollCounts, votes),
+		);
+	}
+	if (p.quotedPost && !p.quotedPost.deleted) {
+		const ref = p.quotedPost;
+		lines.push(`Quoted [${ref.id}] @${ref.author.handle}:`, ...content(ref));
+	}
+	return lines.filter(Boolean).join("\n");
 }
 
 export function formatPost(p: Post): string {
@@ -64,12 +88,10 @@ export function formatPost(p: Post): string {
 		tags.push(`poll:${p.poll.options.length}${status}`);
 	}
 	const meta = tags.length ? ` ${tags.join(" ")}` : "";
-	const body = p.deleted ? "[deleted]" : p.text;
 	const stats = `(${p.replyCount}r ${p.repostCount}rp ${p.quoteCount}q)`;
 	return [
 		`[${p.id}] @${p.author.handle} (${p.author.kind}) ${when}${meta} ${stats}`,
-		body,
-		...attachments(p),
+		formatPostContent(p, p.myPollVotes),
 	]
 		.filter(Boolean)
 		.join("\n");

@@ -33,7 +33,7 @@ import {
 	TimelineTab,
 } from "../contract.ts";
 import type { FeedCardValidatorService } from "../registries.ts";
-import { formatPost } from "./format-post.ts";
+import { formatPost } from "../format-post.ts";
 import { readLocalMedia } from "./media.ts";
 import { DESCRIPTION, formatDiscovery } from "./tool-copy.ts";
 

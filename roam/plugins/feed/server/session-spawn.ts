@@ -17,20 +17,23 @@ import {
 	SessionWorkspace,
 } from "@earendil-works/pi-roam/v1/sessions";
 import type { Post } from "../contract.ts";
+import { formatPostContent } from "../format-post.ts";
 import type { RoamContext } from "../plugin.ts";
 import {
+	AccessChecker,
 	canPersonMakeSession,
 	canPersonWriteSession,
 	workspaceMeta,
 } from "./access.ts";
 import { excerpt } from "./parse.ts";
 
-function formatSeed(
+async function formatSeed(
+	recipient: AccessChecker,
 	post: Post,
 	parents: readonly Post[],
 	replies: readonly Post[],
 	prompt?: string,
-): string {
+): Promise<string> {
 	const lines: string[] = [];
 	if (prompt?.trim()) {
 		lines.push(prompt.trim());
@@ -49,30 +52,24 @@ function formatSeed(
 		}
 		lines.push("");
 	}
-	lines.push(`## Post by ${post.author.name} (@${post.author.handle})`);
-	lines.push(post.deleted ? "[deleted]" : post.text);
-	if (post.links.length > 0) {
-		lines.push("");
-		lines.push("Links:");
-		for (const link of post.links) {
-			if (link.preview) {
-				const p = link.preview;
-				const who = p.authorName
-					? ` by ${p.authorName}${p.authorHandle ? ` (@${p.authorHandle})` : ""}`
-					: "";
-				const heading = p.title || p.site || link.label;
-				lines.push(`- ${heading}${who} (${p.url})`);
-				if (p.text) lines.push(`  > ${p.text.replaceAll("\n", "\n  > ")}`);
-				if (p.quote?.text) {
-					lines.push(
-						`  > Quoting ${p.quote.authorName}${p.quote.authorHandle ? ` (@${p.quote.authorHandle})` : ""}: ${p.quote.text}`,
-					);
-				}
-			} else {
-				lines.push(`- ${link.label}${link.url ? ` (${link.url})` : ""}`);
-			}
-		}
-	}
+	lines.push(
+		`## Post [${post.id}] by ${post.author.name} (@${post.author.handle})`,
+	);
+	const { quotedPost, repostedPost } = post;
+	lines.push(
+		formatPostContent({
+			...post,
+			quotedPost:
+				quotedPost && (await recipient.canReadWorkspace(quotedPost.workspace))
+					? quotedPost
+					: null,
+			repostedPost:
+				repostedPost &&
+				(await recipient.canReadWorkspace(repostedPost.workspace))
+					? repostedPost
+					: null,
+		}),
+	);
 	if (replies.length > 0) {
 		lines.push("");
 		lines.push("## Replies");
@@ -99,7 +96,14 @@ export async function spawnSessionFromPost(
 	runtime: ServerRuntime,
 	ctx: RoamContext,
 ): Promise<{ session: SessionId }> {
-	const text = formatSeed(args.post, args.parents, args.replies, args.prompt);
+	const seedFor = (session: SessionId) =>
+		formatSeed(
+			new AccessChecker({ kind: "session", session }, runtime, ctx),
+			args.post,
+			args.parents,
+			args.replies,
+			args.prompt,
+		);
 
 	if (args.targetSession) {
 		const allowed = await canPersonWriteSession(
@@ -118,7 +122,7 @@ export async function spawnSessionFromPost(
 			});
 		await control.send(
 			{
-				text,
+				text: await seedFor(args.targetSession),
 				author: {
 					kind: "person",
 					person: args.person,
@@ -176,7 +180,7 @@ export async function spawnSessionFromPost(
 		});
 	await control.send(
 		{
-			text,
+			text: await seedFor(session),
 			author: {
 				kind: "person",
 				person: args.person,
