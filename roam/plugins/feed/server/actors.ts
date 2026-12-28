@@ -14,6 +14,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import type { Actor, NotificationKind, TrendingTag } from "../contract.ts";
 import type { RoamContext } from "../plugin.ts";
+import { AccessChecker, type FeedCaller } from "./access.ts";
 import { excerpt, toHandle } from "./parse.ts";
 import {
 	FollowsTable,
@@ -24,6 +25,7 @@ import {
 } from "./tables.ts";
 import {
 	type ActorIdentity,
+	optWs,
 	personActorId,
 	safeJson,
 	SCAN_CAP,
@@ -374,6 +376,7 @@ export async function createNotification(
 
 export async function computeTrending(
 	env: StoreEnv,
+	caller: FeedCaller,
 	ctx: RoamContext,
 ): Promise<TrendingTag[]> {
 	const cutoff = epochOf(Date.now() - 7 * 24 * 3_600_000);
@@ -390,9 +393,11 @@ export async function computeTrending(
 			).items,
 		ctx,
 	);
+	const access = new AccessChecker(caller, env.runtime(), ctx);
 	const counts = new Map<string, number>();
 	for (const r of rows) {
 		if (r.createdAt < cutoff) continue;
+		if (!(await access.canReadWorkspace(optWs(r.workspace)))) continue;
 		for (const tag of safeJson<string[]>(r.tagsJson, [])) {
 			counts.set(tag, (counts.get(tag) ?? 0) + 1);
 		}

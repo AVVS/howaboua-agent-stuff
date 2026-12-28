@@ -215,6 +215,7 @@ export interface FeedService {
 		ctx: RoamContext,
 	): Promise<{ posts: Post[]; nextCursor: string | null }>;
 	actors(
+		caller: FeedCaller | null,
 		viewerId: string,
 		args: { kind?: Actor["kind"]; query?: string },
 		ctx: RoamContext,

@@ -58,7 +58,7 @@ export function createFeedBridge(
 		asGuest: async (input: GuestFeedCall, ctx) => {
 			const rc = ctx as RoamContext;
 			const person = input.person;
-			const { actors } = await service.actors("", { kind: "guest" }, rc);
+			const { actors } = await service.actors(null, "", { kind: "guest" }, rc);
 			const guest = actors.find(
 				(a) => a.kind === "guest" && a.person === person,
 			);
@@ -156,6 +156,7 @@ export function createFeedBridge(
 					return service.toggleFollow(guest, String(a["actorId"] ?? ""), rc);
 				case "actors":
 					return service.actors(
+						caller,
 						viewerId,
 						{
 							...(typeof a["kind"] === "string"

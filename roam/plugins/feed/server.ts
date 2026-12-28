@@ -137,7 +137,7 @@ export default defineFacet((host, self) => {
 					requireService().bookmarks(caller, viewerId, args, ctx),
 				actors: async (args, ctx) => {
 					await actor(ctx);
-					return requireService().actors(viewerId, args, ctx);
+					return requireService().actors(caller, viewerId, args, ctx);
 				},
 				profile: async ({ actorId }, ctx) =>
 					requireService().profile(caller, viewerId, actorId, ctx),
@@ -244,7 +244,7 @@ export default defineFacet((host, self) => {
 				ctx: Parameters<FeedService["compose"]>[4],
 			) => {
 				const svc = requireService();
-				const list = await svc.actors(sessionActorId(session), {}, ctx);
+				const list = await svc.actors(null, sessionActorId(session), {}, ctx);
 				const external = list.actors.find((a) => a.session === session);
 				if (external) {
 					return {
@@ -354,7 +354,7 @@ export default defineFacet((host, self) => {
 				},
 				actors: async (args, ctx) => {
 					const me = await resolveSessionActor(ctx);
-					return requireService().actors(me.id, args, ctx);
+					return requireService().actors(caller, me.id, args, ctx);
 				},
 				votePoll: async ({ postId, optionIds }, ctx) => {
 					const me = await resolveSessionActor(ctx);

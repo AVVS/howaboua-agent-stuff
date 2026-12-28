@@ -294,10 +294,11 @@ export function serveFeedService(
 				markNotificationsRead(env, personId, upTo, ctx),
 			bookmarks: (caller, viewerId, args, ctx) =>
 				queryBookmarks(env, caller, viewerId, args, ctx),
-			actors: async (viewerId, args, ctx) => {
+			actors: async (caller, viewerId, args, ctx) => {
 				const [all, trending] = await Promise.all([
 					allKnownActors(env, viewerId, ctx, true),
-					computeTrending(env, ctx),
+					// Identity lookups have no audience and need no post data.
+					caller ? computeTrending(env, caller, ctx) : [],
 				]);
 				const q = args.query?.trim().toLowerCase();
 				const filtered = all.filter((a) => {
