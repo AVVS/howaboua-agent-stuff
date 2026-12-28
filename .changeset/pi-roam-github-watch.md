@@ -2,10 +2,13 @@
 "@howaboua/pi-roam-github-watch": patch
 ---
 
+**FEATURES**
+
+- Turn on **Post updates to Feed** in GitHub Watch settings to share updates from new and existing watches. By default, updates stay in chat.
+
 **CHANGES**
 
 - Agents now see when to stop watching and how to cancel just that watch.
-- With Feed installed, existing and new watches now post update text and the GitHub URL to the watching session’s Feed by default. Turn off **Post updates to Feed** in Settings to keep updates in chat only.
 
 **FIXES**
 

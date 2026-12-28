@@ -10,7 +10,7 @@ Ask the agent to watch a pull request, issue or Actions run. Give it a URL, `own
 
 Updates go to the conversation that started the watch. The transcript shows a short summary. A working agent receives the details at its next step. The server keeps the watches across restarts. It never runs `gh` in place of an unavailable machine.
 
-With [Feed](../feed/) installed, new and existing watches also post the update and GitHub link to the watching session’s feed. Turn off **Post updates to Feed** in GitHub Watch settings to keep updates in the chat.
+Updates stay in chat by default. To share updates from new and existing watches, turn on **Post updates to Feed** in GitHub Watch settings. Each watch posts to its session’s [Feed](../feed/).
 
 ## What triggers an update?
 
