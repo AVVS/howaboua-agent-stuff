@@ -23,7 +23,7 @@ import {
 } from "../contract.ts";
 import type { RoamContext } from "../plugin.ts";
 import { AccessChecker, type FeedCaller } from "./access.ts";
-import { allKnownActors, resolveMutes } from "./actors.ts";
+import { actorMutes, allKnownActors, resolveMutes } from "./actors.ts";
 import { hydratePosts, threadDescendants } from "./hydrate.ts";
 import { readMediaFile } from "./media.ts";
 import {
@@ -35,7 +35,6 @@ import {
 import {
 	BookmarksTable,
 	FollowsTable,
-	MutesTable,
 	NotificationsTable,
 	PostsTable,
 } from "./tables.ts";
@@ -534,17 +533,14 @@ export async function queryMutes(
 	ctx: RoamContext,
 ): Promise<MuteItem[]> {
 	return env.tx(async (tx) => {
-		const { items } = await tx.page(
-			env.tables.mutes,
-			query(MutesTable)
-				.where((r) => eq(r.actorId, actorId))
-				.orderBy((r) => r.createdAt, "desc"),
-			500,
-		);
-		return items.map((m) => ({
-			targetKind: m.targetKind as MuteItem["targetKind"],
-			targetId: m.targetId,
-		}));
+		const items: MuteItem[] = [];
+		for await (const m of actorMutes(env, tx, actorId)) {
+			items.push({
+				targetKind: m.targetKind as MuteItem["targetKind"],
+				targetId: m.targetId,
+			});
+		}
+		return items;
 	}, ctx);
 }
 

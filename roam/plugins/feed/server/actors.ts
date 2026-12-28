@@ -304,6 +304,16 @@ export async function allKnownActors(
 	}));
 }
 
+export function actorMutes(env: StoreEnv, tx: Tx, actorId: string) {
+	return tx.rows(
+		env.tables.mutes,
+		query(MutesTable)
+			.where((r) => eq(r.actorId, actorId))
+			.orderBy((r) => r.createdAt, "desc")
+			.orderBy((r) => r.key, "desc"),
+	);
+}
+
 export async function resolveMutes(
 	env: StoreEnv,
 	tx: Tx,
@@ -313,17 +323,10 @@ export async function resolveMutes(
 	tags: Set<string>;
 	workspaces: Set<string>;
 }> {
-	const { items } = await tx.page(
-		env.tables.mutes,
-		query(MutesTable)
-			.where((r) => eq(r.actorId, actorId))
-			.orderBy((r) => r.createdAt, "desc"),
-		500,
-	);
 	const actors = new Set<string>();
 	const tags = new Set<string>();
 	const workspaces = new Set<string>();
-	for (const m of items) {
+	for await (const m of actorMutes(env, tx, actorId)) {
 		if (m.targetKind === "actor") actors.add(m.targetId);
 		else if (m.targetKind === "tag") tags.add(m.targetId.toLowerCase());
 		else if (m.targetKind === "workspace") workspaces.add(m.targetId);
