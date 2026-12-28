@@ -24,7 +24,7 @@ import {
 import type { RoamContext } from "../plugin.ts";
 import { AccessChecker, type FeedCaller } from "./access.ts";
 import { allKnownActors, resolveMutes } from "./actors.ts";
-import { hydratePosts } from "./hydrate.ts";
+import { hydratePosts, threadDescendants } from "./hydrate.ts";
 import { readMediaFile } from "./media.ts";
 import {
 	comparePostOrder,
@@ -208,17 +208,10 @@ export async function queryThread(
 			cur = p.replyTo;
 		}
 		const rootId = target.rootId || target.id;
-		const descendants = await tx.page(
-			env.tables.posts,
-			query(PostsTable)
-				.where((r) => and(eq(r.rootId, rootId), eq(r.deleted, false)))
-				.orderBy((r) => r.createdAt, "asc"),
-			500,
-		);
 		return {
 			target,
 			parents,
-			replies: descendants.items as PostRow[],
+			replies: await threadDescendants(env, tx, rootId),
 			ancestorIds: seen,
 		};
 	}, ctx);
@@ -246,7 +239,7 @@ export async function queryThread(
 		for (const child of byParent.get(parentId) ?? []) {
 			if (visited.has(child.id)) continue;
 			visited.add(child.id);
-			visibleReplies.push(child);
+			if (!child.deleted) visibleReplies.push(child);
 			walk(child.id);
 		}
 	};

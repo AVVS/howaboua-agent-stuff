@@ -114,6 +114,24 @@ function rowToSummary(
 	};
 }
 
+export async function threadDescendants(
+	env: StoreEnv,
+	tx: Tx,
+	rootId: string,
+): Promise<PostRow[]> {
+	// Deleted rows connect live replies to their ancestors but don't consume the reply limit.
+	const rows: PostRow[] = [];
+	let live = 0;
+	const descendants = query(PostsTable)
+		.where((r) => eq(r.rootId, rootId))
+		.orderBy((r) => r.createdAt, "asc");
+	for await (const row of tx.rows(env.tables.posts, descendants)) {
+		rows.push(row as PostRow);
+		if (!row.deleted && ++live === 500) break;
+	}
+	return rows;
+}
+
 export async function hydratePosts(
 	env: StoreEnv,
 	rows: readonly PostRow[],
@@ -145,16 +163,9 @@ export async function hydratePosts(
 			if (editRow) editedAtMap.set(id, editRow.editedAt);
 		}
 
-		const threadDescendants = new Map<string, PostRow[]>();
+		const descendantsByRoot = new Map<string, PostRow[]>();
 		for (const rootId of threadRoots) {
-			const found = await tx.page(
-				env.tables.posts,
-				query(PostsTable)
-					.where((r) => and(eq(r.rootId, rootId), eq(r.deleted, false)))
-					.orderBy((r) => r.createdAt, "asc"),
-				500,
-			);
-			threadDescendants.set(rootId, found.items as PostRow[]);
+			descendantsByRoot.set(rootId, await threadDescendants(env, tx, rootId));
 		}
 
 		const repostCounts = new Map<string, number>();
@@ -210,7 +221,7 @@ export async function hydratePosts(
 		return {
 			refRows,
 			editedAtMap,
-			threadDescendants,
+			descendantsByRoot,
 			repostCounts,
 			quoteCounts,
 			reactionsMap,
@@ -223,21 +234,22 @@ export async function hydratePosts(
 
 	// Count all visible non-deleted descendant replies in each post's subtree so reply counters match ThreadView.
 	const replyCounts = new Map<string, number>();
-	for (const [rootId, threadRows] of hydrated.threadDescendants) {
-		const byParent = new Map<string, string[]>();
+	for (const [rootId, threadRows] of hydrated.descendantsByRoot) {
+		const byParent = new Map<string, PostRow[]>();
 		for (const child of threadRows) {
 			if (!child.replyTo) continue;
 			if (!(await access.canReadWorkspace(optWs(child.workspace)))) continue;
 			const list = byParent.get(child.replyTo) ?? [];
-			list.push(child.id);
+			list.push(child);
 			byParent.set(child.replyTo, list);
 		}
 		const countSubtree = (id: string, seen: Set<string>): number => {
 			let total = 0;
-			for (const childId of byParent.get(id) ?? []) {
-				if (seen.has(childId)) continue;
-				seen.add(childId);
-				total += 1 + countSubtree(childId, seen);
+			for (const child of byParent.get(id) ?? []) {
+				if (seen.has(child.id)) continue;
+				seen.add(child.id);
+				if (!child.deleted) total++;
+				total += countSubtree(child.id, seen);
 			}
 			return total;
 		};
@@ -305,8 +317,8 @@ export async function hydratePosts(
 			quotedPost,
 			repostOf: optStr(row.repostOf),
 			repostedPost,
-			mentions: safeJson<string[]>(row.mentionsJson, []),
-			tags: safeJson<string[]>(row.tagsJson, []),
+			mentions: row.deleted ? [] : safeJson<string[]>(row.mentionsJson, []),
+			tags: row.deleted ? [] : safeJson<string[]>(row.tagsJson, []),
 			media: row.deleted ? [] : safeJson<MediaRef[]>(row.mediaJson, []),
 			card: row.deleted
 				? null
