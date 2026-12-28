@@ -104,7 +104,7 @@ function GitHubWatchSettings({
 					})}
 				/>
 				<SwitchRow
-					checked={postToFeed ?? true}
+					checked={postToFeed ?? false}
 					description={t("postToFeedLine")}
 					label={t("postToFeed")}
 					{...(configure && {

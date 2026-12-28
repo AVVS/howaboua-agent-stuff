@@ -38,7 +38,7 @@ const defaults = {
 	enabled: true,
 	repoFilter: "",
 	ghHost: DEFAULT_GH_HOST,
-	postToFeed: true,
+	postToFeed: false,
 };
 const SettingsValue = githubWatchPlugin.thingValue(
 	GitHubWatchSettingsKind,
