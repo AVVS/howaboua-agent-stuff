@@ -48,6 +48,20 @@ import {
 	type StoreEnv,
 } from "./types.ts";
 
+const newestPosts = query(PostsTable)
+	.where((r) => eq(r.deleted, false))
+	.orderBy((r) => r.createdAt, "desc")
+	.orderBy((r) => r.id, "desc");
+
+function postsBefore(before?: string) {
+	const cursor = decodeCursor(before);
+	if (!cursor) return newestPosts;
+	const at = epochOf(cursor.createdAt);
+	return newestPosts.where((r) =>
+		or(lt(r.createdAt, at), and(eq(r.createdAt, at), lt(r.id, cursor.id))),
+	);
+}
+
 function isMuted(
 	row: PostRow,
 	mutes: Awaited<ReturnType<typeof resolveMutes>>,
@@ -106,7 +120,6 @@ export async function queryTimeline(
 	ctx: RoamContext,
 ) {
 	const limit = Math.min(args.limit ?? DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT);
-	const cursor = decodeCursor(args.before);
 	const access = new AccessChecker(caller, env.runtime(), ctx);
 
 	if (args.tab === "project" && args.workspace) {
@@ -115,13 +128,9 @@ export async function queryTimeline(
 		}
 	}
 
-	const newest = query(PostsTable)
-		.where((r) => eq(r.deleted, false))
-		.orderBy((r) => r.createdAt, "desc")
-		.orderBy((r) => r.id, "desc");
 	const { latestAt, mutes, followSet } = await env.tx(async (tx) => {
 		// latestAt tracks the whole feed, independent of the page and tab.
-		const head = await tx.page(env.tables.posts, newest, 1);
+		const head = await tx.page(env.tables.posts, newestPosts, 1);
 		const mutes = await resolveMutes(env, tx, viewerId);
 		const followSet = new Set<string>();
 		if (args.tab === "following") {
@@ -142,13 +151,7 @@ export async function queryTimeline(
 	if (args.tab === "following" && !followSet.size) {
 		return { posts: [], nextCursor: null, latestAt };
 	}
-	let candidates = newest;
-	if (cursor) {
-		const at = epochOf(cursor.createdAt);
-		candidates = candidates.where((r) =>
-			or(lt(r.createdAt, at), and(eq(r.createdAt, at), lt(r.id, cursor.id))),
-		);
-	}
+	let candidates = postsBefore(args.before);
 	if (!args.includeReplies) {
 		candidates = candidates.where((r) => eq(r.replyTo, ""));
 	}
@@ -312,25 +315,8 @@ export async function querySearch(
 ) {
 	const needle = args.query.trim().toLowerCase();
 	const limit = Math.min(args.limit ?? DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT);
-	const cursor = decodeCursor(args.before);
 	const access = new AccessChecker(caller, env.runtime(), ctx);
-
-	const [allActors, rawPosts] = await Promise.all([
-		allKnownActors(env, viewerId, ctx),
-		env.tx(
-			async (tx) =>
-				(
-					await tx.page(
-						env.tables.posts,
-						query(PostsTable)
-							.where((r) => eq(r.deleted, false))
-							.orderBy((r) => r.createdAt, "desc"),
-						SCAN_CAP,
-					)
-				).items as PostRow[],
-			ctx,
-		),
-	]);
+	const allActors = await allKnownActors(env, viewerId, ctx);
 
 	const matchedActors = needle
 		? allActors.filter(
@@ -342,8 +328,10 @@ export async function querySearch(
 		: allActors;
 
 	const matchedPosts: PostRow[] = [];
-	for (const row of rawPosts) {
-		if (cursor && !isBeforeCursor(row, cursor)) continue;
+	for await (const row of env.tables.posts.rows(
+		postsBefore(args.before),
+		ctx,
+	)) {
 		if (needle) {
 			const haystack =
 				`${row.text} ${row.tagsJson} ${row.mentionsJson} ${row.authorJson}`.toLowerCase();
