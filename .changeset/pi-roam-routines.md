@@ -9,5 +9,6 @@
 
 **FIXES**
 
+- The script guide distinguishes posting in chat from optional Feed delivery.
 - A routine waiting in your Inbox can’t change under you. Pending and declined suggestions can no longer run on a schedule or through **Run now**.
 - If a saved script loses access to its original Code Mode, the routine tells you how to restore it. A script error during setup no longer risks running the script twice.

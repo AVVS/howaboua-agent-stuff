@@ -24,6 +24,7 @@
 
 **FIXES**
 
+- Bot instructions no longer assume every tool for sharing work is available.
 - Bots now give threads room to work and ask for the result or anything that needs a decision, not progress updates. They report back to the bot that asked, even when the work finishes later.
 - Subagents and threads no longer take on the bot's identity or its own instructions and skills. Your rules and permissions still apply.
 - When an agent writes a bot directly and then sums up in its own chat, the bot no longer gets a second turn for the same news.

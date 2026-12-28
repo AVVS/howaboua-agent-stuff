@@ -14,5 +14,6 @@
 
 **FIXES**
 
+- Card instructions no longer send agents to a separate tool for games and standalone pages.
 - The agent can recover the card instructions if it missed them the first time.
 - Cards no longer get rejected for adding a unit such as “kg” to a value from a list.

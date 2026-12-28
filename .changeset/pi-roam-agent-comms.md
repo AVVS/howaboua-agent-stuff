@@ -18,6 +18,7 @@
 
 **FIXES**
 
+- Agents no longer get directions to use unavailable handoff or history tools.
 - After you stop a swarm, you can start another from the Swarm pane.
 - Agents in branches no longer expect access to other agents’ notes and history.
 - Agents can tell whether the Board has posts and which thread to follow when you delegate work.

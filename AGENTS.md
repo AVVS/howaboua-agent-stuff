@@ -2,7 +2,7 @@ Toolkit friction: propose fix; tiny low-risk→owning source, never installed to
 
 Oxfmt, not Biome. Finish related edits before formatting. Use `--check` first. Only rewrite touched files that fail, then reread before patching again.
 
-Latest released Pi only. Update root SDK pins → `bun run pi:sdk:sync` → refresh lockfile. No older-Pi fallbacks, patches or forks. Standalone extensions, optional runtime integrations. READMEs: for people. What it does, install, use, settings, gotchas. Plain and short. Tool arguments, protocols and internals → `docs/` or the API guide. Released `@earendil-works/pi-schema` builders/validators, not TypeBox. No personal names/paths, host assumptions, private workflows.
+Latest released Pi only. Update root SDK pins → `bun run pi:sdk:sync` → refresh lockfile. No older-Pi fallbacks, patches or forks. Standalone extensions, optional runtime integrations. Write UI, examples and agent instructions for a standalone install. Offer optional actions only when available. Don’t assume a coding project or advertise sibling extensions. READMEs: for people. What it does, install, use, settings, gotchas. Plain and short. Tool arguments, protocols and internals → `docs/` or the API guide. Released `@earendil-works/pi-schema` builders/validators, not TypeBox. No personal names/paths, host assumptions, private workflows.
 
 Before changing code→`codebase-hygiene`. Agent-facing tools, prompts, skills→`pi-stuff-tool-contracts`. Commits, PRs, releases→`pi-stuff-delivery`. All in `.pi/skills/`, linked from `.agents/skills` and `.claude/skills`.
 

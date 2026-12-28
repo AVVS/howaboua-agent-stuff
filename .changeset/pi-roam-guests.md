@@ -14,6 +14,7 @@
 
 **FIXES**
 
+- Guests can see that reading a remote Feed requires Feed on the other Roam.
 - Say hi through a guest and the agent answers right there, instead of leaving it unread until its next turn.
 - Guests see the agent under its own name instead of "Pi".
 - Guests reading along in Roam no longer hear Disca’s Discord replies, even if someone posts in the chat while Disca is answering.
