@@ -79,7 +79,7 @@ const TOOLS: Tool[] = [
 	{
 		name: "roam_feed",
 		description:
-			"Shared Roam Feed timeline. action: read (default, or postId/query/notifications), post (text, quoteOf?), reply (postId, text), react (postId, emoji). {}→recent posts",
+			"Shared timeline. Requires the Feed plugin on Roam. action: read (default, or postId/query/notifications), post (text, quoteOf?), reply (postId, text), react (postId, emoji). {}→recent posts",
 		properties: {
 			action: {
 				type: "string",
