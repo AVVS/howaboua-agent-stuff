@@ -9,7 +9,7 @@ import { failed } from "../tool-copy.ts";
 
 const MAX_REPORTS = 3;
 
-/** One run on the session's worker. A second failure in a row reaches the agent, so a broken routine is never just quiet. */
+/** Alert the owning agent once per failure streak, even for a one-shot. */
 export function runRoutine(
 	routine: Routine,
 	slot: string,
@@ -92,17 +92,22 @@ export function runRoutine(
 				}
 			}
 		}
-		if (outcome.ending === "failed" && failures > 0) {
-			const control = await root.get(SessionControl, { session });
-			await control.send(
-				{
-					text: failed(name, outcome.text),
-					author: author(name),
-					requestId: `${request}:failed`,
-					whenBusy: "followUp",
-				},
-				root,
-			);
+		if (outcome.ending === "failed" && failures === 0) {
+			try {
+				const control = await root.get(SessionControl, { session });
+				await control.send(
+					{
+						text: failed(name, outcome.text),
+						author: author(name),
+						requestId: `${request}:failed`,
+						whenBusy: "followUp",
+					},
+					root,
+				);
+			} catch (error) {
+				root.abortSignal?.throwIfAborted();
+				reportError(`routines: failure alert failed for ${name}`, error, root);
+			}
 		}
 		return outcome;
 	}, ctx);

@@ -4,7 +4,6 @@ import {
 	arr,
 	bool,
 	epochNow,
-	epochOf,
 	eq,
 	gt,
 	invalid,
@@ -43,7 +42,6 @@ import { Alarm } from "./timer.ts";
 const MAX_ROUTINES = 50;
 const MAX_SUGGESTIONS = 3;
 const MAX_AT_ONCE = 8;
-const RETRY_MS = 5 * 60_000;
 
 export const RoutineStore = routinesPlugin.local("store", {
 	version: 1,
@@ -153,7 +151,6 @@ export function serveStore(
 				// Run by hand after it was done: it stays done.
 				const over = done || row.nextAt === NEVER;
 				const next = over ? NEVER : following(rest, row.anchor, at);
-				const retry = epochOf(at + RETRY_MS);
 				// Saved again meanwhile: that already set what comes next.
 				const same = row.nextAt === before.nextAt;
 				tx.update(
@@ -161,16 +158,7 @@ export function serveStore(
 					{ id: row.id },
 					{
 						failures,
-						// One retry, in case the network was away. Then it waits for a fix.
-						...(failures > 1 ? { paused: true } : {}),
-						...(same
-							? {
-									nextAt:
-										failures === 1 && !over && (next === NEVER || next > retry)
-											? retry
-											: next,
-								}
-							: {}),
+						...(same ? { nextAt: next } : {}),
 						rest: JSON.stringify({
 							...rest,
 							...(memory === undefined || !same ? {} : { memory }),
