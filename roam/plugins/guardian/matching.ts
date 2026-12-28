@@ -101,8 +101,8 @@ function targetKeyFor(
 			? `semantic:${semantic.action}:${semantic.target}`
 			: `semantic:${semantic.action}:${text}`;
 	}
-	// Exact shell command text only — never prefix match, preventing metacharacter bypass.
-	return runsShell(call.name) ? `shell:${text}` : `tool:${call.name}`;
+	// Exact command/argument text only — a session yes counts only for what the person saw.
+	return runsShell(call.name) ? `shell:${text}` : `tool:${call.name}:${text}`;
 }
 
 function allowanceKeyFor(
