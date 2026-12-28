@@ -80,7 +80,7 @@ export async function describeAgentsActions(
 			slash:
 				"Leading / runs a target command. Own terminal: read or send one slash message per turn, runs after settlement unless aborted; no /quit. Close a finished worker with send /quit",
 			reuse:
-				"Keep each agent until task verified complete; corrections→same agent. Unrelated task→new agent; reviews independent",
+				"Keep each agent until task verified complete; corrections→same agent. Next phase: if the worker offers new_context with the needed role, ask it to switch in place to retain history. Unrelated task→new agent; reviews independent",
 			...(profiles.has("general")
 				? { general: "Only when requested or orchestrating" }
 				: {}),
