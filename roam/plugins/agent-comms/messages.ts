@@ -129,5 +129,7 @@ export const messages = commsPlugin.messages({
 		replayPlay: "Replay",
 		replayPause: "Pause",
 		replayPosition: "Replay position",
+		decline: "Decline",
+		answerPlaceholder: "Your answer…",
 	},
 });

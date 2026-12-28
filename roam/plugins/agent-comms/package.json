@@ -30,6 +30,7 @@
     "*.tsx",
     "*.css",
     "board",
+    "docs",
     "notes",
     "swarm",
     "shared",

@@ -6,6 +6,7 @@ import {
 	DraftIcon,
 	GroupIcon,
 	ForumIcon,
+	requestForm,
 	thingPage,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
@@ -17,7 +18,7 @@ import {
 	type TextSourceProps,
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect } from "react";
-import { CommsSettingsKind } from "./contract.ts";
+import { CommsSettingsKind, SwarmNeedRequest } from "./contract.ts";
 import {
 	NotesPane,
 	BoardPane,
@@ -40,6 +41,7 @@ import {
 import styles from "./notices.module.css";
 import { commsPlugin } from "./plugin.ts";
 import { CommsSettingsMake, CommsSettingsPanel } from "./settings.tsx";
+import { SwarmNeedDescription, SwarmNeedForm } from "./swarm/need-request.tsx";
 import { SwarmPaneView } from "./swarm/swarm-pane.tsx";
 import { registerSaveMarker } from "./notes/save-marker.tsx";
 
@@ -95,6 +97,11 @@ export default defineFacet((_host, self) => {
 		make: { component: CommsSettingsMake },
 		settings: { component: CommsSettingsPanel },
 		hiddenLine: messages.message("hiddenLine"),
+	});
+	requestForm(self, SwarmNeedRequest, SwarmNeedForm, {
+		title: messages.message("needsYou"),
+		icon: GroupIcon,
+		description: SwarmNeedDescription,
 	});
 
 	self.contribute(SessionParts, [

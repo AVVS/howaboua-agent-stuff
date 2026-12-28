@@ -2,12 +2,15 @@
 // Outside active /swarm sessions, `needs_user` and `SWARM_GUIDANCE` are never registered or discoverable.
 
 import {
+	agentTool,
 	type Context,
 	contribute,
 	defineFacet,
 	forbidden,
 	invalid,
+	obj,
 	type SessionId,
+	unknown,
 	until,
 	untilAborted,
 	withTicks,
@@ -28,6 +31,7 @@ import {
 import {
 	againAll,
 	againWhen,
+	defineTool,
 	HarnessPlugins,
 	type HarnessTool,
 	type HeldThing,
@@ -36,6 +40,7 @@ import {
 	SessionSettings,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { jsonResult } from "./result.ts";
 import {
 	BOARD_TOOL,
 	createBoardNoticeHook,
@@ -123,8 +128,17 @@ export default defineFacet((host, self) => {
 			: undefined;
 	const inEffect = (thing: string) => thing === effective?.thing;
 	const swarmStartBlocker = (id: ConversationId) => {
-		if (settings()?.disabled.value.includes("board") !== false)
-			return "Enable Board in Comms settings before starting a swarm.";
+		const use = settings();
+		if (!use || use.disabled.value.includes("board")) {
+			const nextDisabled = (use?.disabled.value ?? []).filter(
+				(name) => name !== "board",
+			);
+			return (
+				'Board is switched off in Comms settings. Request enabling it via pi__things__workspace__request with kind "howaboua.comms.settings" and prefill ' +
+				JSON.stringify({ input: { disabled: nextDisabled } }) +
+				"."
+			);
+		}
 		if (id !== mainConversation)
 			return "Start the swarm in the main conversation. Subagent reports go there.";
 		return undefined;
@@ -244,7 +258,12 @@ export default defineFacet((host, self) => {
 		sharedAgents,
 	);
 	const contextRemainingTool = createContextRemainingTool();
-	const needsUserTool = createNeedsUserTool(boardIdOf, agents, bumpRevision);
+	const needsUserTool = createNeedsUserTool(
+		boardIdOf,
+		() => currentSession,
+		agents,
+		bumpRevision,
+	);
 	contribute(host, commsPlugin.id("pcc-tools"), (part) => {
 		part.contribute(PccToolPresentation, {
 			[NOTES_TOOL]: { alias: "notes", exposure: "direct" },
@@ -350,9 +369,45 @@ export default defineFacet((host, self) => {
 				: []),
 			boardTool,
 		].filter((tool) => !disabled.includes(SWITCH_OF[tool.name]!));
-		const tools: HarnessTool[] = baseTools.map((tool) =>
-			guarded(tool, nearest, inEffect),
-		);
+		const configTool = defineTool({
+			name: agentTool(CommsSettingsKind.name, "config"),
+			description:
+				"Read effective Comms settings (active tools, rollover policy, notes options, and whether a swarm is active).",
+			parameters: obj({}),
+			structuredOutputSchema: unknown(),
+			replay: "safe",
+			execute: async () => {
+				const off = [...use.disabled.value];
+				return jsonResult({
+					thing: nearest.thing,
+					name: nearest.ref.name.value,
+					disabled: off,
+					tools: {
+						notes: !off.includes("notes"),
+						history: !off.includes("history"),
+						newContext:
+							!off.includes("new-context") &&
+							!off.includes("notes") &&
+							use.newWindowRequests.value !== "off",
+						board: !off.includes("board"),
+					},
+					taskBoundaryReminderTokens: use.taskBoundaryReminderTokens.value,
+					idleRolloverMinutes: use.idleRolloverMinutes.value,
+					rolloverTail: use.rolloverTail.value,
+					newWindowRequests: use.newWindowRequests.value,
+					normalCompaction: use.normalCompaction.value,
+					taskCompletionRollover: use.taskCompletionRollover.value,
+					rankedHistorySearch: use.rankedHistorySearch.value,
+					noteSaveMarkers: use.noteSaveMarkers.value,
+					shareSubagentContext: use.shareSubagentContext.value,
+					swarmActive: isSwarmActive,
+				});
+			},
+		});
+		const tools: HarnessTool[] = [
+			guarded(configTool, nearest, inEffect),
+			...baseTools.map((tool) => guarded(tool, nearest, inEffect)),
+		];
 		const prompt = [
 			...(!disabled.includes("notes") ? [notesSection] : []),
 			...(!disabled.includes("board")
@@ -638,6 +693,20 @@ export default defineFacet((host, self) => {
 					const active = await hasActiveSwarm(open.durable, ctx);
 					setSwarm(active);
 					bumpRevision();
+					return null;
+				},
+				resolveSwarmNeed: async ({ id }, ctx) => {
+					const open = await openHarness(ctx);
+					const boardId = boardIdOf();
+					const changed = await open.durable.commit(async (tx) => {
+						const swarm = (await tx.doc(SwarmDoc)).swarms[boardId];
+						if (!swarm?.needs?.length) return false;
+						const next = swarm.needs.filter((need) => need.id !== id);
+						if (next.length === swarm.needs.length) return false;
+						swarm.needs = next;
+						return true;
+					}, ctx);
+					if (changed) bumpRevision();
 					return null;
 				},
 			};

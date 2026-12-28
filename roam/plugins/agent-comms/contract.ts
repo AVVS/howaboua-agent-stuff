@@ -12,6 +12,7 @@ import {
 	obj,
 	oneOf,
 	opt,
+	participant,
 	Session,
 	SessionId,
 	type Static,
@@ -191,9 +192,30 @@ export const NoteDetail = obj({
 export type NoteDetail = Static<typeof NoteDetail>;
 
 /** Something only the user can settle for the swarm. */
-const SwarmNeedSchema = obj({ id: str(), title: str(), why: opt(str()) });
+const SwarmNeedSchema = obj({
+	id: str(),
+	title: str(),
+	why: opt(str()),
+	request: opt(str()),
+});
 
 export type SwarmNeed = Static<typeof SwarmNeedSchema>;
+
+/** Inbox request raised when an active swarm calls `needs_user`. */
+export const SwarmNeedRequest = commsPlugin.request("swarm-need", {
+	version: 1,
+	input: obj({
+		session: SessionId,
+		needId: str(),
+		title: str({ max: 200 }),
+		why: opt(str({ max: 600 })),
+	}),
+	answer: obj({ text: str({ min: 1, max: 4000 }) }),
+	raisedBy: "agents",
+	workerRaise: true,
+	answeredBy: { atLeast: participant },
+	describe: ({ title }) => title,
+});
 
 /** A swarm as its pane reads it. `posts` holds those after the asked one, the rest is whole. */
 const SwarmSnapshotSchema = obj({
@@ -274,7 +296,7 @@ const BoardTarget = union([
 
 /** Worker-served remote for Comms panes. */
 export const CommsSession = commsPlugin.remote("session", {
-	version: 2,
+	version: 3,
 	params: { session: SessionId },
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),
@@ -338,6 +360,7 @@ export const CommsSession = commsPlugin.remote("session", {
 			nul(),
 		),
 		stopSwarm: method(obj({}), nul()),
+		resolveSwarmNeed: method(obj({ id: str({ min: 1, max: 40 }) }), nul()),
 	},
 	ticks: {
 		configure: { gives: ["changeBoardStatus"] },
@@ -360,6 +383,7 @@ export const CommsSession = commsPlugin.remote("session", {
 				"deleteNote",
 				"startSwarm",
 				"stopSwarm",
+				"resolveSwarmNeed",
 				"followBoard",
 				"publishBoard",
 			],

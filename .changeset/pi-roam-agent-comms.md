@@ -6,7 +6,8 @@
 
 - The Swarm overview tracks completed Board threads automatically. Agents no longer have to report progress separately.
 - The Swarm graph draws who talks to whom. The newest lines light up, and you can replay how it went.
-- What only you can decide waits under **Needs you** in the Swarm pane.
+- What only you can decide now also lands in your **Inbox** as well as under **Needs you** in the Swarm pane.
+- Agents can inspect their active Comms settings (`config`), and starting `/swarm` with Board off guides a prefilled Make request instead of a dead-end error.
 
 **CHANGES**
 

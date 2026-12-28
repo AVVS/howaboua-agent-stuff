@@ -5,6 +5,7 @@ import {
 	checkValue,
 	obj,
 	opt,
+	type SessionId,
 	str,
 	unknown,
 	type Context,
@@ -20,6 +21,7 @@ import {
 	GenerationTask,
 	hook,
 	LiveDoc,
+	raiseAsAgents,
 	section,
 } from "@earendil-works/pi-roam/v1/worker";
 import {
@@ -28,7 +30,7 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { sessionBoardId } from "../board/board-engine.ts";
 import { reader } from "../board/board-view.ts";
-import { CommsSettingsKind } from "../contract.ts";
+import { CommsSettingsKind, SwarmNeedRequest } from "../contract.ts";
 import { jsonResult } from "../result.ts";
 import {
 	type Agents,
@@ -59,16 +61,17 @@ const NeedsUserParameters = obj({
 	resolved: opt(str({ min: 1, max: 40 })),
 });
 
-/** Puts a question in front of the user, or takes one back. Attach only while a swarm runs. */
+/** Puts a question in front of the user in Inbox and the Swarm pane, or takes one back. Attach only while a swarm runs. */
 export function createNeedsUserTool(
 	boardId: () => string,
+	sessionId: () => SessionId | undefined,
 	agents: Agents,
 	onChange: () => void,
 ): HarnessTool {
 	return defineTool({
 		name: NEEDS_USER_TOOL,
 		description:
-			"Ask user for a decision or unblock. title + why→ask. resolved=id→clear. {}→open items",
+			"Ask user in Inbox for a decision or unblock. title + why→ask. resolved=id→clear. {}→open items",
 		parameters: NeedsUserParameters,
 		structuredOutputSchema: unknown(),
 		replay: "unsafe",
@@ -76,7 +79,7 @@ export function createNeedsUserTool(
 		execute: async (input, api, context) => {
 			if (checkValue(NeedsUserParameters, input) !== undefined)
 				throw new Error("Invalid needs_user arguments");
-			const open = await api.commit(async (tx) => {
+			const { open, created } = await api.commit(async (tx) => {
 				const swarm = (await tx.doc(SwarmDoc)).swarms[boardId()];
 				if (!swarm?.active) throw new Error("No active swarm");
 				await joinSwarm(tx, swarm, api.conversationId, agents);
@@ -88,19 +91,62 @@ export function createNeedsUserTool(
 						throw new Error("No open item " + input.resolved);
 					needs = needs.filter((need) => need.id !== input.resolved);
 				}
+				let added: { id: string; title: string; why?: string } | undefined;
 				if (input.title !== undefined) {
 					const last = Math.max(0, ...needs.map((need) => Number(need.id)));
-					needs.push({
+					added = {
 						id: String(last + 1),
 						title: input.title,
 						...(input.why ? { why: input.why } : {}),
-					});
+					};
+					needs.push(added);
 				}
 				swarm.needs = needs.map((need) => ({ ...need }));
-				return needs.map((need) => ({ ...need }));
+				return {
+					open: needs.map((need) => ({ ...need })),
+					created: added,
+				};
 			}, context);
+			let request: string | undefined;
+			if (created) {
+				const session = sessionId();
+				if (session) {
+					try {
+						const receipt = await raiseAsAgents(
+							SwarmNeedRequest,
+							{
+								input: {
+									session,
+									needId: created.id,
+									title: created.title,
+									...(created.why ? { why: created.why } : {}),
+								},
+								why: created.why || created.title,
+							},
+							context,
+						);
+						request = receipt.request;
+						await api.commit(async (tx) => {
+							const swarm = (await tx.doc(SwarmDoc)).swarms[boardId()];
+							const item = swarm?.needs?.find((need) => need.id === created.id);
+							if (item) item.request = receipt.request;
+						}, context);
+					} catch (error) {
+						await api
+							.commit(async (tx) => {
+								const swarm = (await tx.doc(SwarmDoc)).swarms[boardId()];
+								if (swarm?.needs)
+									swarm.needs = swarm.needs.filter(
+										(need) => need.id !== created.id,
+									);
+							}, context)
+							.catch(() => {});
+						throw error;
+					}
+				}
+			}
 			onChange();
-			return jsonResult({ open });
+			return jsonResult({ open, ...(request ? { request } : {}) });
 		},
 	});
 }
