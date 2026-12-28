@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "howaboua.vault",
+	"version": "0.0.0",
+	"title": "Vault",
+	"description": "An Obsidian-style visual knowledge vault in Roam with wikilinks, graph view, daily notes and spatial canvases.",
+	"icon": "neurology",
+	"requires": ["pi.harness", "pi.mentions", "pi.sessions", "pi.transcript"]
+}

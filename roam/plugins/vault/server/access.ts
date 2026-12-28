@@ -1,0 +1,150 @@
+// Server-side workspace ACL checks using Roam's Things.answerOf without waking idle workers.
+import {
+	type CallerKey,
+	type PersonId,
+	type SessionId,
+	until,
+	Workspace,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import {
+	callerKey,
+	type ServerRuntime,
+	Things,
+} from "@earendil-works/pi-roam/v1/server";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import type { RoamContext } from "../plugin.ts";
+
+export type VaultCaller =
+	| {
+			readonly kind: "person";
+			readonly person: PersonId;
+			readonly name: string;
+	  }
+	| { readonly kind: "session"; readonly session: SessionId }
+	| { readonly kind: "server" };
+
+export type SpaceMeta = {
+	readonly name: string;
+	readonly kind: "global" | "project" | "session" | "other";
+};
+
+const personKey = (person: PersonId): CallerKey =>
+	callerKey({ kind: "person", person } as unknown as Parameters<
+		typeof callerKey
+	>[0]);
+
+const sessionKey = (session: SessionId): CallerKey =>
+	callerKey({ kind: "worker", session } as unknown as Parameters<
+		typeof callerKey
+	>[0]);
+
+export function workspaceOfSession(session: SessionId): WorkspaceId {
+	return session as unknown as WorkspaceId;
+}
+
+export function normalizeSpace(raw?: string | null): string {
+	if (!raw) return "";
+	const trimmed = raw.trim();
+	if (!trimmed || trimmed.toLowerCase() === "global") return "";
+	return trimmed;
+}
+
+async function canCallerReadWorkspace(
+	key: CallerKey,
+	workspace: WorkspaceId,
+	runtime: ServerRuntime,
+	ctx: RoamContext,
+): Promise<boolean> {
+	return runtime.host
+		.root(async (root) => {
+			const things = await root.get(Things, {});
+			const answer = await things.answerOf(
+				{ workspace, thing: workspace, callerKey: key },
+				root,
+			);
+			return !!answer?.ticks.length;
+		}, ctx)
+		.catch(() => false);
+}
+
+async function readSpaceMeta(
+	workspace: WorkspaceId,
+	runtime: ServerRuntime,
+	ctx: RoamContext,
+): Promise<SpaceMeta> {
+	return runtime.host
+		.root(async (root) => {
+			const held = await root.get(Workspace, { workspace });
+			const info = await until(held.info, () => true, root);
+			if (!info) return { name: workspace, kind: "other" as const };
+			const kind =
+				info.kind === SessionWorkspace.name
+					? ("session" as const)
+					: info.kind === Project.name
+						? ("project" as const)
+						: ("other" as const);
+			return {
+				name: info.name || workspace,
+				kind,
+			};
+		}, ctx)
+		.catch(() => ({ name: workspace, kind: "other" as const }));
+}
+
+export class AccessChecker {
+	private readonly caller: VaultCaller;
+	private readonly runtime: ServerRuntime;
+	private readonly ctx: RoamContext;
+	private readonly readCache = new Map<string, Promise<boolean>>();
+	private readonly metaCache = new Map<string, Promise<SpaceMeta>>();
+
+	constructor(caller: VaultCaller, runtime: ServerRuntime, ctx: RoamContext) {
+		this.caller = caller;
+		this.runtime = runtime;
+		this.ctx = ctx;
+	}
+
+	canReadSpace(space: string): Promise<boolean> {
+		if (!space) return Promise.resolve(true);
+		if (this.caller.kind === "server") return Promise.resolve(true);
+		if (
+			this.caller.kind === "session" &&
+			workspaceOfSession(this.caller.session) === space
+		) {
+			return Promise.resolve(true);
+		}
+		const hit = this.readCache.get(space);
+		if (hit) return hit;
+		const key =
+			this.caller.kind === "person"
+				? personKey(this.caller.person)
+				: sessionKey(this.caller.session);
+		const work = canCallerReadWorkspace(
+			key,
+			space as WorkspaceId,
+			this.runtime,
+			this.ctx,
+		);
+		this.readCache.set(space, work);
+		return work;
+	}
+
+	spaceMeta(space: string): Promise<SpaceMeta> {
+		if (!space) {
+			return Promise.resolve({ name: "Global", kind: "global" });
+		}
+		const hit = this.metaCache.get(space);
+		if (hit) return hit;
+		const work = readSpaceMeta(space as WorkspaceId, this.runtime, this.ctx);
+		this.metaCache.set(space, work);
+		return work;
+	}
+
+	authorLabel(): string {
+		if (this.caller.kind === "person") return this.caller.name || "Person";
+		if (this.caller.kind === "session") return `session:${this.caller.session}`;
+		return "Vault";
+	}
+}

@@ -1,0 +1,252 @@
+// Main Obsidian-style Vault shell used by the standalone App, Coding sidebar Thing view, and Workspace tab.
+import { Tooltip } from "@earendil-works/elanor-react";
+import {
+	type AppProps,
+	CalendarMonthIcon,
+	ErrorLine,
+	FolderOpenIcon,
+	LanIcon,
+	LayersIcon,
+	NotAvailable,
+	SearchIcon,
+	Settings,
+	type ThingViewProps,
+	UploadFileIcon,
+	useHeld,
+	useMessages,
+	type ViewRoute,
+	type WorkspaceViewProps,
+} from "@earendil-works/pi-roam/v1/web";
+import { useEffect, useState } from "react";
+import { VaultApi, type VaultKind } from "../contract.ts";
+import { messages } from "../messages.ts";
+import { CanvasBoardView, CanvasGalleryView } from "./canvas-view.tsx";
+import {
+	type NewNoteRequest,
+	useVault,
+	VAULT_READ,
+	VaultProvider,
+} from "./context.tsx";
+import { VaultExplorer } from "./explorer.tsx";
+import { GraphCanvas } from "./graph-view.tsx";
+import {
+	ImportExportModal,
+	NewNoteModal,
+	QuickSwitcherModal,
+} from "./modals.tsx";
+import { NoteView } from "./note-view.tsx";
+import { SETTINGS_ROUTE, type VaultRoute } from "./route.ts";
+import styles from "./vault.module.css";
+
+function VaultStage({ route }: { readonly route: VaultRoute }) {
+	const { openNote, openOrCreateLink } = useVault();
+	switch (route.kind) {
+		case "graph":
+			return (
+				<GraphCanvas
+					onCreateGhost={(label) => void openOrCreateLink(label)}
+					onOpenNote={openNote}
+				/>
+			);
+		case "note":
+			return <NoteView key={route.noteId} noteId={route.noteId} />;
+		case "canvases":
+			return <CanvasGalleryView />;
+		case "canvas":
+			return <CanvasBoardView key={route.canvasId} canvasId={route.canvasId} />;
+		case "settings":
+			return null;
+	}
+}
+
+function VaultShellBody({ route }: { readonly route: VaultRoute }) {
+	const { t } = useMessages(messages);
+	const { go, openTodayDaily, openQuickSwitcher, openImportExport } =
+		useVault();
+	const [explorerOpen, setExplorerOpen] = useState(true);
+
+	// Cmd/Ctrl+K or Cmd/Ctrl+O opens Quick Switcher
+	useEffect(() => {
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (
+				(e.metaKey || e.ctrlKey) &&
+				(e.key.toLowerCase() === "k" || e.key.toLowerCase() === "o")
+			) {
+				e.preventDefault();
+				openQuickSwitcher();
+			}
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [openQuickSwitcher]);
+
+	return (
+		<div className={styles["vaultShell"]}>
+			{/* Left Obsidian-style activity ribbon */}
+			<nav aria-label="Vault navigation" className={styles["ribbon"]}>
+				<button
+					aria-label={t("explorer")}
+					aria-pressed={explorerOpen}
+					className={styles["ribbonBtn"]}
+					data-active={explorerOpen ? "true" : undefined}
+					onClick={() => setExplorerOpen((v) => !v)}
+					title={t("explorer")}
+					type="button"
+				>
+					<FolderOpenIcon />
+				</button>
+				<button
+					aria-label={t("graph")}
+					className={styles["ribbonBtn"]}
+					data-active={route.kind === "graph" ? "true" : undefined}
+					onClick={() => go({ kind: "graph" })}
+					title={t("graph")}
+					type="button"
+				>
+					<LanIcon />
+				</button>
+				<button
+					aria-label={t("canvas")}
+					className={styles["ribbonBtn"]}
+					data-active={
+						route.kind === "canvases" || route.kind === "canvas"
+							? "true"
+							: undefined
+					}
+					onClick={() => go({ kind: "canvases" })}
+					title={t("canvas")}
+					type="button"
+				>
+					<LayersIcon />
+				</button>
+				<button
+					aria-label={t("dailyNote")}
+					className={styles["ribbonBtn"]}
+					onClick={() => void openTodayDaily()}
+					title={t("dailyNote")}
+					type="button"
+				>
+					<CalendarMonthIcon />
+				</button>
+				<button
+					aria-label={t("quickSwitcher")}
+					className={styles["ribbonBtn"]}
+					onClick={openQuickSwitcher}
+					title={`${t("quickSwitcher")} (Ctrl/Cmd+K)`}
+					type="button"
+				>
+					<SearchIcon />
+				</button>
+				<div className={styles["ribbonSpacer"]} />
+				<button
+					aria-label={t("importExport")}
+					className={styles["ribbonBtn"]}
+					onClick={openImportExport}
+					title={t("importExport")}
+					type="button"
+				>
+					<UploadFileIcon />
+				</button>
+			</nav>
+
+			{explorerOpen ? <VaultExplorer /> : null}
+
+			<main className={styles["vaultStage"]}>
+				<VaultStage route={route} />
+			</main>
+		</div>
+	);
+}
+
+function VaultExperience({
+	route,
+	initialSpace,
+}: {
+	readonly route: ViewRoute<VaultRoute>;
+	readonly initialSpace?: string;
+}) {
+	const hold = useHeld(VaultApi, {}, VAULT_READ);
+	const [switcherOpen, setSwitcherOpen] = useState(false);
+	const [newNoteReq, setNewNoteReq] = useState<NewNoteRequest | null>(null);
+	const [ioOpen, setIoOpen] = useState(false);
+
+	switch (hold.kind) {
+		case "loading":
+			return null;
+		case "unavailable":
+			return (
+				<div className={styles["fullState"]}>
+					{hold.why ? <ErrorLine text={hold.why} /> : <NotAvailable />}
+				</div>
+			);
+		case "failed":
+			return (
+				<div className={styles["fullState"]}>
+					<ErrorLine text={hold.error} />
+				</div>
+			);
+		case "ready":
+			return (
+				<Tooltip.Provider delay={300}>
+					<VaultProvider
+						apiHeld={hold.held}
+						go={route.go}
+						{...(initialSpace !== undefined ? { initialSpace } : {})}
+						key={initialSpace ?? "__all"}
+						onOpenImportExport={() => setIoOpen(true)}
+						onOpenNewNote={(req) => setNewNoteReq(req ?? {})}
+						onOpenQuickSwitcher={() => setSwitcherOpen(true)}
+						replace={route.replace}
+						route={route.value}
+					>
+						<VaultShellBody route={route.value} />
+						<QuickSwitcherModal
+							onClose={() => setSwitcherOpen(false)}
+							open={switcherOpen}
+						/>
+						<NewNoteModal
+							onClose={() => setNewNoteReq(null)}
+							request={newNoteReq}
+						/>
+						<ImportExportModal onClose={() => setIoOpen(false)} open={ioOpen} />
+					</VaultProvider>
+				</Tooltip.Provider>
+			);
+	}
+}
+
+export function VaultAppView({ focus, route }: AppProps<VaultRoute>) {
+	if (
+		route.value.kind === "settings" &&
+		focus &&
+		(focus.kind === "workspace" || focus.kind === "thing")
+	) {
+		return <Settings target={focus} />;
+	}
+	return <VaultExperience route={route} />;
+}
+
+export function CodingHostedVaultView({
+	route,
+}: ThingViewProps<typeof VaultKind, readonly [], VaultRoute>) {
+	return <VaultExperience route={route} />;
+}
+
+export function ProjectVaultView({
+	workspace,
+}: WorkspaceViewProps<readonly []>) {
+	const [current, setCurrent] = useState<VaultRoute>({ kind: "graph" });
+	const localRoute: ViewRoute<VaultRoute> = {
+		value: current,
+		inner: [],
+		go: (next) => {
+			if (next.kind === SETTINGS_ROUTE.kind) return;
+			setCurrent(next);
+		},
+		replace: (next) => {
+			if (next.kind === SETTINGS_ROUTE.kind) return;
+			setCurrent(next);
+		},
+	};
+	return <VaultExperience initialSpace={workspace} route={localRoute} />;
+}
