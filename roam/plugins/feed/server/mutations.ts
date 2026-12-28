@@ -30,7 +30,7 @@ import {
 import { allKnownActors, createNotification } from "./actors.ts";
 import { hydratePosts, tallyPoll, tallyReactions } from "./hydrate.ts";
 import { storeMediaFile } from "./media.ts";
-import { excerpt, extractMentions, extractTags } from "./parse.ts";
+import { extractMentions, extractTags } from "./parse.ts";
 import { extractFirstUrl, unfurlLink } from "./unfurl.ts";
 import {
 	FollowsTable,
@@ -270,22 +270,7 @@ export async function composePost(
 
 	const liveCtx = env.getLiveCtx();
 	if (wakeTargets.length > 0 && liveCtx) {
-		env.waker.enqueue(
-			wakeTargets,
-			{
-				postId,
-				rootId: row.rootId || postId,
-				authorId: author.id,
-				authorName: author.name,
-				authorHandle: author.handle,
-				authorKind: author.kind,
-				excerpt: excerpt(text, 240),
-				workspace: optWs(row.workspace),
-				depth: row.depth,
-				createdAt: row.createdAt,
-			},
-			liveCtx,
-		);
+		env.waker.enqueue(env, wakeTargets, row, author, liveCtx);
 	}
 
 	const [post] = await hydratePosts(env, [row], author.id, access, ctx);
@@ -433,22 +418,7 @@ export async function editPost(
 		}
 		const liveCtx = env.getLiveCtx();
 		if (wakeTargets.length > 0 && liveCtx) {
-			env.waker.enqueue(
-				wakeTargets,
-				{
-					postId,
-					rootId: updated.rootId || postId,
-					authorId: author.id,
-					authorName: author.name,
-					authorHandle: author.handle,
-					authorKind: author.kind,
-					excerpt: excerpt(text, 240),
-					workspace: targetWorkspace,
-					depth: updated.depth,
-					createdAt: updated.createdAt,
-				},
-				liveCtx,
-			);
+			env.waker.enqueue(env, wakeTargets, updated, author, liveCtx);
 		}
 	}
 
