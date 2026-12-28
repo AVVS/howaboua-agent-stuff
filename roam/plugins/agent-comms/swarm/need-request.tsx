@@ -41,12 +41,12 @@ export function SwarmNeedForm({
 	const submit = async () => {
 		const trimmed = text.trim();
 		if (!trimmed) return;
+		await answer({ text: trimmed });
 		if (send) {
 			await send
 				.resolveSwarmNeed({ id: input.needId }, BACKGROUND_CONTEXT)
 				.catch(() => {});
 		}
-		await answer({ text: trimmed });
 	};
 
 	return (
