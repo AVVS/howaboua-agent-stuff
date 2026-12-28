@@ -247,6 +247,7 @@ export function buildFeedTool(
 					if (res.posts.length) {
 						sections.push(`Posts:\n${res.posts.map(formatPost).join("\n\n")}`);
 					}
+					if (res.nextCursor) sections.push(`nextCursor: ${res.nextCursor}`);
 					return answered(sections.join("\n\n") || "No matches.");
 				}
 
