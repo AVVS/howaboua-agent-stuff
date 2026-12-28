@@ -10,10 +10,15 @@ import {
 	isExternalAgentAuthor,
 } from "../sibling.ts";
 
-interface ObservedMessage {
-	messageId: string;
-	senderName: string;
-	body: string;
+type ObservedMessage = Omit<DiscordContextLine, "kind">;
+
+export function discordReply(message: Message): DiscordContextLine["reply"] {
+	if (message.type !== MessageType.Reply) return;
+	const ref = message.reference;
+	return ref?.messageId &&
+		(!ref.channelId || ref.channelId === message.channelId)
+		? { parentId: ref.messageId }
+		: { missing: "unavailable" };
 }
 
 export interface DiscordMessageContext {
@@ -22,6 +27,7 @@ export interface DiscordMessageContext {
 }
 
 interface DiscordReplyContext {
+	reply: DiscordContextLine["reply"];
 	isReplyToBot: boolean;
 	replyToConnector: boolean;
 	messages: ObservedMessage[];
@@ -38,34 +44,47 @@ export async function readDiscordReplyContext(
 ): Promise<DiscordReplyContext> {
 	const messages: ObservedMessage[] = [];
 	const seen = new Set<string>([message.id]);
-	let reference = message.type === MessageType.Reply ? message.reference : null;
+	const root = { reply: discordReply(message) };
+	let child: Pick<ObservedMessage, "reply"> = root;
 	let isReplyToBot = false;
 	let replyToConnector = false;
 
-	while (reference?.messageId && messages.length < 4) {
+	while (child.reply && "parentId" in child.reply) {
 		replay?.signal?.throwIfAborted();
-		if (reference.channelId && reference.channelId !== message.channelId) break;
-		if (seen.has(reference.messageId)) break;
-		seen.add(reference.messageId);
+		const id = child.reply.parentId;
+		if (messages.length === 4 && !seen.has(id)) {
+			child.reply = { parentId: id, truncated: true };
+			break;
+		}
+		if (seen.has(id)) {
+			child.reply = { missing: "truncated" };
+			break;
+		}
+		seen.add(id);
 		const parent =
-			replay?.page?.get(reference.messageId) ??
+			replay?.page?.get(id) ??
 			(await message.channel.messages
-				.fetch({ message: reference.messageId, cache: false })
+				.fetch({ message: id, cache: false })
 				.catch((error: unknown) => {
-					// A deleted ancestor is normal; a transient replay failure must not lose reply eligibility.
-					if (
-						!replay ||
-						(error instanceof DiscordAPIError && error.code === 10008)
-					)
-						return null;
-					throw error;
+					// Replay retries transient errors so we don't lose reply eligibility.
+					const code =
+						error instanceof DiscordAPIError ? error.code : undefined;
+					if (code === 10008) child.reply = { missing: "deleted" };
+					else if (code === 50001 || code === 50013)
+						child.reply = { missing: "inaccessible" };
+					else if (replay) throw error;
+					else child.reply = { missing: "unavailable" };
+					return null;
 				}));
 		if (
 			!parent ||
+			parent.id !== id ||
 			parent.channelId !== message.channelId ||
 			parent.type === MessageType.ThreadStarterMessage
-		)
+		) {
+			if (parent) child.reply = { missing: "unavailable" };
 			break;
+		}
 		if (messages.length === 0) {
 			replyToConnector =
 				isExternalAgentAuthor(
@@ -76,12 +95,13 @@ export async function readDiscordReplyContext(
 				) && hasExternalAgentMarker(parent.content);
 			isReplyToBot = parent.author.id === botId && !replyToConnector;
 		}
-		messages.push(toObservedMessage(parent, config, botId));
-		reference = parent.type === MessageType.Reply ? parent.reference : null;
+		const observed = toObservedMessage(parent, config, botId);
+		messages.push(observed);
+		child = observed;
 	}
 
 	messages.reverse();
-	return { isReplyToBot, replyToConnector, messages };
+	return { reply: root.reply, isReplyToBot, replyToConnector, messages };
 }
 
 export async function readDiscordMessageContext(
@@ -179,9 +199,8 @@ export function toObservedMessage(
 			: humanizeDiscordText(message, sibling?.content ?? message.content)
 					.replace(/\s+/gu, " ")
 					.trim();
-	const attachments = [...message.attachments.values()]
-		.slice(0, 3)
-		.map((attachment, index) => {
+	const attachments = [...message.attachments.values()].map(
+		(attachment, index) => {
 			const name =
 				sanitizeDiscordLabel(attachment.name || "attachment") || "attachment";
 			const path = findCachedDiscordAttachmentPath(
@@ -196,23 +215,20 @@ export function toObservedMessage(
 					size: attachment.size,
 				},
 			);
-			return path ? `${name} at ${path}` : name;
-		});
-	const body = [
-		text,
-		stickerText(message),
-		attachments.length > 0 ? `[attached: ${attachments.join("; ")}]` : "",
-	]
-		.filter(Boolean)
-		.join(" ");
+			return { name, localPath: path };
+		},
+	);
+	const body = [text, stickerText(message)].filter(Boolean).join(" ");
 	return {
 		messageId: message.id,
 		senderName,
+		reply: discordReply(message),
+		files: attachments,
 		body: truncate(body || "[No text]", 1_000),
 	};
 }
 
 function truncate(value: string, limit: number): string {
 	if (value.length <= limit) return value;
-	return `${value.slice(0, limit - 1).trimEnd()}…`;
+	return `${value.slice(0, limit - 1).trimEnd()}… [truncated]`;
 }

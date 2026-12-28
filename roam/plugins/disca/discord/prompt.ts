@@ -1,4 +1,5 @@
-import type { DiscordInboundTurn } from "./contracts.ts";
+import { existsSync } from "node:fs";
+import type { DiscordContextLine, DiscordInboundTurn } from "./contracts.ts";
 import type { DiscordReaction } from "./inbox/reactions.ts";
 import type { DiscordRoutes } from "./inbox/routes.ts";
 import type { DiscordThreadHeadsUp } from "./inbox/thread-activity.ts";
@@ -7,16 +8,55 @@ const MAX_REACTED = 15;
 
 const QUOTED = 160;
 
-/** Files live in the agent's own folder, so the path from there is enough. */
 function fileLine({
 	name,
 	localPath,
-}: DiscordInboundTurn["attachments"][number]) {
+}: {
+	name: string;
+	localPath?: string | undefined;
+}) {
+	const label = JSON.stringify(name);
+	if (!localPath || !existsSync(localPath)) return "file unavailable: " + label;
 	const inside = localPath.lastIndexOf("/.disca/");
 	const path = inside < 0 ? localPath : localPath.slice(inside + 1);
-	return /\.(?:png|jpe?g|gif|webp)$/iu.test(path)
-		? `file: ${path}`
-		: `file ${JSON.stringify(name)}: ${path}`;
+	return "local file " + label + ": " + path;
+}
+
+function replyLabel(
+	{ reply }: Pick<DiscordContextLine, "reply">,
+	routes: DiscordRoutes,
+) {
+	if (!reply) return "";
+	const target =
+		"missing" in reply
+			? reply.missing
+			: (routes.messageHandlesById.get(reply.parentId) ??
+				(reply.truncated ? "truncated" : "outside context"));
+	const cut =
+		"parentId" in reply && reply.truncated && target !== "truncated"
+			? "; chain truncated"
+			: "";
+	return ` (reply to [${target}]${cut})`;
+}
+
+function contextLines(
+	item: DiscordContextLine,
+	routes: DiscordRoutes,
+	session: boolean,
+) {
+	const handle = routes.messageHandlesById.get(item.messageId);
+	const body =
+		session && item.body.length > QUOTED
+			? item.body.slice(0, QUOTED) + "… [truncated]"
+			: item.body;
+	return [
+		(handle ? "[" + handle + "] " : "") +
+			JSON.stringify(item.senderName) +
+			replyLabel(item, routes) +
+			": " +
+			JSON.stringify(body),
+		...(item.files ?? []).map((file) => "  " + fileLine(file)),
+	];
 }
 
 /** Every message costs this much again in every later turn, so it says who and what and nothing else. */
@@ -27,19 +67,14 @@ export function buildDiscordSessionText(
 	const handle = routes.messageHandlesById.get(turn.replyToMessageId);
 	const who = turn.senderName + (turn.actor === "sibling" ? " (agent)" : "");
 	const lines = [
-		`${handle ? `[${handle}] ` : ""}${who}: ${turn.body || "[No text]"}`,
+		`${handle ? `[${handle}] ` : ""}${who}${replyLabel(turn, routes)}: ${turn.body || "[No text]"}`,
 	];
-	const ancestors = turn.context
-		.filter((item) => item.kind === "reply")
-		.reverse();
-	for (const [index, item] of ancestors.entries()) {
-		const reply = routes.messageHandlesById.get(item.messageId);
-		const body =
-			item.body.length > QUOTED ? item.body.slice(0, QUOTED) + "…" : item.body;
-		const relation = index === 0 ? "in reply to" : "which replied to";
-		lines.push(
-			`  ${relation}: ${reply ? `[${reply}] ` : ""}${item.senderName}: ${body}`,
-		);
+	lines.push(...turn.attachments.map((file) => "  " + fileLine(file)));
+	for (const item of turn.context.toReversed()) {
+		if (item.kind === "reply")
+			lines.push(
+				...contextLines(item, routes, true).map((line) => "  " + line),
+			);
 	}
 	if (turn.interactionPrompt) {
 		lines.push(
@@ -47,7 +82,7 @@ export function buildDiscordSessionText(
 			JSON.stringify(turn.interactionPrompt),
 		);
 	}
-	lines.push(...turn.attachments.map(fileLine));
+
 	return lines.join("\n");
 }
 
@@ -146,16 +181,13 @@ function buildDiscordTurnPrompt(
 	if (turn.context.length > 0) {
 		lines.push("", "Recent context:");
 		for (const item of turn.context) {
-			const handle = routes.messageHandlesById.get(item.messageId);
-			lines.push(
-				`${handle ? `[${handle}] ` : ""}${JSON.stringify(item.senderName)}: ${JSON.stringify(item.body)}`,
-			);
+			lines.push(...contextLines(item, routes, false));
 		}
 	}
 
 	lines.push(
 		"",
-		`${replyHandle ? `[${replyHandle}] ` : ""}message:`,
+		`${replyHandle ? `[${replyHandle}] ` : ""}message${replyLabel(turn, routes)}:`,
 		JSON.stringify(turn.body || "[No text]"),
 	);
 	if (turn.interactionPrompt) {
@@ -169,7 +201,7 @@ function buildDiscordTurnPrompt(
 		for (const [index, attachment] of turn.attachments.entries()) {
 			lines.push(
 				`[a${attachmentOffset + index + 1}] ${JSON.stringify(attachment.name)} · ${JSON.stringify(attachment.contentType || "file")} · ${formatBytes(attachment.size)}`,
-				`path: ${attachment.localPath}`,
+				fileLine(attachment),
 			);
 		}
 	}

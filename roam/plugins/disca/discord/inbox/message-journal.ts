@@ -150,9 +150,9 @@ export class DiscordMessageJournal {
         AND NOT EXISTS (SELECT 1 FROM disca_discord_session_wakes AS wake JOIN disca_discord_turns ON disca_discord_turns.request = wake.request
           WHERE disca_discord_turns.prompt IS NOT NULL AND disca_discord_turns.channel = message.channel AND wake.boundary >= message.seq)
         AND (message.id = ? OR json_extract(message.payload, '$.source.replyToMessageId') = ?
-          OR EXISTS (SELECT 1 FROM json_each(message.payload, '$.source.context')
-            WHERE json_extract(value, '$.messageId') = ?))`)
-			.all(messageId, messageId, messageId);
+          OR json_extract(message.payload, '$.source.reply.parentId') = ? OR EXISTS (SELECT 1 FROM json_each(message.payload, '$.source.context')
+            WHERE json_extract(value, '$.messageId') = ? OR json_extract(value, '$.reply.parentId') = ?))`)
+			.all(messageId, messageId, messageId, messageId, messageId);
 		for (const row of pending) {
 			if (typeof row["id"] !== "string" || typeof row["payload"] !== "string")
 				throw new Error("Invalid Discord journal row.");

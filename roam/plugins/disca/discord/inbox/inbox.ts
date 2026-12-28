@@ -461,6 +461,7 @@ export class DiscordInbox {
 			for (const item of turn.context) {
 				if (item.messageId !== messageId) continue;
 				item.body = body;
+				item.files = attachments;
 				if (siblingName) item.senderName = siblingName;
 			}
 		};
@@ -511,6 +512,16 @@ export class DiscordInbox {
 				return false;
 			const removed = this.queue.removePending(messageId);
 			const forgetQuote = (turn: DiscordInboundTurn) => {
+				for (const node of [turn, ...turn.context]) {
+					if (
+						node.reply &&
+						"parentId" in node.reply &&
+						node.reply.parentId === messageId
+					)
+						node.reply = {
+							missing: kind === "deleted" ? "deleted" : "unavailable",
+						};
+				}
 				turn.context = turn.context.filter(
 					(item) => item.messageId !== messageId,
 				);
@@ -600,9 +611,7 @@ export class DiscordInbox {
 	private retainSessionMessage(turn: DiscordInboundTurn): void {
 		const transcript = {
 			...turn,
-			context: turn.context.filter(
-				(item) => item.kind === "reply" && !this.messages.has(item.messageId),
-			),
+			context: turn.context.filter((item) => item.kind === "reply"),
 		};
 		if (turn.actor === "sibling") {
 			transcript.handles = {

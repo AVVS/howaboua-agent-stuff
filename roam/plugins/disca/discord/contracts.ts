@@ -38,7 +38,13 @@ export type DiscordThreadSeedPost = DiscordSessionMessage & {
 	authoredByAgent?: true;
 };
 
+export type DiscordReply =
+	| { parentId: string; truncated?: true }
+	| { missing: "unavailable" | "deleted" | "inaccessible" | "truncated" };
+
 export interface DiscordContextLine {
+	reply?: DiscordReply | undefined;
+	files?: { name: string; localPath?: string | undefined }[];
 	messageId: string;
 	senderName: string;
 	body: string;
@@ -53,6 +59,7 @@ interface DiscordAttachment {
 }
 
 export interface DiscordInboundTurn {
+	reply?: DiscordReply | undefined;
 	id: string;
 	cause: "ambient" | "directed";
 	wakeReason?: "addressed" | "topic";

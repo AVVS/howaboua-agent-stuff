@@ -296,9 +296,9 @@ export class DiscordWakeQueue {
 	): boolean {
 		const pending = this.db
 			.prepare(`SELECT id, body FROM disca_discord_events WHERE state IN ('ambient', 'queued', 'catchup')
-      AND (id = ? OR EXISTS (SELECT 1 FROM json_each(disca_discord_events.body, '$.context')
-        WHERE json_extract(value, '$.messageId') = ?))`)
-			.all(messageId, messageId);
+      AND (id = ? OR json_extract(disca_discord_events.body, '$.reply.parentId') = ? OR EXISTS (SELECT 1 FROM json_each(disca_discord_events.body, '$.context')
+        WHERE json_extract(value, '$.messageId') = ? OR json_extract(value, '$.reply.parentId') = ?))`)
+			.all(messageId, messageId, messageId, messageId);
 		for (const row of pending) {
 			const turn = decodeTurn(row["body"]);
 			update(turn);

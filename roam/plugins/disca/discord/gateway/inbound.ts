@@ -8,6 +8,7 @@ import {
 	type AttachmentCacheResult,
 } from "./attachments.ts";
 import {
+	discordReply,
 	readDiscordMessageContext,
 	readDiscordReplyContext,
 } from "./context.ts";
@@ -274,6 +275,7 @@ async function normalizeMessage(
 			senderName: name,
 			sourceMessageId: message.id,
 			replyToMessageId: message.id,
+			reply: replies?.reply ?? discordReply(message),
 			body: prepared.body,
 			receivedAt: message.createdAt.toISOString(),
 			context: context?.lines ?? [],

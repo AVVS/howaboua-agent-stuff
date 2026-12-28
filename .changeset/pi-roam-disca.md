@@ -13,5 +13,6 @@
 
 **FIXES**
 
+- Disca can follow Discord replies even when it already saw the original message. Screenshots and other files stay with the message they came from.
 - When a guest or a bot talks to Disca in Roam, the answer stays in Roam instead of landing in your Discord channel.
 - Guests and bots know Disca by name and can call it that way.
