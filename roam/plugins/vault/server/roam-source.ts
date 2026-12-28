@@ -378,6 +378,28 @@ export async function createDocumentNote(
 	};
 }
 
+export async function readDocumentMarkdown(
+	runtime: ServerRuntime,
+	access: AccessChecker,
+	note: NoteRow,
+	ctx: RoamContext,
+): Promise<string> {
+	if (!(await access.canReadThing(note.workspaceId, note.thingId))) {
+		throw invalid("args", "You do not have access to this document");
+	}
+	return runtime.host.root(async (root) => {
+		const docHeld = await root.get(DocumentKind.contract, {
+			workspace: note.workspaceId,
+			thing: note.thingId,
+		});
+		if (!docHeld.readText) {
+			throw invalid("args", "Document cannot be read");
+		}
+		const { markdown } = await docHeld.readText({}, root);
+		return markdown;
+	}, ctx);
+}
+
 export async function writeDocumentNote(
 	runtime: ServerRuntime,
 	access: AccessChecker,

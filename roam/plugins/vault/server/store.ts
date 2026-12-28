@@ -58,6 +58,7 @@ import {
 	type DiscoveredWorkspace,
 	discoverSnapshot,
 	getPiWorkspaceId,
+	readDocumentMarkdown,
 	resolveWorkspaceId,
 	spacePathKey,
 	writeDocumentNote,
@@ -354,8 +355,7 @@ export function serveVaultService(
 		// Persistent stateful Blood WASM index + short-TTL per-caller snapshot cache (zero SQLite).
 		const oxideIndex = new OxideVaultIndex();
 		const snapshots = new Map<string, CallerSnapshot>();
-		let syncedCallerKey = "";
-		let syncedRevision = -1;
+		let syncedSnap: CallerSnapshot | null = null;
 
 		const revisionListeners = new Set<(rev: number) => void>();
 		let revision = 0;
@@ -370,24 +370,19 @@ export function serveVaultService(
 
 		const invalidateAll = () => {
 			snapshots.clear();
-			syncedCallerKey = "";
-			syncedRevision = -1;
+			syncedSnap = null;
 			bumpRevision();
 		};
 
 		const ensureOxideSynced = (snap: CallerSnapshot) => {
-			if (
-				syncedCallerKey === snap.callerKey &&
-				syncedRevision === snap.revision
-			) {
+			if (syncedSnap === snap) {
 				return;
 			}
 			oxideIndex.syncVault(
 				toOxideNotes(snap.notes, snap.spaceNames, snap.decodedMeta),
 				toStoredLinks(snap.links),
 			);
-			syncedCallerKey = snap.callerKey;
-			syncedRevision = snap.revision;
+			syncedSnap = snap;
 		};
 
 		const getSnapshot = async (
@@ -450,8 +445,7 @@ export function serveVaultService(
 				if (oldest !== undefined) snapshots.delete(oldest);
 			}
 			snapshots.set(cKey, snap);
-			syncedCallerKey = cKey;
-			syncedRevision = snap.revision;
+			syncedSnap = snap;
 			return snap;
 		};
 
@@ -567,6 +561,7 @@ export function serveVaultService(
 				} else {
 					found = snap.notes.find((n) => n.path.toLowerCase() === normLower);
 					if (!found) {
+						ensureOxideSynced(snap);
 						const res = oxideIndex.resolveTarget({
 							sourceSpace: "",
 							sourcePath: "",
@@ -764,7 +759,13 @@ export function serveVaultService(
 			async togglePin(caller, id, pinned, ctx) {
 				const { access, found } = await resolveNoteRef(caller, { id }, ctx);
 				if (!found) throw invalid("args", "Note not found");
-				const nextContent = updateFrontmatter(found.content, {
+				const currentMarkdown = await readDocumentMarkdown(
+					runtimeReg.value,
+					access,
+					found,
+					ctx,
+				);
+				const nextContent = updateFrontmatter(currentMarkdown, {
 					pinned: pinned ? "true" : null,
 				});
 				await writeDocumentNote(
@@ -809,15 +810,19 @@ export function serveVaultService(
 				);
 				if (existing.found) {
 					if (opts.append?.trim()) {
+						const currentMarkdown = await readDocumentMarkdown(
+							runtimeReg.value,
+							access,
+							existing.found,
+							ctx,
+						);
 						const sep =
-							existing.found.content && !existing.found.content.endsWith("\n")
-								? "\n"
-								: "";
+							currentMarkdown && !currentMarkdown.endsWith("\n") ? "\n" : "";
 						await writeDocumentNote(
 							runtimeReg.value,
 							access,
 							existing.found,
-							`${existing.found.content}${sep}${opts.append}`,
+							`${currentMarkdown}${sep}${opts.append}`,
 							ctx,
 						);
 						invalidateAll();
@@ -848,6 +853,7 @@ export function serveVaultService(
 					opts.includeConnected ??
 					(scope.kind === "filtered" ? !scope.strict : true);
 
+				ensureOxideSynced(snap);
 				let hits;
 				if (scope.kind === "all") {
 					hits = oxideIndex.search({
@@ -933,6 +939,7 @@ export function serveVaultService(
 					opts.includeConnected ??
 					(scope.kind === "filtered" ? !scope.strict : true);
 
+				ensureOxideSynced(snap);
 				if (opts.centerNoteId || scope.kind === "all") {
 					return mapOxideGraphOut(
 						oxideIndex.buildGraph({
@@ -1048,6 +1055,7 @@ export function serveVaultService(
 				const baseSpace =
 					fromNote?.space ?? (scope.kind === "filtered" ? scope.primary : "");
 				const basePath = fromNote?.path ?? "";
+				ensureOxideSynced(snap);
 				const res = oxideIndex.resolveTarget({
 					sourceSpace: baseSpace,
 					sourcePath: basePath,
@@ -1074,6 +1082,7 @@ export function serveVaultService(
 					? ({ kind: "all" } as const)
 					: resolveSpaceFilter(opts.space, caller, snap.workspaces);
 				await ensureFilteredSpaceAccessible(scope, opts.space, snap, access);
+				ensureOxideSynced(snap);
 				const items = oxideIndex.diagnose({
 					noteId: opts.noteId ?? "",
 					scope:
@@ -1098,6 +1107,7 @@ export function serveVaultService(
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
 				const snap = await getSnapshot(caller, access, ctx);
 				if (!snap.notesById.has(noteId)) return [];
+				ensureOxideSynced(snap);
 				return oxideIndex
 					.unlinkedMentions(noteId, UNRESTRICTED_SCOPE)
 					.map((m) => ({
@@ -1119,6 +1129,13 @@ export function serveVaultService(
 				const target = snap.notesById.get(opts.targetNoteId);
 				if (!source || !target) throw invalid("args", "Note not found");
 
+				const currentMarkdown = await readDocumentMarkdown(
+					runtimeReg.value,
+					access,
+					source,
+					ctx,
+				);
+				ensureOxideSynced(snap);
 				const targetRef = resolveUnambiguousMentionTarget(
 					oxideIndex,
 					source,
@@ -1133,7 +1150,7 @@ export function serveVaultService(
 				}
 
 				const res = oxideLinkMention(
-					source.content,
+					currentMarkdown,
 					opts.line,
 					opts.matchedText,
 					targetRef,
@@ -1168,6 +1185,7 @@ export function serveVaultService(
 							sourceSpace,
 							ctx,
 						);
+				ensureOxideSynced(snap);
 				return oxideIndex
 					.complete({
 						query: opts.query,
@@ -1209,6 +1227,7 @@ export function serveVaultService(
 					(sub.startsWith("^") ? "block" : sub ? "heading" : "none");
 				const cleanSub =
 					subKind === "block" && sub.startsWith("^") ? sub.slice(1) : sub;
+				ensureOxideSynced(snap);
 				const extracted = oxideIndex.extractEmbed({
 					fromNoteId: opts.fromNoteId ?? "",
 					sourceSpace: baseSpace,

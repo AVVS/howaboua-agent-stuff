@@ -37,9 +37,8 @@ export function normalizeNotePath(raw: string): string {
 	}
 	if (parts.length === 0) return "untitled.md";
 	const last = parts[parts.length - 1]!;
-	if (!/\.(md|markdown|txt)$/iu.test(last)) {
-		parts[parts.length - 1] = `${last}.md`;
-	}
+	parts[parts.length - 1] =
+		`${last.replace(/\.(?:md|markdown|txt)$/iu, "") || "untitled"}.md`;
 	return parts.join("/");
 }
 
