@@ -384,6 +384,82 @@ export function actionTool(route: Route, action: unknown) {
 		: undefined;
 }
 
+type SchemaLike = {
+	type?: string;
+	const?: unknown;
+	enum?: unknown[];
+	anyOf?: SchemaLike[];
+	oneOf?: SchemaLike[];
+	properties?: Record<string, SchemaLike>;
+	required?: string[];
+};
+
+function actionLiterals(schema: SchemaLike | undefined): string[] {
+	if (!schema || typeof schema !== "object") return [];
+	if (typeof schema.const === "string") return [schema.const];
+	if (Array.isArray(schema.enum)) {
+		return schema.enum.filter((v): v is string => typeof v === "string");
+	}
+	const branches = schema.anyOf ?? schema.oneOf;
+	if (Array.isArray(branches)) {
+		return branches.flatMap((branch) => actionLiterals(branch));
+	}
+	return [];
+}
+
+function actionVariants(
+	schema: SchemaLike | undefined,
+): Map<string, SchemaLike> | undefined {
+	if (!schema || typeof schema !== "object") return undefined;
+	const branches = schema.oneOf ?? schema.anyOf;
+	if (!Array.isArray(branches) || branches.length === 0) return undefined;
+	const byAction = new Map<string, SchemaLike>();
+	for (const branch of branches) {
+		const names = actionLiterals(branch?.properties?.["action"]);
+		for (const name of names) byAction.set(name, branch);
+	}
+	return byAction.size > 0 ? byAction : undefined;
+}
+
+export function inspectUngroupedAction(
+	route: Route,
+	action: string,
+	references: References,
+):
+	| { readonly ok: true; readonly text: string }
+	| { readonly ok: false; readonly error: string } {
+	const tool = route.members[0]!;
+	const schema = tool.parameters as SchemaLike | undefined;
+	const variants = actionVariants(schema);
+	if (variants) {
+		const match = variants.get(action);
+		if (!match) {
+			return {
+				ok: false,
+				error: `Unknown action ${route.name}.${action}. Actions: ${[...variants.keys()].join(", ")}`,
+			};
+		}
+		const call = `tools.${route.name}(${signature(match)})`;
+		const desc = tool.description ? "\n" + references(tool.description) : "";
+		return { ok: true, text: call + desc };
+	}
+	const actions = actionLiterals(schema?.properties?.["action"]);
+	if (actions.length > 0 && !actions.includes(action)) {
+		return {
+			ok: false,
+			error: `Unknown action ${route.name}.${action}. Actions: ${actions.join(", ")}`,
+		};
+	}
+	const described = describeRoute(route, references);
+	if (actions.length > 0 && !/\{\}/.test(described)) {
+		return {
+			ok: true,
+			text: `${described}\nCall await tools.${route.name}({}) for per-action args.`,
+		};
+	}
+	return { ok: true, text: described };
+}
+
 // Durable validates and reports the registered name. Only translate its
 // diagnostic framing, never rewrite tool output or echo expanded arguments.
 export function callDiagnostic(

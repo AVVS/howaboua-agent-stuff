@@ -37,6 +37,7 @@ import {
 	resolveCall,
 	outline,
 	actionTool,
+	inspectUngroupedAction,
 	cellReferences,
 	describeRoute,
 	describeTool,
@@ -260,14 +261,15 @@ export class CellTools {
 			);
 		const references = cellReferences(this.#public);
 		const route = this.#catalog.get(name);
-		if (action !== undefined) {
-			if (route && !route.grouped) return describeRoute(route, references);
+		if (typeof action === "string") {
+			if (route && !route.grouped) {
+				const inspected = inspectUngroupedAction(route, action, references);
+				if (!inspected.ok) throw Host.fail("Error", inspected.error);
+				return inspected.text;
+			}
 			const tool = route && actionTool(route, action);
 			if (!route || !tool)
-				throw Host.fail(
-					"Error",
-					"Unknown action " + name + "." + String(action),
-				);
+				throw Host.fail("Error", "Unknown action " + name + "." + action);
 			return describeTool(route, tool, references);
 		}
 		const builtin = builtins.find((t) => t.name === name);

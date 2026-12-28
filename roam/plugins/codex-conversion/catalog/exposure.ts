@@ -177,8 +177,12 @@ export function discovery(
 			cellNames(purpose),
 			route.grouped && !!namespace,
 		);
+		const emptyDiscovery =
+			!route.grouped && /\{\}/.test(first.description ?? "");
+		const entry =
+			label && label !== route.name ? route.name + ": " + label : route.name;
 		(route.grouped ? groups : deferred).push(
-			label && label !== route.name ? route.name + ": " + label : route.name,
+			emptyDiscovery ? entry + " ({})" : entry,
 		);
 	}
 	if (allowShell) {
@@ -208,7 +212,7 @@ export function discovery(
 		send && send + " steers the next step.",
 		(spawn || send) && "End your turn for automatic reports; never poll.",
 		peer && peer + " steers across sessions; no report.",
-		"Call known signatures directly. All callable names: text(api()). Search ALL_TOOLS by name or description. Deferred: text(api(name)). Group actions: text(api(group)). Full action contract: text(api(group,action))",
+		"Call known signatures directly. All callable names: text(api()). Search ALL_TOOLS by name or description. Deferred: text(api(name)); tools marked ({})→await tools.NAME({}) for actions+args. Groups: text(api(group)) or text(api(group,action))",
 	]
 		.filter(Boolean)
 		.join("\n");
