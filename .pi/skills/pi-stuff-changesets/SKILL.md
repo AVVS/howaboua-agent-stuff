@@ -3,7 +3,7 @@ name: pi-stuff-changesets
 description: "Read before writing, editing or reviewing a changeset, changelog entry or release note."
 ---
 
-Write for someone who just updated. Compare the package, settings, commands and public API with `origin/main`, not the previous commit. Describe the net result, not the steps along the way.
+Write for someone coming straight from the last release. Check what shipped against `origin/main`, including defaults, commands and public APIs. Describe the difference they’ll notice. Leave out our false starts.
 
 ## Choose a section
 
@@ -14,9 +14,11 @@ Use these labels once each, in this order. Omit empty sections.
 - **CHANGES**: Something they already use behaves differently. This includes defaults, automatic actions, moved controls and replacements that preserve the workflow.
 - **FIXES**: Something that went wrong and no longer does.
 
-A surprise isn’t necessarily a break. A different default or automatic action belongs under CHANGES unless it actually breaks a supported setup. Moving Daybreak from the model list to a toggle is a change. Removing a supported API that scripts depend on is a break. Changing what an agent normally does is not an API break.
+Before writing BREAKING, finish this sentence: “In the last release you could ___; after updating you can’t unless you ___.” If there’s no way back, say what’s lost. Check the old behaviour was supported. Don’t invent a hypothetical script to justify the label.
 
-State non-obvious consequences, such as where an update is shared. Skip obvious costs, usage lessons, implementation details and repeated advice. Use the names people see. Thank contributors by login. Give each outcome one short bullet in one section.
+A replacement that does the same job differently is a change. “Daybreak is now a toggle instead of separate Blue and Red models.” A tool an agent used internally is not automatically a public API.
+
+Trust the reader. Say where GitHub Watch posts updates and how to change it. Don’t explain that tagging a bot can start a turn or that generating a picture uses an image generation. Use the names people see. Thank contributors by login. Give each outcome one short bullet in one section.
 
 ## Example
 
