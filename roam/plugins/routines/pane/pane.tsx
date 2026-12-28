@@ -35,11 +35,13 @@ export function RoutineList({
 	routines,
 	calls,
 	empty,
+	row: Row = RoutineRow,
 	session,
 }: {
 	readonly routines: readonly Routine[];
 	readonly calls: Calls;
 	readonly empty: string;
+	readonly row?: typeof RoutineRow;
 	readonly session?: SessionId;
 }) {
 	const { t } = useMessages(messages);
@@ -52,7 +54,7 @@ export function RoutineList({
 				<section data-routines-group={group} key={group}>
 					<h3 className={styles["group"]}>{t(group)}</h3>
 					{items.map((routine) => (
-						<RoutineRow
+						<Row
 							calls={calls}
 							chat={
 								routine.session === session ? undefined : (

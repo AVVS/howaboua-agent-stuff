@@ -1,5 +1,4 @@
 import { ButtonLink } from "@earendil-works/elanor-react";
-import type { ComponentProps } from "react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	CalendarMonthIcon,
@@ -16,31 +15,19 @@ import { messages } from "./messages.ts";
 import { routinesPlugin } from "./plugin.ts";
 import styles from "./rail.module.css";
 
-function RoutinesRail({
-	root,
-	model,
-}: ComponentProps<CodingRailSection["component"]>) {
+function RoutinesRail({ root }: { readonly root: WorkspaceId }) {
 	const me = useMe();
-	return me?.kind === "person" && me.owner ? (
-		<OwnerLink root={root} showsThings={model.thingsShown !== "none"} />
-	) : null;
+	return me?.kind === "person" && me.owner ? <OwnerLink root={root} /> : null;
 }
 
-function OwnerLink({
-	root,
-	showsThings,
-}: {
-	readonly root: WorkspaceId;
-	readonly showsThings: boolean;
-}) {
+function OwnerLink({ root }: { readonly root: WorkspaceId }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const page = usePageView();
 	const listed = useThings(root, { kind: RoutinesKind });
 	if (listed.kind !== "ready") return null;
 	const row = inEffectOf(listed.rows, RoutinesKind.name);
-	// Coding already lists a local thing with a view under Places in Content and All.
-	if (!row || (showsThings && row.from === null)) return null;
+	if (!row) return null;
 	const target = page.kind === "app" ? page.focus : null;
 	const current = target?.kind === "thing" && target.thing === row.thing;
 	return (

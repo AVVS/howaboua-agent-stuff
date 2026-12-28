@@ -18,7 +18,7 @@ type Call = (
 export type Calls = Record<"pause" | "resume" | "run" | "remove", Call>;
 
 const today = () => new Date().toDateString();
-const time = (at: number) =>
+export const time = (at: number) =>
 	new Date(at).toLocaleString(undefined, {
 		hour: "2-digit",
 		minute: "2-digit",
@@ -27,7 +27,7 @@ const time = (at: number) =>
 			: { weekday: "short", month: "short", day: "numeric" }),
 	});
 
-function useOutcome() {
+export function useOutcome() {
 	const { t } = useMessages(messages);
 	return ({ ending, text }: Run) =>
 		ending === "quiet"

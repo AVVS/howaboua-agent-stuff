@@ -10,6 +10,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { type RoutinesKind, RoutinesPage } from "./contract.ts";
 import { messages } from "./messages.ts";
+import { OverviewRow } from "./overview-row.tsx";
 import styles from "./page.module.css";
 import { RoutineList } from "./pane/pane.tsx";
 import type { Calls } from "./pane/routine-row.tsx";
@@ -52,6 +53,7 @@ function OwnerRoutines() {
 			) : (
 				<div className={styles["list"]}>
 					<RoutineList
+						row={OverviewRow}
 						calls={hold.held.plain as Calls}
 						empty={t("emptyAnywhere")}
 						routines={hold.held.data.routines}
