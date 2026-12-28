@@ -54,7 +54,7 @@
     "tsrs": "7.1.0"
   },
   "scripts": {
-    "build:oxide": "cd oxide && blood build oxide.oxide_call --target wasm32-unknown-unknown --emit cdylib --opt z -o oxide.wasm",
+    "build:oxide": "cd oxide && blood build oxide --target wasm32-unknown-unknown --emit cdylib --opt 3 -o oxide.wasm",
     "test:oxide": "cd oxide && blood test --release && blood check && blood lint",
     "format": "oxfmt --write '**/*.{mjs,ts,tsx,json,css}'",
     "format:check": "oxfmt --check '**/*.{mjs,ts,tsx,json,css}'",

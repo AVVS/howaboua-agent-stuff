@@ -43,11 +43,6 @@ export function normalizeNotePath(raw: string): string {
 	return parts.join("/");
 }
 
-export function stemOfPath(path: string): string {
-	const base = path.slice(path.lastIndexOf("/") + 1);
-	return base.replace(/\.(md|markdown|txt)$/iu, "");
-}
-
 function unquote(value: string): string {
 	const trimmed = value.trim();
 	if (
@@ -257,34 +252,6 @@ export function extractHeadings(content: string): ExtractedHeading[] {
 	}
 
 	return headings;
-}
-
-export function buildExcerpt(
-	content: string,
-	query: string,
-	maxLen = 220,
-): string {
-	const fm = parseFrontmatter(content);
-	const text = fm.body.replace(/\s+/g, " ").trim();
-	if (!text) return "";
-	const q = query.trim().toLowerCase();
-	if (!q) return text.slice(0, maxLen) + (text.length > maxLen ? "…" : "");
-	const lower = text.toLowerCase();
-	let idx = lower.indexOf(q);
-	if (idx < 0) {
-		const words = q.split(/\s+/).filter(Boolean);
-		for (const word of words) {
-			const pos = lower.indexOf(word);
-			if (pos >= 0) {
-				idx = pos;
-				break;
-			}
-		}
-	}
-	if (idx < 0) return text.slice(0, maxLen) + (text.length > maxLen ? "…" : "");
-	const start = Math.max(0, idx - 60);
-	const end = Math.min(text.length, start + maxLen);
-	return `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`;
 }
 
 export function applyNoteEdits(

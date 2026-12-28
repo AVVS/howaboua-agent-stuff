@@ -396,16 +396,15 @@ pub fn code_fence_mask(lines: Vec<str>) -> Vec<bool> {
     mask
 }
 
-/// Simple fuzzy/subsequence match score (0 = no match, higher = better).
-pub fn fuzzy_score(query_lower: str, target: str) -> u64 {
+/// Simple fuzzy/subsequence match score when both query and target are already ASCII-lowercased (0 = no match, higher = better).
+pub fn fuzzy_score_lower(query_lower: str, target_lower: str) -> u64 {
     if query_lower.len() == 0 { return 10 }
-    let t_lower: str = to_ascii_lower(target)
-    if t_lower == query_lower { return 120 }
-    if t_lower.starts_with(query_lower) { return 95 }
-    let pos: u64 = find_sub(t_lower, query_lower, 0)
+    if target_lower == query_lower { return 120 }
+    if target_lower.starts_with(query_lower) { return 95 }
+    let pos: u64 = find_sub(target_lower, query_lower, 0)
     if pos != std.u64.MAX {
         if pos == 0 { return 95 }
-        let tb: [u8] = t_lower
+        let tb: [u8] = target_lower
         let prev: u8 = tb[pos - 1]
         if prev == ' ' || prev == '/' || prev == '-' || prev == '_' {
             return 80
@@ -414,7 +413,7 @@ pub fn fuzzy_score(query_lower: str, target: str) -> u64 {
     }
     // Ordered subsequence check
     let qb: [u8] = query_lower
-    let tb: [u8] = t_lower
+    let tb: [u8] = target_lower
     let qi: u64 = 0
     let ti: u64 = 0
     let consecutive: u64 = 0
@@ -433,4 +432,10 @@ pub fn fuzzy_score(query_lower: str, target: str) -> u64 {
         return 25 + best_run * 4
     }
     0
+}
+
+/// Simple fuzzy/subsequence match score (0 = no match, higher = better).
+pub fn fuzzy_score(query_lower: str, target: str) -> u64 {
+    if query_lower.len() == 0 { return 10 }
+    fuzzy_score_lower(query_lower, to_ascii_lower(target))
 }

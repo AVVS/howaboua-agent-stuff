@@ -1,4 +1,10 @@
 // TypeScript WASM bridge for Roam Vault's Blood-compiled Markdown Oxide engine (`oxide.wasm`).
+//
+// Features:
+// - Reusable scratch request/response buffers in WASM linear memory (zero per-call alloc/free)
+// - Direct UTF-8 encoding into WASM memory via `TextEncoder.encodeInto`
+// - Numeric op IDs (`oxide_op_call`, `oxide_index_call`) to avoid double JSON parsing
+// - Persistent stateful `OxideVaultIndex` backed by Blood `std.hot` heap handles
 import { readFileSync } from "node:fs";
 
 interface OxideWasmExports {
@@ -12,9 +18,46 @@ interface OxideWasmExports {
 		outPtr: number,
 		outLen: number,
 	) => number;
+	readonly oxide_op_call: (
+		op: number,
+		reqPtr: number,
+		reqLen: number,
+		outPtr: number,
+		outLen: number,
+	) => number;
+	readonly oxide_index_new: () => bigint;
+	readonly oxide_index_drop: (handle: bigint) => void;
+	readonly oxide_index_call: (
+		handle: bigint,
+		op: number,
+		reqPtr: number,
+		reqLen: number,
+		outPtr: number,
+		outLen: number,
+	) => number;
 }
 
-interface OxidePropPair {
+const OP_PARSE_NOTE = 1;
+const OP_RESOLVE_DAILY = 3;
+const OP_LINK_MENTION = 10;
+
+const IDX_SYNC_VAULT = 101;
+const IDX_UPSERT_NOTE = 102;
+const IDX_REMOVE_NOTE = 103;
+const IDX_SET_LINKS = 104;
+const IDX_SET_NOTE_LINKS = 105;
+const IDX_SET_SPACE_NAMES = 106;
+const IDX_RESOLVE_TARGET = 107;
+const IDX_COMPLETE = 108;
+const IDX_DIAGNOSE = 109;
+const IDX_UNLINKED_MENTIONS = 110;
+const IDX_BUILD_LINKS_BATCH = 111;
+const IDX_BUILD_GRAPH = 112;
+const IDX_EXTRACT_EMBED = 113;
+const IDX_RENAME_LINKS = 114;
+const IDX_SEARCH = 115;
+
+export interface OxidePropPair {
 	readonly key: string;
 	readonly value: string;
 }
@@ -151,74 +194,157 @@ export interface OxideStoredLinkInput {
 	readonly target_label: string;
 }
 
+export interface OxideSpaceScope {
+	readonly restrictSpaces: boolean;
+	readonly allowedSpaces: readonly string[];
+}
+
+export interface OxideIndexEmbedOut {
+	readonly found: boolean;
+	readonly note_id: string;
+	readonly title: string;
+	readonly path: string;
+	readonly space_name: string;
+	readonly markdown: string;
+}
+
+export interface OxideRewrittenNote {
+	readonly note_id: string;
+	readonly content: string;
+}
+
+export interface OxideSearchHit {
+	readonly note_id: string;
+	readonly score: number;
+	readonly excerpt: string;
+}
+
 const ENCODER = new TextEncoder();
 const DECODER = new TextDecoder();
-const INITIAL_OUT_BYTES = 64 * 1024;
+const INITIAL_SCRATCH_BYTES = 64 * 1024;
 
-let cachedExports: OxideWasmExports | undefined;
+interface WasmRuntime {
+	readonly ex: OxideWasmExports;
+	reqPtr: number;
+	reqCap: number;
+	outPtr: number;
+	outCap: number;
+}
 
-function getExports(): OxideWasmExports {
-	if (cachedExports) return cachedExports;
+let cachedRuntime: WasmRuntime | undefined;
+
+function getRuntime(): WasmRuntime {
+	if (cachedRuntime) return cachedRuntime;
 	const wasmUrl = new URL("./oxide.wasm", import.meta.url);
 	const bytes = readFileSync(wasmUrl);
 	const mod = new WebAssembly.Module(bytes);
 	const instance = new WebAssembly.Instance(mod, {});
-	const exports = instance.exports as unknown as OxideWasmExports;
-	exports.__wasm_call_ctors?.();
-	cachedExports = exports;
-	return exports;
-}
-
-function callOxide<T>(payload: Record<string, unknown>): T {
-	const ex = getExports();
-	const reqBytes = ENCODER.encode(JSON.stringify(payload));
-	const reqPtr = ex.blood_alloc(reqBytes.length, 16) >>> 0;
-	if (!reqPtr) throw new Error("Oxide WASM failed to allocate request buffer");
-
-	try {
-		new Uint8Array(ex.memory.buffer, reqPtr, reqBytes.length).set(reqBytes);
-
-		let outCap = INITIAL_OUT_BYTES;
-		for (let attempt = 0; attempt < 2; attempt++) {
-			const allocCap = outCap;
-			const outPtr = ex.blood_alloc(allocCap, 16) >>> 0;
-			if (!outPtr) {
-				throw new Error("Oxide WASM failed to allocate response buffer");
-			}
-			try {
-				const needed =
-					ex.oxide_call(reqPtr, reqBytes.length, outPtr, allocCap) >>> 0;
-				if (needed === 0) {
-					throw new Error("Oxide WASM returned an empty response");
-				}
-				if (needed <= allocCap) {
-					const jsonText = DECODER.decode(
-						new Uint8Array(ex.memory.buffer, outPtr, needed),
-					);
-					const parsed = JSON.parse(jsonText) as T & { error?: string };
-					if (
-						parsed &&
-						typeof parsed === "object" &&
-						"error" in parsed &&
-						typeof parsed.error === "string"
-					) {
-						throw new Error(`Oxide error: ${parsed.error}`);
-					}
-					return parsed;
-				}
-				outCap = needed;
-			} finally {
-				ex.blood_free(outPtr, allocCap);
-			}
-		}
-		throw new Error("Oxide WASM response exceeded retry buffer");
-	} finally {
-		ex.blood_free(reqPtr, reqBytes.length);
+	const ex = instance.exports as unknown as OxideWasmExports;
+	ex.__wasm_call_ctors?.();
+	const reqPtr = ex.blood_alloc(INITIAL_SCRATCH_BYTES, 16) >>> 0;
+	const outPtr = ex.blood_alloc(INITIAL_SCRATCH_BYTES, 16) >>> 0;
+	if (!reqPtr || !outPtr) {
+		throw new Error("Oxide WASM failed to allocate initial scratch buffers");
 	}
+	cachedRuntime = {
+		ex,
+		reqPtr,
+		reqCap: INITIAL_SCRATCH_BYTES,
+		outPtr,
+		outCap: INITIAL_SCRATCH_BYTES,
+	};
+	return cachedRuntime;
 }
+
+function nextPowerCap(needed: number, current: number): number {
+	let cap = Math.max(current, INITIAL_SCRATCH_BYTES);
+	while (cap < needed) cap *= 2;
+	return cap;
+}
+
+function ensureReqBuffer(rt: WasmRuntime, minBytes: number): void {
+	if (minBytes <= rt.reqCap) return;
+	const nextCap = nextPowerCap(minBytes, rt.reqCap);
+	const nextPtr = rt.ex.blood_alloc(nextCap, 16) >>> 0;
+	if (!nextPtr) throw new Error("Oxide WASM failed to grow request buffer");
+	rt.ex.blood_free(rt.reqPtr, rt.reqCap);
+	rt.reqPtr = nextPtr;
+	rt.reqCap = nextCap;
+}
+
+function ensureOutBuffer(rt: WasmRuntime, minBytes: number): void {
+	if (minBytes <= rt.outCap) return;
+	const nextCap = nextPowerCap(minBytes, rt.outCap);
+	const nextPtr = rt.ex.blood_alloc(nextCap, 16) >>> 0;
+	if (!nextPtr) throw new Error("Oxide WASM failed to grow response buffer");
+	rt.ex.blood_free(rt.outPtr, rt.outCap);
+	rt.outPtr = nextPtr;
+	rt.outCap = nextCap;
+}
+
+function encodeRequestIntoScratch(rt: WasmRuntime, json: string): number {
+	// Worst-case UTF-8 expansion is 3 bytes per UTF-16 code unit.
+	const worstBytes = json.length * 3;
+	if (worstBytes <= rt.reqCap) {
+		const dst = new Uint8Array(rt.ex.memory.buffer, rt.reqPtr, rt.reqCap);
+		const res = ENCODER.encodeInto(json, dst);
+		if (res.read === json.length) return res.written;
+	}
+	const encoded = ENCODER.encode(json);
+	ensureReqBuffer(rt, encoded.length);
+	new Uint8Array(rt.ex.memory.buffer, rt.reqPtr, encoded.length).set(encoded);
+	return encoded.length;
+}
+
+function invokeScratch<T>(
+	rt: WasmRuntime,
+	payload: Record<string, unknown>,
+	invoke: (
+		reqPtr: number,
+		reqLen: number,
+		outPtr: number,
+		outCap: number,
+	) => number,
+): T {
+	const json = JSON.stringify(payload);
+	const reqLen = encodeRequestIntoScratch(rt, json);
+
+	for (let attempt = 0; attempt < 2; attempt++) {
+		const needed = invoke(rt.reqPtr, reqLen, rt.outPtr, rt.outCap) >>> 0;
+		if (needed === 0) {
+			throw new Error("Oxide WASM returned an empty response");
+		}
+		if (needed <= rt.outCap) {
+			const jsonText = DECODER.decode(
+				new Uint8Array(rt.ex.memory.buffer, rt.outPtr, needed),
+			);
+			const parsed = JSON.parse(jsonText) as T & { error?: string };
+			if (
+				parsed &&
+				typeof parsed === "object" &&
+				"error" in parsed &&
+				typeof parsed.error === "string"
+			) {
+				throw new Error(`Oxide error: ${parsed.error}`);
+			}
+			return parsed;
+		}
+		ensureOutBuffer(rt, needed);
+	}
+	throw new Error("Oxide WASM response exceeded retry buffer");
+}
+
+function callOxideOp<T>(op: number, payload: Record<string, unknown>): T {
+	const rt = getRuntime();
+	return invokeScratch<T>(rt, payload, (reqPtr, reqLen, outPtr, outCap) =>
+		rt.ex.oxide_op_call(op, reqPtr, reqLen, outPtr, outCap),
+	);
+}
+
+// --- Stateless single-note helpers ---
 
 export function oxideParseNote(path: string, content: string): OxideParsedNote {
-	return callOxide<OxideParsedNote>({ op: "parse_note", path, content });
+	return callOxideOp<OxideParsedNote>(OP_PARSE_NOTE, { path, content });
 }
 
 export function oxideResolveDaily(
@@ -226,80 +352,7 @@ export function oxideResolveDaily(
 	phrase: string,
 	folder: string,
 ): { readonly ok: boolean; readonly date: string; readonly path: string } {
-	return callOxide({ op: "resolve_daily", today, phrase, folder });
-}
-
-export function oxideExtractEmbed(
-	path: string,
-	content: string,
-	subpath: string,
-	subpathKind: "none" | "heading" | "block",
-): {
-	readonly found: boolean;
-	readonly title: string;
-	readonly markdown: string;
-} {
-	return callOxide({
-		op: "extract_embed",
-		path,
-		content,
-		subpath,
-		subpath_kind: subpathKind,
-	});
-}
-
-export function oxideBuildLinks(
-	sourceId: string,
-	notes: readonly OxideVaultNoteInput[],
-): OxideResolvedLinkRow[] {
-	return callOxide<{ links: OxideResolvedLinkRow[] }>({
-		op: "build_links",
-		source_id: sourceId,
-		notes,
-	}).links;
-}
-
-export function oxideResolveTarget(
-	sourceSpace: string,
-	sourcePath: string,
-	targetRaw: string,
-	kind: "wikilink" | "markdown",
-	notes: readonly OxideVaultNoteInput[],
-): {
-	readonly found: boolean;
-	readonly note_id: string;
-	readonly suggested_path: string;
-} {
-	return callOxide({
-		op: "resolve_target",
-		source_space: sourceSpace,
-		source_path: sourcePath,
-		target_raw: targetRaw,
-		kind,
-		notes,
-	});
-}
-
-export function oxideDiagnose(
-	notes: readonly OxideVaultNoteInput[],
-	noteId = "",
-): OxideDiagnosticItem[] {
-	return callOxide<{ diagnostics: OxideDiagnosticItem[] }>({
-		op: "diagnose",
-		note_id: noteId,
-		notes,
-	}).diagnostics;
-}
-
-export function oxideUnlinkedMentions(
-	notes: readonly OxideVaultNoteInput[],
-	noteId: string,
-): OxideUnlinkedMention[] {
-	return callOxide<{ mentions: OxideUnlinkedMention[] }>({
-		op: "unlinked_mentions",
-		note_id: noteId,
-		notes,
-	}).mentions;
+	return callOxideOp(OP_RESOLVE_DAILY, { today, phrase, folder });
 }
 
 export function oxideLinkMention(
@@ -308,8 +361,7 @@ export function oxideLinkMention(
 	matchedText: string,
 	targetTitle: string,
 ): { readonly linked: boolean; readonly text: string } {
-	return callOxide({
-		op: "link_mention",
+	return callOxideOp(OP_LINK_MENTION, {
 		content,
 		line,
 		matched_text: matchedText,
@@ -317,65 +369,236 @@ export function oxideLinkMention(
 	});
 }
 
-export function oxideComplete(opts: {
-	readonly query: string;
-	readonly mode: "link" | "tag";
-	readonly fromNoteId: string;
-	readonly sourceSpace: string;
-	readonly today: string;
-	readonly dailyFolder: string;
-	readonly notes: readonly OxideVaultNoteInput[];
-}): OxideCompletionItem[] {
-	return callOxide<{ items: OxideCompletionItem[] }>({
-		op: "complete",
-		query: opts.query,
-		mode: opts.mode,
-		from_note_id: opts.fromNoteId,
-		source_space: opts.sourceSpace,
-		today: opts.today,
-		daily_folder: opts.dailyFolder,
-		notes: opts.notes,
-	}).items;
-}
+// --- Stateful incremental Blood VaultIndex handle ---
 
-export function oxideRewriteLinks(
-	content: string,
-	oldPath: string,
-	newPath: string,
-): string {
-	return callOxide<{ text: string }>({
-		op: "rewrite_links",
-		content,
-		old_path: oldPath,
-		new_path: newPath,
-	}).text;
-}
+const UNRESTRICTED_SCOPE: OxideSpaceScope = {
+	restrictSpaces: false,
+	allowedSpaces: [],
+};
 
-export function oxideBuildGraph(opts: {
-	readonly notes: readonly OxideVaultNoteInput[];
-	readonly links: readonly OxideStoredLinkInput[];
-	readonly hasSpaceFilter: boolean;
-	readonly spaceFilter: string;
-	readonly includeConnected: boolean;
-	readonly centerNoteId: string;
-	readonly depth: number;
-	readonly includeGhosts: boolean;
-	readonly includeOrphans: boolean;
-	readonly tagFilter: string;
-	readonly typeFilter: string;
-}): OxideGraphOut {
-	return callOxide<OxideGraphOut>({
-		op: "build_graph",
-		notes: opts.notes,
-		links: opts.links,
-		has_space_filter: opts.hasSpaceFilter,
-		space_filter: opts.spaceFilter,
-		include_connected: opts.includeConnected,
-		center_note_id: opts.centerNoteId,
-		depth: opts.depth,
-		include_ghosts: opts.includeGhosts,
-		include_orphans: opts.includeOrphans,
-		tag_filter: opts.tagFilter,
-		type_filter: opts.typeFilter,
-	});
+export class OxideVaultIndex {
+	private readonly rt: WasmRuntime;
+	private handle: bigint;
+	private disposed = false;
+
+	constructor() {
+		this.rt = getRuntime();
+		this.handle = this.rt.ex.oxide_index_new();
+	}
+
+	private call<T>(op: number, payload: Record<string, unknown>): T {
+		if (this.disposed) {
+			throw new Error("OxideVaultIndex has been disposed");
+		}
+		const handle = this.handle;
+		return invokeScratch<T>(
+			this.rt,
+			payload,
+			(reqPtr, reqLen, outPtr, outCap) =>
+				this.rt.ex.oxide_index_call(handle, op, reqPtr, reqLen, outPtr, outCap),
+		);
+	}
+
+	syncVault(
+		notes: readonly OxideVaultNoteInput[],
+		links: readonly OxideStoredLinkInput[],
+	): number {
+		return this.call<{ count: number }>(IDX_SYNC_VAULT, { notes, links }).count;
+	}
+
+	upsertNote(note: OxideVaultNoteInput): number {
+		return this.call<{ count: number }>(
+			IDX_UPSERT_NOTE,
+			note as unknown as Record<string, unknown>,
+		).count;
+	}
+
+	removeNote(noteId: string): boolean {
+		return this.call<{ ok: boolean }>(IDX_REMOVE_NOTE, { note_id: noteId }).ok;
+	}
+
+	setLinks(links: readonly OxideStoredLinkInput[]): number {
+		return this.call<{ count: number }>(IDX_SET_LINKS, { links }).count;
+	}
+
+	setNoteLinks(
+		replaceSourceIds: readonly string[],
+		newLinks: readonly OxideStoredLinkInput[],
+	): number {
+		return this.call<{ count: number }>(IDX_SET_NOTE_LINKS, {
+			replace_source_ids: replaceSourceIds,
+			new_links: newLinks,
+		}).count;
+	}
+
+	setSpaceNames(pairs: readonly OxidePropPair[]): void {
+		this.call<{ ok: boolean }>(IDX_SET_SPACE_NAMES, { pairs });
+	}
+
+	resolveTarget(opts: {
+		readonly sourceSpace: string;
+		readonly sourcePath: string;
+		readonly targetRaw: string;
+		readonly kind?: "wikilink" | "markdown";
+		readonly scope?: OxideSpaceScope;
+	}): {
+		readonly found: boolean;
+		readonly note_id: string;
+		readonly suggested_path: string;
+	} {
+		const scope = opts.scope ?? UNRESTRICTED_SCOPE;
+		return this.call(IDX_RESOLVE_TARGET, {
+			restrict_spaces: scope.restrictSpaces,
+			allowed_spaces: scope.allowedSpaces,
+			source_space: opts.sourceSpace,
+			source_path: opts.sourcePath,
+			target_raw: opts.targetRaw,
+			kind: opts.kind ?? "wikilink",
+		});
+	}
+
+	complete(opts: {
+		readonly query: string;
+		readonly mode: "link" | "tag";
+		readonly fromNoteId: string;
+		readonly sourceSpace: string;
+		readonly today: string;
+		readonly dailyFolder: string;
+		readonly scope?: OxideSpaceScope;
+	}): OxideCompletionItem[] {
+		const scope = opts.scope ?? UNRESTRICTED_SCOPE;
+		return this.call<{ items: OxideCompletionItem[] }>(IDX_COMPLETE, {
+			restrict_spaces: scope.restrictSpaces,
+			allowed_spaces: scope.allowedSpaces,
+			query: opts.query,
+			mode: opts.mode,
+			from_note_id: opts.fromNoteId,
+			source_space: opts.sourceSpace,
+			today: opts.today,
+			daily_folder: opts.dailyFolder,
+		}).items;
+	}
+
+	diagnose(opts?: {
+		readonly noteId?: string;
+		readonly spaceFilter?: string;
+		readonly scope?: OxideSpaceScope;
+	}): OxideDiagnosticItem[] {
+		const scope = opts?.scope ?? UNRESTRICTED_SCOPE;
+		return this.call<{ diagnostics: OxideDiagnosticItem[] }>(IDX_DIAGNOSE, {
+			restrict_spaces: scope.restrictSpaces,
+			allowed_spaces: scope.allowedSpaces,
+			note_id: opts?.noteId ?? "",
+			space_filter: opts?.spaceFilter ?? "",
+			has_space_filter: opts?.spaceFilter !== undefined,
+		}).diagnostics;
+	}
+
+	unlinkedMentions(
+		noteId: string,
+		scope: OxideSpaceScope = UNRESTRICTED_SCOPE,
+	): OxideUnlinkedMention[] {
+		return this.call<{ mentions: OxideUnlinkedMention[] }>(
+			IDX_UNLINKED_MENTIONS,
+			{
+				restrict_spaces: scope.restrictSpaces,
+				allowed_spaces: scope.allowedSpaces,
+				note_id: noteId,
+			},
+		).mentions;
+	}
+
+	buildLinksBatch(noteIds: readonly string[]): OxideResolvedLinkRow[] {
+		return this.call<{ links: OxideResolvedLinkRow[] }>(IDX_BUILD_LINKS_BATCH, {
+			note_ids: noteIds,
+		}).links;
+	}
+
+	buildGraph(opts: {
+		readonly hasSpaceFilter: boolean;
+		readonly spaceFilter: string;
+		readonly includeConnected: boolean;
+		readonly centerNoteId: string;
+		readonly depth: number;
+		readonly includeGhosts: boolean;
+		readonly includeOrphans: boolean;
+		readonly tagFilter: string;
+		readonly typeFilter: string;
+		readonly scope?: OxideSpaceScope;
+	}): OxideGraphOut {
+		const scope = opts.scope ?? UNRESTRICTED_SCOPE;
+		return this.call<OxideGraphOut>(IDX_BUILD_GRAPH, {
+			restrict_spaces: scope.restrictSpaces,
+			allowed_spaces: scope.allowedSpaces,
+			has_space_filter: opts.hasSpaceFilter,
+			space_filter: opts.spaceFilter,
+			include_connected: opts.includeConnected,
+			center_note_id: opts.centerNoteId,
+			depth: opts.depth,
+			include_ghosts: opts.includeGhosts,
+			include_orphans: opts.includeOrphans,
+			tag_filter: opts.tagFilter,
+			type_filter: opts.typeFilter,
+		});
+	}
+
+	extractEmbed(opts: {
+		readonly fromNoteId: string;
+		readonly sourceSpace: string;
+		readonly sourcePath: string;
+		readonly targetRaw: string;
+		readonly subpath: string;
+		readonly subpathKind: "none" | "heading" | "block";
+		readonly scope?: OxideSpaceScope;
+	}): OxideIndexEmbedOut {
+		const scope = opts.scope ?? UNRESTRICTED_SCOPE;
+		return this.call<OxideIndexEmbedOut>(IDX_EXTRACT_EMBED, {
+			restrict_spaces: scope.restrictSpaces,
+			allowed_spaces: scope.allowedSpaces,
+			from_note_id: opts.fromNoteId,
+			source_space: opts.sourceSpace,
+			source_path: opts.sourcePath,
+			target_raw: opts.targetRaw,
+			subpath: opts.subpath,
+			subpath_kind: opts.subpathKind,
+		});
+	}
+
+	renameLinks(oldPath: string, newPath: string): OxideRewrittenNote[] {
+		return this.call<{ rewritten: OxideRewrittenNote[] }>(IDX_RENAME_LINKS, {
+			old_path: oldPath,
+			new_path: newPath,
+		}).rewritten;
+	}
+
+	search(opts: {
+		readonly query: string;
+		readonly hasSpaceFilter?: boolean;
+		readonly spaceFilter?: string;
+		readonly includeConnected?: boolean;
+		readonly tagFilter?: string;
+		readonly typeFilter?: string;
+		readonly limit?: number;
+		readonly scope?: OxideSpaceScope;
+	}): OxideSearchHit[] {
+		const scope = opts.scope ?? UNRESTRICTED_SCOPE;
+		return this.call<{ hits: OxideSearchHit[] }>(IDX_SEARCH, {
+			restrict_spaces: scope.restrictSpaces,
+			allowed_spaces: scope.allowedSpaces,
+			query: opts.query,
+			has_space_filter: opts.hasSpaceFilter ?? false,
+			space_filter: opts.spaceFilter ?? "",
+			include_connected: opts.includeConnected ?? true,
+			tag_filter: opts.tagFilter ?? "",
+			type_filter: opts.typeFilter ?? "",
+			limit: opts.limit ?? 30,
+		}).hits;
+	}
+
+	dispose(): void {
+		if (this.disposed) return;
+		this.disposed = true;
+		this.rt.ex.oxide_index_drop(this.handle);
+		this.handle = 0n;
+	}
 }

@@ -282,3 +282,100 @@ test "json abi dispatch round trip" {
     assert(resp.contains("2027-01-01"))
     assert(resp.contains("daily/2027-01-01.md"))
 }
+
+test "stateful VaultIndex supports incremental upsert, ACL isolation, rename, and search" {
+    let idx: oxide.VaultIndex = oxide.VaultIndex.new()
+    let notes: Vec<oxide.VaultNoteInput> = sample_notes()
+    let links: Vec<oxide.StoredLinkInput> = [
+        oxide.StoredLinkInput { source_id: "n1", target_raw: "Roam Design", target_id: "n2", target_label: "Roam Design" },
+    ]
+    let synced: u64 = idx.sync_vault(notes, links)
+    assert(synced == 3)
+
+    // Unrestricted vs ACL-restricted space resolution
+    let open_scope: oxide.SpaceScope = oxide.SpaceScope { restrict: false, allowed: [] }
+    let disca_only: oxide.SpaceScope = oxide.SpaceScope { restrict: true, allowed: ["bot-disca"] }
+
+    let (found_all, id_all, _) = oxide.index_resolve_target(idx, open_scope, oxide.ResolveQuery {
+        source_space: "bot-disca",
+        source_path: "disca/log.md",
+        target_raw: "Roam Design",
+        kind: "wikilink",
+    })
+    assert(found_all && id_all == "n2")
+
+    let (found_acl, _, _) = oxide.index_resolve_target(idx, disca_only, oxide.ResolveQuery {
+        source_space: "bot-disca",
+        source_path: "disca/log.md",
+        target_raw: "Roam Design",
+        kind: "wikilink",
+    })
+    assert(!found_acl)
+
+    // Pre-parsed headings & blocks completions
+    let h_items: Vec<oxide.CompletionItem> = oxide.index_complete(idx, open_scope, oxide.CompleteQuery {
+        query: "Roam Design#Princ",
+        mode: "link",
+        from_note_id: "n1",
+        source_space: "bot-disca",
+        today_iso: "2026-12-28",
+        daily_folder: "daily",
+    })
+    assert(h_items.len() >= 1 && h_items[0].kind == "heading")
+
+    // Single-note diagnostics match expected unresolved note + heading
+    let diags: Vec<oxide.DiagnosticItem> = oxide.index_diagnose(idx, open_scope, "n1", "", false)
+    assert(diags.len() == 2)
+
+    // Vault-wide rename only returns affected notes
+    let _slot_ref = idx.upsert_note(oxide.VaultNoteInput {
+        id: "n_ref",
+        space: "",
+        space_name: "Global",
+        path: "refs.md",
+        title: "Refs",
+        note_type: "note",
+        tags: [],
+        aliases: [],
+        pinned: false,
+        content: "Links to [[roam-design#Principles|Core]] and [[concepts/roam-design#^key-law]].\n",
+    })
+    let rewrites: Vec<oxide.RewrittenNote> = oxide.index_rename_links(idx, "concepts/roam-design.md", "concepts/vault-design.md")
+    assert(rewrites.len() == 1 && rewrites[0].note_id == "n_ref")
+    assert(rewrites[0].content.contains("[[vault-design#Principles|Core]]"))
+    assert(idx.remove_note("n_ref"))
+
+    // Incremental upsert updates search & completions immediately
+    let _slot = idx.upsert_note(oxide.VaultNoteInput {
+        id: "n4",
+        space: "",
+        space_name: "Global",
+        path: "guides/blood-oxide.md",
+        title: "Blood Oxide Engine",
+        note_type: "guide",
+        tags: ["blood", "wasm"],
+        aliases: ["Oxide WASM"],
+        pinned: true,
+        content: "# Blood Oxide Engine\nFast stateful indexing in linear memory.\n",
+    })
+    let hits: Vec<oxide.IndexSearchHit> = oxide.index_search(idx, open_scope, oxide.SearchQuery {
+        query: "linear memory",
+        has_space_filter: false,
+        space_filter: "",
+        include_connected: true,
+        tag_filter: "blood",
+        type_filter: "",
+        limit: 10,
+    })
+    assert(hits.len() == 1 && hits[0].note_id == "n4")
+
+    // Remove note clears it from lookups
+    assert(idx.remove_note("n4"))
+    let (found_after, _, _) = oxide.index_resolve_target(idx, open_scope, oxide.ResolveQuery {
+        source_space: "",
+        source_path: "",
+        target_raw: "Blood Oxide Engine",
+        kind: "wikilink",
+    })
+    assert(!found_after)
+}

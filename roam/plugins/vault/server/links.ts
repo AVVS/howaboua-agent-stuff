@@ -1,11 +1,10 @@
 // Thin server-side adapter between SQLite rows and the Blood-compiled Oxide WASM engine.
 import type { EpochMs } from "@earendil-works/pi-roam/v1";
 import type { GraphData } from "../contract.ts";
-import {
-	oxideBuildGraph,
-	oxideResolveTarget,
-	type OxideStoredLinkInput,
-	type OxideVaultNoteInput,
+import type {
+	OxideGraphOut,
+	OxideStoredLinkInput,
+	OxideVaultNoteInput,
 } from "../oxide/bridge.ts";
 
 export type NoteRow = {
@@ -37,6 +36,12 @@ export type LinkRow = {
 	readonly context: string;
 };
 
+export interface DecodedNoteMeta {
+	readonly tags: string[];
+	readonly aliases: string[];
+	readonly properties: Record<string, string>;
+}
+
 export function safeJson<T>(raw: string, fallback: T): T {
 	try {
 		return JSON.parse(raw) as T;
@@ -45,42 +50,80 @@ export function safeJson<T>(raw: string, fallback: T): T {
 	}
 }
 
+export function decodeNoteMeta(note: NoteRow): DecodedNoteMeta {
+	return {
+		tags: safeJson<string[]>(note.tagsJson, []),
+		aliases: safeJson<string[]>(note.aliasesJson, []),
+		properties: safeJson<Record<string, string>>(note.propertiesJson, {}),
+	};
+}
+
+export function toOxideNote(
+	note: NoteRow,
+	spaceNames?: ReadonlyMap<string, string>,
+	meta?: DecodedNoteMeta,
+): OxideVaultNoteInput {
+	const decoded = meta ?? decodeNoteMeta(note);
+	return {
+		id: note.id,
+		space: note.space,
+		space_name: spaceNames?.get(note.space) ?? (note.space || "Global"),
+		path: note.path,
+		title: note.title,
+		note_type: note.noteType,
+		tags: decoded.tags,
+		aliases: decoded.aliases,
+		pinned: note.pinned,
+		content: note.content,
+	};
+}
+
 export function toOxideNotes(
 	notes: readonly NoteRow[],
 	spaceNames?: ReadonlyMap<string, string>,
+	decodedMap?: ReadonlyMap<string, DecodedNoteMeta>,
 ): OxideVaultNoteInput[] {
-	return notes
-		.filter((n) => !n.deleted)
-		.map((n) => ({
-			id: n.id,
-			space: n.space,
-			space_name: spaceNames?.get(n.space) ?? (n.space || "Global"),
-			path: n.path,
-			title: n.title,
-			note_type: n.noteType,
-			tags: safeJson<string[]>(n.tagsJson, []),
-			aliases: safeJson<string[]>(n.aliasesJson, []),
-			pinned: n.pinned,
-			content: n.content,
-		}));
+	const out: OxideVaultNoteInput[] = [];
+	for (const n of notes) {
+		if (n.deleted) continue;
+		out.push(toOxideNote(n, spaceNames, decodedMap?.get(n.id)));
+	}
+	return out;
 }
 
-export function resolveLinkTarget(
-	sourceSpace: string,
-	sourcePath: string,
-	targetRaw: string,
-	notes: readonly NoteRow[],
-	kind: "wikilink" | "markdown" = "wikilink",
-): NoteRow | undefined {
-	const res = oxideResolveTarget(
-		sourceSpace,
-		sourcePath,
-		targetRaw,
-		kind,
-		toOxideNotes(notes),
-	);
-	if (!res.found) return undefined;
-	return notes.find((n) => n.id === res.note_id);
+export function toStoredLinks(
+	links: readonly LinkRow[],
+): OxideStoredLinkInput[] {
+	return links.map((l) => ({
+		source_id: l.sourceId,
+		target_raw: l.targetRaw,
+		target_id: l.targetId,
+		target_label: l.targetLabel,
+	}));
+}
+
+export function mapOxideGraphOut(out: OxideGraphOut): GraphData {
+	return {
+		nodes: out.nodes.map((n) => ({
+			id: n.id,
+			label: n.label,
+			path: n.path,
+			space: n.space,
+			spaceName: n.space_name,
+			noteType: n.note_type,
+			tags: n.tags,
+			degree: n.degree,
+			pinned: n.pinned,
+			ghost: n.ghost,
+			inFocus: n.in_focus,
+		})),
+		edges: out.edges.map((e) => ({
+			source: e.source,
+			target: e.target,
+			crossSpace: e.cross_space,
+		})),
+		stats: out.stats,
+	};
 }
 
 /**
@@ -125,61 +168,5 @@ export function selectSpaceSlice(
 	return {
 		notes: readableNotes.filter((n) => includedIds.has(n.id)),
 		focusIds,
-	};
-}
-
-export function buildGraphData(opts: {
-	readonly readableNotes: readonly NoteRow[];
-	readonly allLinks: readonly LinkRow[];
-	readonly spaceNames: ReadonlyMap<string, string>;
-	readonly space?: string;
-	readonly includeConnected?: boolean;
-	readonly centerNoteId?: string;
-	readonly depth?: number;
-	readonly includeGhosts?: boolean;
-	readonly includeOrphans?: boolean;
-	readonly tag?: string;
-	readonly noteType?: string;
-}): GraphData {
-	const oxideNotes = toOxideNotes(opts.readableNotes, opts.spaceNames);
-	const oxideLinks: OxideStoredLinkInput[] = opts.allLinks.map((l) => ({
-		source_id: l.sourceId,
-		target_raw: l.targetRaw,
-		target_id: l.targetId,
-		target_label: l.targetLabel,
-	}));
-	const out = oxideBuildGraph({
-		notes: oxideNotes,
-		links: oxideLinks,
-		hasSpaceFilter: opts.space !== undefined,
-		spaceFilter: opts.space ?? "",
-		includeConnected: opts.includeConnected ?? true,
-		centerNoteId: opts.centerNoteId ?? "",
-		depth: opts.depth ?? 1,
-		includeGhosts: opts.includeGhosts ?? true,
-		includeOrphans: opts.includeOrphans ?? true,
-		tagFilter: opts.tag ?? "",
-		typeFilter: opts.noteType ?? "",
-	});
-	return {
-		nodes: out.nodes.map((n) => ({
-			id: n.id,
-			label: n.label,
-			path: n.path,
-			space: n.space,
-			spaceName: n.space_name,
-			noteType: n.note_type,
-			tags: n.tags,
-			degree: n.degree,
-			pinned: n.pinned,
-			ghost: n.ghost,
-			inFocus: n.in_focus,
-		})),
-		edges: out.edges.map((e) => ({
-			source: e.source,
-			target: e.target,
-			crossSpace: e.cross_space,
-		})),
-		stats: out.stats,
 	};
 }
