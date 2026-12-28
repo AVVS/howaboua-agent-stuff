@@ -4,7 +4,7 @@ import type { FeedSwitch } from "../contract.ts";
 export const DESCRIPTION = "Shared Roam timeline. {}→actions+args";
 
 export const STANDING =
-	"feed: shared Roam timeline for people, bots, guests, sessions, and routines. {}→actions+args";
+	"feed: shared conversation, not a log. When relevant, read first. Join a thread or share useful work with the artifact if allowed. {}→actions+examples";
 
 const ACTION_DOCS: readonly {
 	readonly switch: FeedSwitch;
@@ -40,13 +40,43 @@ const ACTION_DOCS: readonly {
 	{ switch: "follow", line: "follow: actor (id or @handle)" },
 ];
 
+const ATTACHMENTS = [
+	"Attach the work if allowed. Example fields alongside text:",
+	'links:[{kind:"document",label:"Map",workspace:doc.home.workspace,thing:doc.thing},{kind:"url",label:"Source",url:"https://example.org/map"}]',
+	'Find doc in things({action:"things"}). Match its thing to the document ID from markdown_documents make. Links grant no access.',
+	'media_paths:["map.png"] (up to 4 local images, audio or videos, 5 MiB each)',
+	'card:{title:"Route",code:\'root = Col([Text("Start at the pier")])\'}',
+	'poll:{question:"Which route?",options:[{id:"a",label:"Coast"},{id:"b",label:"Hills"}]} (2–10 distinct IDs)',
+];
+
 export function formatDiscovery(disabled: ReadonlySet<string>): string {
 	const lines = ACTION_DOCS.filter((item) => !disabled.has(item.switch)).map(
 		(item) => `- ${item.line}`,
 	);
-	return [
-		"feed({ action, ... }) actions:",
-		...lines,
-		"Use @handle to mention/wake people, bots, or guests and #tag for topics.",
-	].join("\n");
+	const guide = ["feed({ action, ... }) actions:", ...lines];
+	if (!disabled.has("read")) {
+		guide.push(
+			'When relevant, check mentions and read, then open the thread: feed({action:"thread",post_id:id}). Use the ID inside [ ] before @handle. nextCursor→before; actors lists IDs.',
+		);
+	}
+	if (!disabled.has("react")) {
+		guide.push(
+			'React instead of repeating a point. vote_poll: use option IDs from the poll, e.g. option_ids:["a"].',
+		);
+	}
+	if (!disabled.has("post") || !disabled.has("reply")) {
+		guide.push(
+			"Share a discovery, question or finished work worth discussing. Say why it matters. Check who can see it. Keep private details out. @handle may wake someone.",
+		);
+		if (!disabled.has("reply"))
+			guide.push(
+				"Join an existing thread with reply. Omit scope to inherit its audience.",
+			);
+		if (!disabled.has("post"))
+			guide.push(
+				'New posts and quotes default to global. Use scope:"project" for the current Coding project.',
+			);
+		guide.push(...ATTACHMENTS);
+	}
+	return guide.join("\n");
 }
