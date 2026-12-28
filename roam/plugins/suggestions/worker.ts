@@ -5,7 +5,9 @@ import {
 	contribute,
 	defineFacet,
 	obj,
+	type Reference,
 	reportError,
+	SessionRequests,
 	type Static,
 	str,
 	uuidv7,
@@ -25,6 +27,7 @@ import {
 	type Message,
 	ProviderDoc,
 	recordUsage,
+	WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
 import {
 	againWhen,
@@ -44,6 +47,10 @@ import { excerptRequest, type LastRequest, repeatRequest } from "./request.ts";
 import { draftOf } from "./shared/draft.ts";
 import { predictionSource } from "./shared/prediction-fork.ts";
 import { cheapToRepeat, missedCache } from "./shared/replay.ts";
+import {
+	type SuggestionSuppressor,
+	SuggestionSuppressors,
+} from "./shared/roam-attention/attention.ts";
 
 const DRAFT_MS = 30_000;
 
@@ -53,7 +60,12 @@ interface Settings {
 }
 
 export default defineFacet((host, self) => {
+	host.serve(SuggestionSuppressors, {
+		compose: (table) => table.map(({ value }) => value),
+	});
 	let open: OpenHarness | undefined;
+	let sessionRequests: Reference<typeof SessionRequests> | undefined;
+	let getSuppressors: () => readonly SuggestionSuppressor[] = () => [];
 	/** Who shows a conversation's draft. Nobody there, nothing written. */
 	const shown = new Map<ConversationKey, Set<(draft: string) => void>>();
 	const writing = new Map<ConversationKey, AbortController>();
@@ -75,6 +87,12 @@ export default defineFacet((host, self) => {
 	};
 
 	contribute(host, suggestionsPlugin.id("harness"), (part) => {
+		const runtime = part.registry(WorkerRuntime);
+		sessionRequests = part.get(SessionRequests, {
+			session: runtime.value.session,
+		});
+		const suppressors = part.registry(SuggestionSuppressors);
+		getSuppressors = () => suppressors.value;
 		part.on(part.registry(SessionHarness), (snap) => {
 			open = snap.kind === "value" ? snap.value : undefined;
 		});
@@ -123,6 +141,8 @@ export default defineFacet((host, self) => {
 					!shown.has(key)
 				)
 					return;
+				const run = { first: end.first, last: end.last };
+				if (getSuppressors().some((fn) => fn(key, run))) return;
 				const stop = new AbortController();
 				writing.set(key, stop);
 				const signal = AbortSignal.any([
@@ -132,6 +152,12 @@ export default defineFacet((host, self) => {
 				const own = withAbortSignal(signal, BACKGROUND_CONTEXT);
 				// The run ends without waiting for it.
 				void (async () => {
+					if (sessionRequests?.state.value.kind === "live") {
+						const pending = await sessionRequests
+							.page({ closed: false, limit: 1 }, own)
+							.catch(() => undefined);
+						if (pending && pending.rows.length > 0) return;
+					}
 					const chat = (await api.snapshot(AgentDoc, conversationId, own))
 						?.model;
 					const use =

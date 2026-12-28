@@ -5,6 +5,7 @@
 **FEATURES**
 
 - Agents can inspect active Suggestions settings (`enabled`, `instructions`) and propose per-place instructions via Roam’s prefilled Make request form.
+- Suggestions stay quiet instead of drafting a competing reply when an interactive card or an Inbox request is already waiting on you.
 
 **CHANGES**
 
