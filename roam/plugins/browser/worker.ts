@@ -113,6 +113,7 @@ export default defineFacet((host) => {
 				description:
 					"Your own Chromium on a permitted machine. " + BROWSER_SAFETY,
 				tools: browserTools(
+					runtime.value.session,
 					(api, id) =>
 						routing.tabs(
 							id,
@@ -120,6 +121,7 @@ export default defineFacet((host) => {
 							nameOf(api.conversationId),
 						),
 					() => routing.list(),
+					(host, signal) => routing.status(host, signal),
 				),
 				again,
 			};

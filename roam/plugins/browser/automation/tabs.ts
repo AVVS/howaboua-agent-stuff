@@ -72,7 +72,9 @@ export class Tabs {
 
 	#allow(profile: Profile) {
 		if (profile === "user" && !this.#endpoint.allowUser())
-			throw new Error("The user doesn’t share their own browser. Use yours.");
+			throw new Error(
+				'The user doesn’t share their own browser. Use profile "agent" or "private", or request access via pi__things__workspace__request with kind "howaboua.browser.settings" and prefill { input: { allowUser: true } }.',
+			);
 	}
 
 	detach(ref?: string) {
@@ -163,6 +165,13 @@ export class Tabs {
 
 	requestInput(id: string) {
 		this.#endpoint.pane.requestInput(id, this.#endpoint.conversation);
+		return (
+			this.#endpoint.pane.info(id) ?? {
+				title: "",
+				url: "",
+				profile: "agent" as Profile,
+			}
+		);
 	}
 	async list(client: CdpClient, signal: AbortSignal, searchAll: boolean) {
 		const targets = await client.ensureRunning(signal);

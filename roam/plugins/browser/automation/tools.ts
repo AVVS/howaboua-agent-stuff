@@ -4,13 +4,22 @@ import {
 	described,
 	obj,
 	opt,
+	type SessionId,
 	str,
 	unknown,
 } from "@earendil-works/pi-roam/v1";
 import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
-import type { ToolExecutionApi } from "@earendil-works/pi-roam/v1/worker";
-import { BrowserSettingsKind } from "../contract.ts";
+import {
+	raiseAsAgents,
+	type ToolExecutionApi,
+} from "@earendil-works/pi-roam/v1/worker";
+import {
+	BrowserInputRequest,
+	BrowserSettingsKind,
+	type AgentPresence,
+	type Profile,
+} from "../contract.ts";
 import {
 	decodeBrowserInput,
 	parseBrowserRequest,
@@ -21,7 +30,6 @@ import type { BrowserOperation } from "../shared/browser/operation.ts";
 import { browserUsage } from "../shared/browser/usage.ts";
 import { executeBrowserOperation } from "../shared/browser/execute-operation.ts";
 import { executeBrowserBatch } from "../shared/browser/batch.ts";
-import type { AgentPresence, Profile } from "../contract.ts";
 import type { CdpClient } from "../machine/cdp-client.ts";
 import { pointOf } from "../shared/cdp/actions/element.ts";
 import type { ElementRefs } from "../shared/cdp/refs.ts";
@@ -92,7 +100,7 @@ async function pointAtField(
 	}
 }
 
-// A handoff is a single session action, not a CDP command or a batch step.
+// A handoff or status probe is a single session action, not a CDP command or a batch step.
 function parseRequest(input: unknown) {
 	let value = input;
 	if (typeof value === "object" && value && "command" in value)
@@ -103,6 +111,14 @@ function parseRequest(input: unknown) {
 	const { profile = "agent", ...request } = value;
 	if (profile !== "agent" && profile !== "private" && profile !== "user")
 		throw new Error("profile must be agent, private or user");
+	if (request["action"] === "status") {
+		const { host, ...rest } = request;
+		if (Object.keys(rest).length !== 1)
+			throw new Error("status expects optional host only");
+		if (host !== undefined && (typeof host !== "string" || !host.trim()))
+			throw new Error("host must be a non-empty string");
+		return { status: true as const, host: host?.trim() };
+	}
 	if (request["action"] !== "request_input") {
 		// The call that lists actions has no other field.
 		const parsed = parseBrowserRequest(
@@ -112,27 +128,46 @@ function parseRequest(input: unknown) {
 			? parsed
 			: { ...parsed, profile: profile as Profile };
 	}
-	const { host, ref_id, ...rest } = request;
+	const { host, ref_id, note, ...rest } = request;
 	if (
 		Object.keys(rest).length !== 1 ||
 		typeof ref_id !== "string" ||
 		!ref_id.trim()
 	)
-		throw new Error("request_input expects ref_id and optional host");
+		throw new Error("request_input expects ref_id and optional host, note");
 	if (host !== undefined && (typeof host !== "string" || !host.trim()))
 		throw new Error("host must be a non-empty string");
+	if (note !== undefined && (typeof note !== "string" || note.length > 1000))
+		throw new Error("note must be a string up to 1000 characters");
+	const trimmedNote = note?.trim();
 	return {
 		profile: profile as Profile,
 		host: host?.trim(),
-		operations: [{ action: "request_input" as const, ref_id: ref_id.trim() }],
+		operations: [
+			{
+				action: "request_input" as const,
+				ref_id: ref_id.trim(),
+				...(trimmedNote ? { note: trimmedNote } : {}),
+			},
+		],
 	};
 }
+type RequestInputOp = {
+	action: "request_input";
+	ref_id: string;
+	note?: string;
+};
 async function execute(
-	op: BrowserOperation | { action: "request_input"; ref_id: string },
+	op: BrowserOperation | RequestInputOp,
 	tabs: Tabs,
 	client: CdpClient,
 	profile: Profile,
 	signal: AbortSignal,
+	raiseInput: (
+		refId: string,
+		info: { title: string; url: string; profile: Profile },
+		note?: string,
+	) => Promise<string>,
 ) {
 	const output = (value: Record<string, unknown>) => {
 		if (op.action === "tabs" && Array.isArray(value["tabs"]))
@@ -140,10 +175,12 @@ async function execute(
 		return tabs.results.output(value);
 	};
 	if (op.action === "request_input") {
-		tabs.requestInput(op.ref_id);
+		const info = tabs.requestInput(op.ref_id);
+		const request = await raiseInput(op.ref_id, info, op.note);
 		return output({
 			requested: op.ref_id,
-			next: "Tell the user what to do and end your turn. You’ll get a message when they hand the tab back.",
+			request,
+			next: "Tell the user what to do and end your turn. You’ll get a message when they answer in Inbox or hand the tab back.",
 		});
 	}
 	return executeBrowserOperation<
@@ -213,8 +250,13 @@ async function execute(
 }
 
 export function browserTools(
+	session: SessionId,
 	resolve: (api: ToolExecutionApi, machine: MachineId) => Tabs,
 	available: () => { machine: MachineId; name: string }[],
+	probeStatus: (
+		host?: string,
+		signal?: AbortSignal,
+	) => Promise<Record<string, unknown>>,
 ) {
 	return [
 		defineTool({
@@ -233,9 +275,15 @@ export function browserTools(
 			executionMode: "sequential",
 			replay: "unsafe",
 			outputLimits: { maxBytes: 36000, maxLines: 1000 },
-			async execute(input, api, { abortSignal }) {
+			async execute(input, api, context) {
+				const { abortSignal } = context;
 				abortSignal?.throwIfAborted();
 				const request = parseRequest(input);
+				if ("status" in request) {
+					return new Results().output(
+						await probeStatus(request.host, abortSignal),
+					);
+				}
 				const machines = available();
 				if ("discovery" in request) {
 					const usage = browserUsage();
@@ -243,10 +291,12 @@ export function browserTools(
 						...usage,
 						actions: {
 							...usage.actions,
+							status:
+								"host?; passive readiness check for permitted machines (never launches Chromium)",
 							tabs: "query? offset? owned_only?→session tabs; query searches all titles and URLs in the profile's browser",
 							show: "ref_id; bring tab to the user's attention",
 							request_input:
-								"ref_id; ask the user to do something in the tab, such as sign in, then explain in chat. Single action only",
+								"ref_id note?; ask the user in Inbox and the Browser pane to do something in the tab (e.g. sign in). Single action only",
 							screenshot:
 								"ref_id id?|selector?; brings tab to foreground → JPEG image_url",
 							stop: "ref_id?; clear element IDs without closing tabs",
@@ -268,6 +318,32 @@ export function browserTools(
 						"Choose a permitted host by machine ID. Call browser with {} to list machines.",
 					);
 				const tabs = resolve(api, machine.machine);
+				const raiseInput = async (
+					refId: string,
+					info: { title: string; url: string; profile: Profile },
+					note?: string,
+				) => {
+					const receipt = await raiseAsAgents(
+						BrowserInputRequest,
+						{
+							input: {
+								session,
+								machine: machine.machine,
+								machineName: machine.name,
+								tabId: refId,
+								title: info.title,
+								url: info.url,
+								profile: info.profile,
+								...(note ? { note } : {}),
+							},
+							why:
+								note ||
+								`Needs your input in ${info.title || info.url || "browser tab"}`,
+						},
+						context,
+					);
+					return receipt.request;
+				};
 				const fields = (response: Awaited<ReturnType<typeof execute>>) => {
 					const value = response.structuredOutput;
 					if (!value || typeof value !== "object" || Array.isArray(value))
@@ -275,7 +351,7 @@ export function browserTools(
 					return value;
 				};
 				const response = await executeBrowserBatch<
-					BrowserOperation | { action: "request_input"; ref_id: string },
+					BrowserOperation | RequestInputOp,
 					Awaited<ReturnType<typeof execute>>
 				>(
 					request.operations,
@@ -294,7 +370,8 @@ export function browserTools(
 						return tabs.run(
 							profile,
 							ref,
-							(client, signal) => execute(op, tabs, client, profile, signal),
+							(client, signal) =>
+								execute(op, tabs, client, profile, signal, raiseInput),
 							abortSignal,
 						);
 					},
