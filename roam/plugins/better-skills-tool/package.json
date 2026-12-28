@@ -25,6 +25,7 @@
     "*.tsx",
     "*.css",
     "catalog",
+    "docs",
     "shared",
     "CHANGELOG.md"
   ],

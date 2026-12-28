@@ -2,6 +2,10 @@
 "@howaboua/pi-roam-subdir-agents": patch
 ---
 
+**FEATURES**
+
+- Nested `AGENTS.md` loading now pauses automatically when Pi Roam’s native working-folder instructions switch is off, and exposes passive `status` inspection.
+
 **FIXES**
 
 - Agents now get nested `AGENTS.md` instructions when a shell command keeps running in the background.

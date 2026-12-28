@@ -1,8 +1,18 @@
 // Worker facet of howaboua.nested-agents-md: lazy scoped AGENTS.md discovery without busting prompt cache.
 
 import { createHash } from "node:crypto";
-import { contribute, defineFacet, withTicks } from "@earendil-works/pi-roam/v1";
+import {
+	agentTool,
+	arr,
+	bool,
+	contribute,
+	defineFacet,
+	obj,
+	str,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
 import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { AgentsFilesKind } from "@earendil-works/pi-roam/v1/prompt";
 import {
 	defineDoc,
 	defineExtension,
@@ -12,14 +22,25 @@ import {
 } from "@earendil-works/pi-roam/v1/worker";
 import {
 	againWhen,
+	answered,
+	defineTool,
 	HarnessPlugins,
 	type OpenHarness,
 	SessionHarness,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { NestedAgentsEntry, NestedAgentsMdSettingsKind } from "./contract.ts";
-import { bashTargets, pccShellTargets } from "./shell.ts";
 import { nestedAgentsPlugin } from "./plugin.ts";
+import { PccToolPresentation } from "./shared/roam-pcc/tool-presentation.ts";
+import { bashTargets, pccShellTargets } from "./shell.ts";
+
+const STATUS_TOOL_NAME = agentTool(NestedAgentsMdSettingsKind.name, "status");
+const StatusOutput = obj({
+	enabled: bool(),
+	nativeWorkingFolder: bool(),
+	active: bool(),
+	loadedPaths: arr(str()),
+});
 
 type Revisions = Record<string, Record<string, string>>;
 const ScopesDoc = defineDoc<{ environments: Revisions }>({
@@ -181,7 +202,16 @@ function changed(
 }
 
 export default defineFacet((host, self) => {
+	contribute(host, nestedAgentsPlugin.id("pcc-tools"), (part) => {
+		part.contribute(PccToolPresentation, {
+			[STATUS_TOOL_NAME]: {
+				alias: "subdir_agents_status",
+				exposure: "deferred",
+			},
+		});
+	});
 	let enabled = false;
+	let nativeWorkingFolder = true;
 	let currentHarness: OpenHarness | undefined;
 
 	self.contribute(HarnessPlugins, [
@@ -190,7 +220,7 @@ export default defineFacet((host, self) => {
 			hooks: [
 				hook(ToolTask, {
 					async afterTool(call, result, api, context) {
-						if (!enabled) return;
+						if (!enabled || !nativeWorkingFolder) return;
 						const nested = await api.snapshot(
 							NestedGuidance,
 							api.taskId,
@@ -296,6 +326,18 @@ export default defineFacet((host, self) => {
 	});
 
 	contribute(host, nestedAgentsPlugin.id("worker"), (object) => {
+		thingHarness(object, AgentsFilesKind, (things) => {
+			const nearest = things.at(-1);
+			const read = nearest ? withTicks(nearest.ref, "read") : undefined;
+			if (!read) {
+				nativeWorkingFolder = true;
+				return {};
+			}
+			nativeWorkingFolder = read.workingFolder.value;
+			return {
+				again: againWhen([read.workingFolder], (v) => v),
+			};
+		});
 		thingHarness(object, NestedAgentsMdSettingsKind, (things) => {
 			const nearest = things.at(-1);
 			const use = nearest ? withTicks(nearest.ref, "use") : undefined;
@@ -304,7 +346,37 @@ export default defineFacet((host, self) => {
 				return {};
 			}
 			enabled = use.enabled.value;
+			const statusTool = defineTool({
+				name: STATUS_TOOL_NAME,
+				description:
+					"Inspect effective Nested AGENTS.md settings, native AGENTS.md workingFolder alignment, and loaded subdirectory guidance paths (read-only).",
+				parameters: obj({}),
+				structuredOutputSchema: StatusOutput,
+				replay: "safe",
+				async execute(_args, api, context) {
+					const snap = await api.snapshot(
+						ScopesDoc,
+						api.conversationId,
+						context,
+					);
+					const loadedPaths = [
+						...new Set(
+							Object.values(snap?.environments ?? {}).flatMap((envMap) =>
+								Object.keys(envMap),
+							),
+						),
+					].sort();
+					return answered({
+						enabled: use.enabled.value,
+						nativeWorkingFolder,
+						active: use.enabled.value && nativeWorkingFolder,
+						loadedPaths,
+					});
+				},
+			});
 			return {
+				description: "Nested subdirectory AGENTS.md guidance status",
+				tools: [statusTool],
 				again: againWhen([use.enabled], (v) => v),
 			};
 		});

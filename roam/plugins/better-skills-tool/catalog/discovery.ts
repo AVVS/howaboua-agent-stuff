@@ -10,6 +10,8 @@ interface DiscoveryOptions {
 	readonly sessionRoot?: string;
 	/** Include trusted repo-level skills (`.pi/skills` and ancestor `.agents/skills` up to `.git`). */
 	readonly includeProjectSkills: boolean;
+	/** Include default user-level skills (`~/.config/pi/skills`, `~/.pi/agent/skills`, `~/.agents/skills`) when `globalRoot` is empty. */
+	readonly includeUserSkills?: boolean;
 	/** Exclude user-level `~/.agents/skills` because other coding agents share it. */
 	readonly excludeUserAgentsSkills: boolean;
 }
@@ -19,6 +21,7 @@ async function resolveGlobalRoots(
 	configured: string | undefined,
 	home: string | undefined,
 	userAgentsRoot: string | undefined,
+	includeUserSkills: boolean,
 	excludeUserAgentsSkills: boolean,
 ): Promise<string[]> {
 	const trimmed = configured?.trim();
@@ -33,7 +36,7 @@ async function resolveGlobalRoots(
 			return [];
 		return [expanded];
 	}
-	if (!home) return [];
+	if (!includeUserSkills || !home) return [];
 	const configRoot = await files.absolute(
 		await files.join(home, ".config", "pi", "skills"),
 	);
@@ -81,6 +84,7 @@ export async function discoverVisibleSkills(
 		options.globalRoot,
 		home,
 		userAgentsRoot,
+		options.includeUserSkills ?? true,
 		options.excludeUserAgentsSkills,
 	);
 	return discoverCatalog(files, {

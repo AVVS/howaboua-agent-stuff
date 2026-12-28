@@ -29,26 +29,5 @@ export const messages = skillsPlugin.messages({
 		sessionRootHint:
 			"Defaults to .pi/skills under the working directory on the execution machine.",
 		savePaths: "Save paths",
-		overviewHeading: "Why progressive skills?",
-		overviewBody:
-			"The agent lists categories and reads individual skills on demand instead of receiving the entire catalog in its prompt.",
-		overviewPointCache:
-			"The agent hears about new skills during a conversation, without starting over.",
-		overviewPointTree:
-			"Categorized folders: group skills under <category>/<skill>/SKILL.md so the model can list one domain at a time (for example: list code visual).",
-		overviewPointRefs:
-			"Scoped references: read Markdown files under references/ or beside SKILL.md without pulling an entire skill package into context.",
-		overviewPointShared:
-			"Shared-root safety: global ~/.agents/skills stays excluded by default because other tools may expect a flat directory there.",
-		layoutHeading: "Flat vs. hierarchical layout",
-		layoutFlatLabel: "Flat layout",
-		layoutHierarchicalLabel: "Grouped by category",
-		migrateHeading: "Reorganize a flat skills directory",
-		migrateBody:
-			"Hand this prompt to an agent to audit your existing flat skills folder, propose kebab-case categories, move packages safely, and verify there are no broken names or references.",
-		migratePromptLabel: "Agent prompt",
-		copyPrompt: "Copy prompt",
-		copiedPrompt: "Copied",
-		copyFailed: "Could not copy prompt",
 	},
 });

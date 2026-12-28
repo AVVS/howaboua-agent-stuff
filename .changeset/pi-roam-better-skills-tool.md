@@ -2,6 +2,14 @@
 "@howaboua/pi-roam-better-skills-tool": patch
 ---
 
+**FEATURES**
+
+- Better Skills now honours Pi Roam’s native **Skills** (`user` and `project`) switches, lists skills offered by connected MCP servers (while keeping MCP’s approval prompt on load) and exposes passive `status` inspection.
+
+**CHANGES**
+
+- Moved the folder layout and migration guide out of Settings into Roam’s built-in docs.
+
 **FIXES**
 
 - One malformed `SKILL.md` no longer prevents the agent from listing and reading other skills.
