@@ -37,6 +37,8 @@ export function PollView({
 	const action = useAction(apiHeld);
 	const [override, setOverride] = useState<{
 		readonly postId: string;
+		readonly baseCounts: typeof initialCounts;
+		readonly baseMine: typeof initialMine;
 		readonly counts: Readonly<Record<string, number>>;
 		readonly mine: readonly string[];
 	} | null>(null);
@@ -51,10 +53,14 @@ export function PollView({
 		return () => window.clearInterval(timer);
 	}, [ended, expiresAt]);
 
-	const counts =
-		override?.postId === postId ? override.counts : (initialCounts ?? {});
-	const mine =
-		override?.postId === postId ? override.mine : (initialMine ?? []);
+	const currentVote =
+		override?.postId === postId &&
+		override.baseCounts === initialCounts &&
+		override.baseMine === initialMine
+			? override
+			: null;
+	const counts = currentVote?.counts ?? initialCounts ?? {};
+	const mine = currentVote?.mine ?? initialMine ?? [];
 
 	const total = Object.values(counts).reduce<number>(
 		(sum, n) => sum + (typeof n === "number" ? n : 0),
@@ -81,7 +87,13 @@ export function PollView({
 			api.votePoll({ postId, optionIds: nextOptions }, ctx),
 		);
 		if (res.kind === "done") {
-			setOverride({ postId, counts: res.value.counts, mine: res.value.mine });
+			setOverride({
+				postId,
+				baseCounts: initialCounts,
+				baseMine: initialMine,
+				counts: res.value.counts,
+				mine: res.value.mine,
+			});
 		}
 	};
 
