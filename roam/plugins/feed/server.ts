@@ -243,14 +243,12 @@ export default defineFacet((host, self) => {
 			const resolveSessionActor = async (
 				ctx: Parameters<FeedService["compose"]>[4],
 			) => {
-				const svc = requireService();
-				const list = await svc.actors(null, sessionActorId(session), {}, ctx);
-				const external = list.actors.find((a) => a.session === session);
+				const external = await requireService().sessionBot(session, ctx);
 				if (external) {
 					return {
 						id: external.id,
 						kind: external.kind,
-						handle: external.handle,
+						handle: toHandle(external.handle || external.name, external.kind),
 						name: external.name,
 						about: external.about,
 						face: external.face,

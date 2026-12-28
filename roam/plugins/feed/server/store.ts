@@ -264,6 +264,11 @@ export function serveFeedService(
 		});
 
 		const service: FeedService = {
+			// A post's source session doesn't make its author the session's identity.
+			sessionBot: async (session, ctx) =>
+				(await loadExternalActors(ctx, true)).find(
+					(actor) => actor.kind === "bot" && actor.session === session,
+				),
 			getRevision: () => revision,
 			subscribeRevision: (fn) => {
 				revisionListeners.add(fn);

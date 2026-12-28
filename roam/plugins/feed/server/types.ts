@@ -151,6 +151,10 @@ export function sessionActorId(session: SessionId): string {
 }
 
 export interface FeedService {
+	sessionBot(
+		session: SessionId,
+		ctx: RoamContext,
+	): Promise<ExternalActor | undefined>;
 	getRevision(): number;
 	subscribeRevision(fn: (rev: number) => void): () => void;
 	getUnread(personId: string, ctx: RoamContext): Promise<number>;
