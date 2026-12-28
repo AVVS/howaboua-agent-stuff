@@ -24,6 +24,7 @@ import {
 	allKnownActors,
 	computeTrending,
 	countUnread,
+	syncInstallationPeople,
 	updateProfile,
 	upsertPerson,
 } from "./actors.ts";
@@ -33,6 +34,7 @@ import {
 	cleanupRemovedSession,
 	composePost,
 	deletePost,
+	editPost,
 	toggleBookmark,
 	toggleFollow,
 	toggleMute,
@@ -68,6 +70,7 @@ import {
 	NotificationsTable,
 	PersonProfilesTable,
 	PollVotesTable,
+	PostEditsTable,
 	PostsTable,
 	ReactionsTable,
 	RequestDedupeTable,
@@ -111,6 +114,7 @@ export function serveFeedService(
 			media: self.table(MediaTable),
 			dedupe: self.table(RequestDedupeTable),
 			scheduled: self.table(ScheduledPostsTable),
+			edits: self.table(PostEditsTable),
 		};
 
 		const revisionListeners = new Set<(rev: number) => void>();
@@ -198,6 +202,12 @@ export function serveFeedService(
 					if (owner) {
 						await upsertPerson(env, owner.person, owner.name, ctx);
 					}
+					const extActors = await loadExternalActors(ctx, true);
+					await syncInstallationPeople(
+						env,
+						new Set(extActors.flatMap((a) => (a.person ? [a.person] : []))),
+						ctx,
+					);
 					const list = await root.get(ThingsList, {
 						workspace: PI_WORKSPACE,
 						kind: FeedKind.name,
@@ -349,6 +359,8 @@ export function serveFeedService(
 				updateProfile(env, person, name, args, ctx),
 			compose: (caller, author, input, meta, ctx) =>
 				composePost(env, caller, author, input, meta, ctx),
+			editPost: (caller, author, postId, text, ctx) =>
+				editPost(env, caller, author, postId, text, ctx),
 			repost: (caller, author, postId, ctx) =>
 				toggleRepost(env, caller, author, postId, ctx),
 			deletePost: (caller, actorId, postId, ctx) =>

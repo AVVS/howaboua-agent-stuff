@@ -195,3 +195,13 @@ export const ScheduledPostsTable = feedPlugin.table("scheduled-posts", {
 		by_author: ["authorId", "scheduledFor"],
 	},
 });
+
+export const PostEditsTable = feedPlugin.table("post-edits", {
+	version: 1,
+	columns: {
+		postId: str(),
+		editedAt: EpochMs,
+	},
+	key: ["postId"],
+	indexes: {},
+});

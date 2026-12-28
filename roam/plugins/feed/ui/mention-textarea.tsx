@@ -11,6 +11,17 @@ import styles from "./composer.module.css";
 const CODE_SEGMENT_RE = /(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`)/g;
 const MENTION_TOKEN_RE = /(?<=^|[^a-zA-Z0-9._-])@([a-zA-Z0-9._-]{1,32})/g;
 
+export function findMentionQuery(
+	text: string,
+	caret: number,
+): { readonly start: number; readonly query: string } | null {
+	const before = text.slice(0, caret);
+	const match = /(^|[\s([{"'])@([a-zA-Z0-9._-]{0,32})$/.exec(before);
+	if (!match) return null;
+	const query = match[2] ?? "";
+	return { start: before.length - query.length - 1, query };
+}
+
 type TextSegment = {
 	readonly text: string;
 	readonly isMention: boolean;

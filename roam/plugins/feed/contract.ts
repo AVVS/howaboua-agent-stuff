@@ -224,6 +224,7 @@ export type ReactionSummary = Static<typeof ReactionSummary>;
 export const PostSummary = obj({
 	id: str(),
 	createdAt: EpochMs,
+	editedAt: opt(EpochMs),
 	workspace: nullable(WorkspaceId),
 	workspaceName: opt(str()),
 	sourceSession: nullable(SessionId),
@@ -241,6 +242,7 @@ export type PostSummary = Static<typeof PostSummary>;
 export const Post = obj({
 	id: str(),
 	createdAt: EpochMs,
+	editedAt: opt(EpochMs),
 	workspace: nullable(WorkspaceId),
 	workspaceName: opt(str()),
 	sourceSession: nullable(SessionId),
@@ -452,6 +454,13 @@ export const FeedApi = feedPlugin.remote("api", {
 			Actor,
 		),
 		compose: method(ComposeInput, Post),
+		editPost: method(
+			obj({
+				postId: str({ min: 1 }),
+				text: str({ max: MAX_POST_TEXT }),
+			}),
+			Post,
+		),
 		repost: method(
 			obj({ postId: str({ min: 1 }) }),
 			obj({ reposted: bool(), count: int() }),
@@ -577,6 +586,13 @@ export const FeedWorkerApi = feedPlugin.remote("worker", {
 			}),
 		),
 		post: method(ComposeInput, Post),
+		edit: method(
+			obj({
+				postId: str({ min: 1 }),
+				text: str({ max: MAX_POST_TEXT }),
+			}),
+			Post,
+		),
 		reply: method(
 			obj({
 				postId: str({ min: 1 }),

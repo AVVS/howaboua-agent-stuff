@@ -1020,3 +1020,42 @@
 	background: var(--semantic-color-background-canvas);
 	border-radius: 999px;
 }
+
+.editBox {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-block-start: 4px;
+	padding: 8px 12px 10px;
+	border-radius: 12px;
+	border: 1px solid var(--semantic-color-border-information);
+	background: var(--semantic-color-background-surface);
+}
+
+.editActions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.editCancelBtn {
+	padding: 6px 14px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-full);
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+	font-size: 14px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.editCancelBtn:hover:not(:disabled) {
+	background: var(--semantic-color-background-fill-ghost-hover);
+}
+
+.editCancelBtn:disabled {
+	opacity: 0.45;
+	cursor: default;
+}

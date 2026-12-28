@@ -3,6 +3,7 @@ import {
 	ChatBubbleIcon,
 	CheckIcon,
 	DeleteIcon,
+	EditIcon,
 	ErrorLine,
 	homePath,
 	LinkIcon,
@@ -42,6 +43,7 @@ import { MediaGrid } from "./media-grid.tsx";
 import { webMessages } from "./messages.ts";
 import { PollView } from "./poll.tsx";
 import { PostBody } from "./post-body.tsx";
+import { PostEditor } from "./post-editor.tsx";
 import styles from "./post.module.css";
 import { useReactionControls } from "./reactions.tsx";
 import { TipIconButton } from "./tooltip-button.tsx";
@@ -119,32 +121,44 @@ export function PostCard({
 	const deleteAction = useAction(apiHeld);
 	const muteAction = useAction(apiHeld);
 
-	const repostTarget = post.repostOf ? post.repostedPost : null;
+	const [editedOverride, setEditedOverride] = useState<Post | null>(null);
+	const [editing, setEditing] = useState(false);
+	const activePost =
+		editedOverride &&
+		editedOverride.id === post.id &&
+		(editedOverride.editedAt ?? 0) >= (post.editedAt ?? 0)
+			? editedOverride
+			: post;
+
+	const repostTarget = activePost.repostOf ? activePost.repostedPost : null;
 	const isRepostBanner = Boolean(repostTarget);
-	const targetId = repostTarget ? repostTarget.id : post.id;
-	const displayAuthor = repostTarget ? repostTarget.author : post.author;
+	const targetId = repostTarget ? repostTarget.id : activePost.id;
+	const displayAuthor = repostTarget ? repostTarget.author : activePost.author;
 	const displayCreatedAt = repostTarget
 		? repostTarget.createdAt
-		: post.createdAt;
-	const displayText = repostTarget ? repostTarget.text : post.text;
-	const displayMedia = repostTarget ? repostTarget.media : post.media;
-	const displayPoll = repostTarget ? repostTarget.poll : post.poll;
-	const displayCard = repostTarget ? repostTarget.card : post.card;
-	const displayLinks = repostTarget ? repostTarget.links : post.links;
+		: activePost.createdAt;
+	const displayEditedAt = repostTarget
+		? repostTarget.editedAt
+		: activePost.editedAt;
+	const displayText = repostTarget ? repostTarget.text : activePost.text;
+	const displayMedia = repostTarget ? repostTarget.media : activePost.media;
+	const displayPoll = repostTarget ? repostTarget.poll : activePost.poll;
+	const displayCard = repostTarget ? repostTarget.card : activePost.card;
+	const displayLinks = repostTarget ? repostTarget.links : activePost.links;
 	const displayWorkspace = repostTarget
 		? repostTarget.workspace
-		: post.workspace;
+		: activePost.workspace;
 	const displayWorkspaceName = repostTarget
 		? repostTarget.workspaceName
-		: post.workspaceName;
+		: activePost.workspaceName;
 	const displaySourceSession = repostTarget
 		? repostTarget.sourceSession
-		: post.sourceSession;
+		: activePost.sourceSession;
 
 	// Compose target points at the original post when replying/quoting a repost card.
 	const composeTarget: Post = repostTarget
 		? {
-				...post,
+				...activePost,
 				id: repostTarget.id,
 				author: repostTarget.author,
 				text: repostTarget.text,
@@ -162,7 +176,7 @@ export function PostCard({
 				repostOf: null,
 				repostedPost: null,
 			}
-		: post;
+		: activePost;
 
 	const [bookmarkState, setBookmarkState] = useState<{
 		readonly id: string;
@@ -191,8 +205,9 @@ export function PostCard({
 	});
 
 	const isHero = variant === "hero";
-	const isOwnWrapper = meActorId === post.author.id;
+	const isOwnWrapper = meActorId === activePost.author.id;
 	const isOwnAuthor = meActorId === displayAuthor.id;
+	const canEdit = isOwnWrapper && !isRepostBanner;
 	const kindLabel = actorKindLabel(displayAuthor.kind);
 
 	const toggleBookmark = async () => {
@@ -319,6 +334,12 @@ export function PostCard({
 						{isOwnWrapper ? (
 							<>
 								<Menu.Separator />
+								{canEdit ? (
+									<Menu.Item onClick={() => setEditing(true)}>
+										<EditIcon />
+										<span>{t("edit")}</span>
+									</Menu.Item>
+								) : null}
 								<Menu.Item
 									disabled={deleteAction.pending}
 									onClick={() => void handleDelete()}
@@ -506,7 +527,18 @@ export function PostCard({
 						<div className={styles["headerEnd"]}>{moreMenu}</div>
 					</header>
 
-					{!hideBareUrl && displayText ? (
+					{editing ? (
+						<div className={styles["interactiveLayer"]}>
+							<PostEditor
+								onCancel={() => setEditing(false)}
+								onSaved={(updated) => {
+									setEditedOverride(updated);
+									setEditing(false);
+								}}
+								post={activePost}
+							/>
+						</div>
+					) : !hideBareUrl && displayText ? (
 						<div className={styles["heroBody"]}>
 							<PostBody alwaysExpanded text={displayText} />
 						</div>
@@ -521,6 +553,17 @@ export function PostCard({
 						>
 							{formatFullTime(displayCreatedAt)}
 						</time>
+						{displayEditedAt !== undefined ? (
+							<>
+								<span className={styles["dot"]}>·</span>
+								<span
+									className={styles["time"]}
+									title={formatFullTime(displayEditedAt)}
+								>
+									{t("edited")}
+								</span>
+							</>
+						) : null}
 						{displayWorkspaceName ? (
 							<>
 								<span className={styles["dot"]}>·</span>
@@ -544,12 +587,14 @@ export function PostCard({
 			data-connected={connectBelow ? "true" : undefined}
 			data-variant={variant}
 		>
-			<button
-				aria-label={t("openThread")}
-				className={styles["postOverlayBtn"]}
-				onClick={() => openPost(targetId)}
-				type="button"
-			/>
+			{!editing ? (
+				<button
+					aria-label={t("openThread")}
+					className={styles["postOverlayBtn"]}
+					onClick={() => openPost(targetId)}
+					type="button"
+				/>
+			) : null}
 
 			{isRepostBanner ? (
 				<div className={styles["contextBanner"]}>
@@ -604,6 +649,17 @@ export function PostCard({
 							>
 								{formatRelativeTime(displayCreatedAt)}
 							</time>
+							{displayEditedAt !== undefined ? (
+								<>
+									<span className={styles["dot"]}>·</span>
+									<span
+										className={styles["time"]}
+										title={formatFullTime(displayEditedAt)}
+									>
+										{t("edited")}
+									</span>
+								</>
+							) : null}
 
 							{displayWorkspaceName ? (
 								<span className={styles["workspacePill"]}>
@@ -615,7 +671,20 @@ export function PostCard({
 						<div className={styles["headerEnd"]}>{moreMenu}</div>
 					</header>
 
-					{!hideBareUrl && displayText ? <PostBody text={displayText} /> : null}
+					{editing ? (
+						<div className={styles["interactiveLayer"]}>
+							<PostEditor
+								onCancel={() => setEditing(false)}
+								onSaved={(updated) => {
+									setEditedOverride(updated);
+									setEditing(false);
+								}}
+								post={activePost}
+							/>
+						</div>
+					) : !hideBareUrl && displayText ? (
+						<PostBody text={displayText} />
+					) : null}
 
 					{attachments}
 

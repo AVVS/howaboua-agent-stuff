@@ -40,6 +40,7 @@ import type {
 	NotificationsTable,
 	PersonProfilesTable,
 	PollVotesTable,
+	PostEditsTable,
 	PostsTable,
 	ReactionsTable,
 	RequestDedupeTable,
@@ -98,6 +99,7 @@ type FeedTables = {
 	readonly media: ReturnType<TableGetter<typeof MediaTable>>;
 	readonly dedupe: ReturnType<TableGetter<typeof RequestDedupeTable>>;
 	readonly scheduled: ReturnType<TableGetter<typeof ScheduledPostsTable>>;
+	readonly edits: ReturnType<TableGetter<typeof PostEditsTable>>;
 };
 
 type TableGetter<D> =
@@ -229,6 +231,13 @@ export interface FeedService {
 		author: ActorIdentity,
 		input: Static<typeof ComposeInput>,
 		meta: { sourceSession?: SessionId | null; sourceEntry?: number | null },
+		ctx: RoamContext,
+	): Promise<Post>;
+	editPost(
+		caller: FeedCaller,
+		author: ActorIdentity,
+		postId: string,
+		text: string,
 		ctx: RoamContext,
 	): Promise<Post>;
 	repost(

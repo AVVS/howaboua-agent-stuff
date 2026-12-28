@@ -57,6 +57,7 @@ export const messages = feedPlugin.messages({
 		cancel: "Cancel",
 		save: "Save",
 		edit: "Edit",
+		edited: "Edited",
 		done: "Done",
 		close: "Close",
 		back: "Back",

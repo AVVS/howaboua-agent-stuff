@@ -34,7 +34,7 @@ import { useFeed } from "./context.tsx";
 import { readFileAsBase64 } from "./format.ts";
 import { PollIcon } from "./icons.tsx";
 import { LinkPreviewCard } from "./link-preview.tsx";
-import { MentionTextarea } from "./mention-textarea.tsx";
+import { findMentionQuery, MentionTextarea } from "./mention-textarea.tsx";
 import { webMessages } from "./messages.ts";
 import { formatScheduleLabel, ScheduleSheet } from "./schedule-sheet.tsx";
 import styles from "./composer.module.css";
@@ -64,17 +64,6 @@ function extractComposerUrl(text: string): string | null {
 	} catch {
 		return null;
 	}
-}
-
-function findMentionQuery(
-	text: string,
-	caret: number,
-): { readonly start: number; readonly query: string } | null {
-	const before = text.slice(0, caret);
-	const match = /(^|[\s([{"'])@([a-zA-Z0-9._-]{0,32})$/.exec(before);
-	if (!match) return null;
-	const query = match[2] ?? "";
-	return { start: before.length - query.length - 1, query };
 }
 
 export function Composer({

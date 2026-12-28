@@ -1,5 +1,5 @@
 // Hydrates raw SQLite post rows into API Post and PostSummary objects.
-import { and, eq, query } from "@earendil-works/pi-roam/v1";
+import { and, type EpochMs, eq, query } from "@earendil-works/pi-roam/v1";
 import type {
 	Actor,
 	CardAttachment,
@@ -26,6 +26,7 @@ import {
 function rowToSummary(
 	row: PostRow,
 	workspaceName: string | undefined,
+	editedAt: EpochMs | undefined,
 ): PostSummary {
 	const author = safeJson<Actor>(row.authorJson, {
 		id: row.authorId,
@@ -38,6 +39,7 @@ function rowToSummary(
 	return {
 		id: row.id,
 		createdAt: row.createdAt,
+		...(editedAt !== undefined ? { editedAt } : {}),
 		workspace: optWs(row.workspace),
 		...(workspaceName ? { workspaceName } : {}),
 		sourceSession: optSession(row.sourceSession),
@@ -75,9 +77,14 @@ export async function hydratePosts(
 
 	const hydrated = await env.tx(async (tx) => {
 		const refRows = new Map<string, PostRow>();
+		const editedAtMap = new Map<string, EpochMs>();
 		for (const id of refIds) {
-			const found = await tx.get(env.tables.posts, { id });
+			const [found, editRow] = await Promise.all([
+				tx.get(env.tables.posts, { id }),
+				tx.get(env.tables.edits, { postId: id }),
+			]);
 			if (found) refRows.set(id, found as PostRow);
+			if (editRow) editedAtMap.set(id, editRow.editedAt);
 		}
 
 		const threadDescendants = new Map<string, PostRow[]>();
@@ -105,37 +112,40 @@ export async function hydratePosts(
 
 		for (const row of rows) {
 			const postId = row.id;
-			const [reacts, votes, bmark, reposts, quotes] = await Promise.all([
-				tx.page(
-					env.tables.reactions,
-					query(ReactionsTable)
-						.where((r) => eq(r.postId, postId))
-						.orderBy((r) => r.key, "asc"),
-					500,
-				),
-				tx.page(
-					env.tables.votes,
-					query(PollVotesTable)
-						.where((r) => eq(r.postId, postId))
-						.orderBy((r) => r.key, "asc"),
-					1_000,
-				),
-				tx.get(env.tables.bookmarks, { key: `${viewerId}:${postId}` }),
-				tx.page(
-					env.tables.posts,
-					query(PostsTable)
-						.where((r) => and(eq(r.repostOf, postId), eq(r.deleted, false)))
-						.orderBy((r) => r.createdAt, "desc"),
-					200,
-				),
-				tx.page(
-					env.tables.posts,
-					query(PostsTable)
-						.where((r) => and(eq(r.quoteOf, postId), eq(r.deleted, false)))
-						.orderBy((r) => r.createdAt, "desc"),
-					200,
-				),
-			]);
+			const [reacts, votes, bmark, reposts, quotes, editRow] =
+				await Promise.all([
+					tx.page(
+						env.tables.reactions,
+						query(ReactionsTable)
+							.where((r) => eq(r.postId, postId))
+							.orderBy((r) => r.key, "asc"),
+						500,
+					),
+					tx.page(
+						env.tables.votes,
+						query(PollVotesTable)
+							.where((r) => eq(r.postId, postId))
+							.orderBy((r) => r.key, "asc"),
+						1_000,
+					),
+					tx.get(env.tables.bookmarks, { key: `${viewerId}:${postId}` }),
+					tx.page(
+						env.tables.posts,
+						query(PostsTable)
+							.where((r) => and(eq(r.repostOf, postId), eq(r.deleted, false)))
+							.orderBy((r) => r.createdAt, "desc"),
+						200,
+					),
+					tx.page(
+						env.tables.posts,
+						query(PostsTable)
+							.where((r) => and(eq(r.quoteOf, postId), eq(r.deleted, false)))
+							.orderBy((r) => r.createdAt, "desc"),
+						200,
+					),
+					tx.get(env.tables.edits, { postId }),
+				]);
+			if (editRow) editedAtMap.set(postId, editRow.editedAt);
 			repostCounts.set(postId, reposts.items.length);
 			quoteCounts.set(postId, quotes.items.length);
 			if (reposts.items.some((r) => r.authorId === viewerId)) {
@@ -166,6 +176,7 @@ export async function hydratePosts(
 
 		return {
 			refRows,
+			editedAtMap,
 			threadDescendants,
 			repostCounts,
 			quoteCounts,
@@ -222,6 +233,7 @@ export async function hydratePosts(
 				quotedPost = rowToSummary(
 					ref,
 					await access.workspaceName(optWs(ref.workspace)),
+					hydrated.editedAtMap.get(ref.id),
 				);
 			}
 		}
@@ -232,6 +244,7 @@ export async function hydratePosts(
 				repostedPost = rowToSummary(
 					ref,
 					await access.workspaceName(optWs(ref.workspace)),
+					hydrated.editedAtMap.get(ref.id),
 				);
 			}
 		}
@@ -246,9 +259,11 @@ export async function hydratePosts(
 		const poll = row.deleted
 			? null
 			: safeJson<PollSpec | null>(row.pollJson, null);
+		const editedAt = hydrated.editedAtMap.get(row.id);
 		out.push({
 			id: row.id,
 			createdAt: row.createdAt,
+			...(editedAt !== undefined ? { editedAt } : {}),
 			workspace,
 			...(workspaceName ? { workspaceName } : {}),
 			sourceSession: optSession(row.sourceSession),

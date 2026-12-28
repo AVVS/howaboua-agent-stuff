@@ -13,6 +13,7 @@ import {
 import type {
 	Actor,
 	ComposeInput,
+	LinkAttachment,
 	MediaRef,
 	MuteItem,
 	NotificationKind,
@@ -289,6 +290,170 @@ export async function composePost(
 	}
 
 	const [post] = await hydratePosts(env, [row], author.id, access, ctx);
+	return post!;
+}
+
+export async function editPost(
+	env: StoreEnv,
+	caller: FeedCaller,
+	author: ActorIdentity,
+	postId: string,
+	rawText: string,
+	ctx: RoamContext,
+): Promise<Post> {
+	const access = new AccessChecker(caller, env.runtime(), ctx);
+	const existing = await env.tx(
+		(tx) => tx.get(env.tables.posts, { id: postId }),
+		ctx,
+	);
+	if (!existing || existing.deleted) {
+		throw invalid("args", "Post not found");
+	}
+	if (existing.repostOf) {
+		throw invalid("args", "Reposts cannot be edited");
+	}
+	if (caller.kind !== "server" && existing.authorId !== author.id) {
+		throw invalid("args", "You can only edit your own posts");
+	}
+	if (!(await access.canReadWorkspace(optWs(existing.workspace)))) {
+		throw invalid("args", "You do not have access to this post");
+	}
+
+	const text = rawText.trim();
+	const hasMedia = safeJson<MediaRef[]>(existing.mediaJson, []).length > 0;
+	const hasCard = Boolean(existing.cardJson);
+	const hasPoll = Boolean(existing.pollJson);
+	if (!text && !hasMedia && !hasCard && !hasPoll && !existing.quoteOf) {
+		throw invalid("args", "Post cannot be empty");
+	}
+
+	const prevMentions = new Set(safeJson<string[]>(existing.mentionsJson, []));
+	const mentionHandles = extractMentions(text);
+	const tags = extractTags(text);
+
+	// Refresh URL preview if the first URL in the edited text changed.
+	const existingLinks = safeJson<LinkAttachment[]>(existing.linksJson, []);
+	const nonUrlLinks = existingLinks.filter((link) => link.kind !== "url");
+	const existingUrlPreview = existingLinks.find(
+		(link) => link.kind === "url" && link.preview,
+	);
+	const nextUrl = extractFirstUrl(text);
+	let links = existingLinks;
+	if (!nextUrl) {
+		links = nonUrlLinks;
+	} else if (
+		!existingUrlPreview ||
+		(existingUrlPreview.url !== nextUrl &&
+			existingUrlPreview.preview?.url !== nextUrl)
+	) {
+		const unfurled = await unfurlLink(env, author.id, nextUrl, ctx).catch(
+			() => null,
+		);
+		links = unfurled ? [...nonUrlLinks, unfurled] : nonUrlLinks;
+	}
+
+	const now = epochNow();
+	const updated = await env.tx(async (tx) => {
+		const current = await tx.get(env.tables.posts, { id: postId });
+		if (!current || current.deleted) {
+			throw invalid("args", "Post not found");
+		}
+		const patch = {
+			text,
+			mentionsJson: JSON.stringify(mentionHandles),
+			tagsJson: JSON.stringify(tags),
+			linksJson: JSON.stringify(links),
+		};
+		tx.update(env.tables.posts, { id: postId }, patch);
+		tx.put(env.tables.edits, { postId, editedAt: now });
+		return { ...(current as PostRow), ...patch };
+	}, ctx);
+
+	env.bumpRevision();
+
+	// Notify/wake only handles newly added by this edit.
+	const addedMentions = mentionHandles.filter((h) => !prevMentions.has(h));
+	if (addedMentions.length > 0) {
+		const known = await allKnownActors(env, author.id, ctx);
+		const targetWorkspace = optWs(updated.workspace);
+		const wakeTargets: {
+			actorId: string;
+			kind: "bot" | "guest";
+			reason: "mention";
+		}[] = [];
+		const notified = new Set<string>();
+		for (const h of addedMentions) {
+			const target = known.find((a) => a.handle.toLowerCase() === h);
+			if (!target || target.id === author.id || notified.has(target.id)) {
+				continue;
+			}
+			notified.add(target.id);
+			if (
+				targetWorkspace !== null &&
+				!(await canActorReadWorkspace(
+					target,
+					targetWorkspace,
+					env.runtime(),
+					ctx,
+				))
+			) {
+				continue;
+			}
+			if (target.kind === "person") {
+				await createNotification(
+					env,
+					target.id,
+					"mention",
+					author,
+					postId,
+					text,
+					ctx,
+				);
+			} else if (target.kind === "guest") {
+				await createNotification(
+					env,
+					target.id,
+					"mention",
+					author,
+					postId,
+					text,
+					ctx,
+				);
+				wakeTargets.push({
+					actorId: target.id,
+					kind: "guest",
+					reason: "mention",
+				});
+			} else if (target.kind === "bot") {
+				wakeTargets.push({
+					actorId: target.id,
+					kind: "bot",
+					reason: "mention",
+				});
+			}
+		}
+		const liveCtx = env.getLiveCtx();
+		if (wakeTargets.length > 0 && liveCtx) {
+			env.waker.enqueue(
+				wakeTargets,
+				{
+					postId,
+					rootId: updated.rootId || postId,
+					authorId: author.id,
+					authorName: author.name,
+					authorHandle: author.handle,
+					authorKind: author.kind,
+					excerpt: excerpt(text, 240),
+					workspace: targetWorkspace,
+					depth: updated.depth,
+					createdAt: updated.createdAt,
+				},
+				liveCtx,
+			);
+		}
+	}
+
+	const [post] = await hydratePosts(env, [updated], author.id, access, ctx);
 	return post!;
 }
 

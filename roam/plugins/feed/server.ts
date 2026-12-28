@@ -160,6 +160,10 @@ export default defineFacet((host, self) => {
 					const me = await actor(ctx);
 					return requireService().compose(caller, me, input, {}, ctx);
 				},
+				editPost: async ({ postId, text }, ctx) => {
+					const me = await actor(ctx);
+					return requireService().editPost(caller, me, postId, text, ctx);
+				},
 				repost: async ({ postId }, ctx) => {
 					const me = await actor(ctx);
 					return requireService().repost(caller, me, postId, ctx);
@@ -324,6 +328,10 @@ export default defineFacet((host, self) => {
 						{ sourceSession: session },
 						ctx,
 					);
+				},
+				edit: async ({ postId, text }, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					return requireService().editPost(caller, me, postId, text, ctx);
 				},
 				reply: async ({ postId, ...rest }, ctx) => {
 					const me = await resolveSessionActor(ctx);

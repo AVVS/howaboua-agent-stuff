@@ -1,11 +1,13 @@
 // Actor directory, profiles, mutes, trending tags, and notification helpers.
 import {
+	AllPeople,
 	and,
 	epochNow,
 	epochOf,
 	eq,
 	invalid,
 	type PersonId,
+	type PiPersonRow,
 	query,
 	type Tx,
 	uuidv7,
@@ -142,13 +144,68 @@ export async function updateProfile(
 	};
 }
 
+export async function syncInstallationPeople(
+	env: StoreEnv,
+	externalPersonIds: ReadonlySet<PersonId>,
+	ctx: RoamContext,
+): Promise<void> {
+	let rows: readonly PiPersonRow[] = [];
+	try {
+		rows = await env.runtime().host.root(async (root) => {
+			const all = await root.get(AllPeople, {});
+			const listed = await all.list.watch(root);
+			try {
+				return listed.value.rows;
+			} finally {
+				await listed.stop();
+			}
+		}, ctx);
+	} catch {
+		return;
+	}
+	if (rows.length === 0) return;
+
+	const candidates = rows.filter(
+		(row) =>
+			!externalPersonIds.has(row.person) &&
+			row.roster?.plugin !== "howaboua.guests",
+	);
+	if (candidates.length === 0) return;
+
+	const existing = await env.tx(
+		async (tx) =>
+			(
+				await tx.page(
+					env.tables.profiles,
+					query(PersonProfilesTable).orderBy((r) => r.handle, "asc"),
+					500,
+				)
+			).items,
+		ctx,
+	);
+	const byPerson = new Map(existing.map((p) => [p.personId, p]));
+	for (const row of candidates) {
+		const prev = byPerson.get(row.person);
+		if (!prev || (row.name && row.name !== "Guest" && prev.name !== row.name)) {
+			await upsertPerson(env, row.person, row.name, ctx);
+		}
+	}
+}
+
 export async function allKnownActors(
 	env: StoreEnv,
 	viewerId: string,
 	ctx: RoamContext,
 	force = false,
 ): Promise<Actor[]> {
-	const [profiles, externals, followRows, postRows] = await Promise.all([
+	const externals = await env.loadExternalActors(ctx, force);
+	const externalPersonIds = new Set<PersonId>(
+		externals.flatMap((ext) => (ext.person ? [ext.person] : [])),
+	);
+	if (force) {
+		await syncInstallationPeople(env, externalPersonIds, ctx);
+	}
+	const [profiles, followRows, postRows] = await Promise.all([
 		env.tx(
 			async (tx) =>
 				(
@@ -160,7 +217,6 @@ export async function allKnownActors(
 				).items,
 			ctx,
 		),
-		env.loadExternalActors(ctx, force),
 		env.tx(
 			async (tx) =>
 				(
@@ -207,6 +263,7 @@ export async function allKnownActors(
 
 	const byId = new Map<string, Actor>();
 	for (const p of profiles) {
+		if (externalPersonIds.has(p.personId as PersonId)) continue;
 		const id = personActorId(p.personId as PersonId);
 		byId.set(id, {
 			id,

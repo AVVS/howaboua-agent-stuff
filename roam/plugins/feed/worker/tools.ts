@@ -43,6 +43,7 @@ const FeedAction = oneOf(
 	"mentions",
 	"actors",
 	"post",
+	"edit",
 	"reply",
 	"quote",
 	"repost",
@@ -58,6 +59,7 @@ const ACTION_SWITCH: Readonly<Record<string, FeedSwitch>> = {
 	mentions: "read",
 	actors: "read",
 	post: "post",
+	edit: "post",
 	quote: "post",
 	repost: "post",
 	reply: "reply",
@@ -73,6 +75,7 @@ function formatPost(p: Post): string {
 	if (p.replyTo) tags.push(`reply:${p.replyTo}`);
 	if (p.quoteOf) tags.push(`quote:${p.quoteOf}`);
 	if (p.repostOf) tags.push(`repost:${p.repostOf}`);
+	if (p.editedAt !== undefined) tags.push("edited");
 	if (p.media.length) tags.push(`media:${p.media.length}`);
 	if (p.card) tags.push("card");
 	if (p.poll) {
@@ -346,6 +349,19 @@ export function buildFeedTool(
 						context,
 					);
 					return answered(`Posted [${created.id}].`);
+				}
+
+				case "edit": {
+					const postId = need("edit", "post_id", args.post_id);
+					const updated = await chord(
+						async (ctx) =>
+							(await ctx.get(FeedWorkerApi, {})).edit(
+								{ postId, text: args.text ?? "" },
+								ctx,
+							),
+						context,
+					);
+					return answered(`Edited [${updated.id}].`);
 				}
 
 				case "reply": {
