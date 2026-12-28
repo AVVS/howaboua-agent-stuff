@@ -28,7 +28,7 @@ import {
 	type FeedCaller,
 } from "./access.ts";
 import { allKnownActors, createNotification } from "./actors.ts";
-import { hydratePosts } from "./hydrate.ts";
+import { hydratePosts, tallyPoll } from "./hydrate.ts";
 import { storeMediaFile } from "./media.ts";
 import { excerpt, extractMentions, extractTags } from "./parse.ts";
 import { extractFirstUrl, unfurlLink } from "./unfurl.ts";
@@ -797,23 +797,7 @@ export async function votePoll(
 				createdAt: now,
 			});
 		}
-		const allVotes = await tx.page(
-			env.tables.votes,
-			query(PollVotesTable)
-				.where((r) => eq(r.postId, postId))
-				.orderBy((r) => r.key, "asc"),
-			1_000,
-		);
-		const counts: Record<string, number> = {};
-		// Transaction reads see the previous ballot, not the staged writes.
-		for (const v of allVotes.items) {
-			if (v.actorId === actorId) continue;
-			counts[v.optionId] = (counts[v.optionId] ?? 0) + 1;
-		}
-		for (const optionId of nextVotes) {
-			counts[optionId] = (counts[optionId] ?? 0) + 1;
-		}
-		return { counts, mine: nextVotes };
+		return tallyPoll(env, tx, postId, actorId, nextVotes);
 	}, ctx);
 	env.bumpRevision();
 	return result;

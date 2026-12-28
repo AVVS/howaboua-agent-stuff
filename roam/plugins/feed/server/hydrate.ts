@@ -1,5 +1,11 @@
 // Hydrates raw SQLite post rows into API Post and PostSummary objects.
-import { and, type EpochMs, eq, query } from "@earendil-works/pi-roam/v1";
+import {
+	and,
+	type EpochMs,
+	eq,
+	query,
+	type Tx,
+} from "@earendil-works/pi-roam/v1";
 import type {
 	Actor,
 	CardAttachment,
@@ -22,6 +28,32 @@ import {
 	safeJson,
 	type StoreEnv,
 } from "./types.ts";
+
+export async function tallyPoll(
+	env: StoreEnv,
+	tx: Tx,
+	postId: string,
+	viewerId: string,
+	replacement?: string[],
+) {
+	const counts: Record<string, number> = {};
+	const mine: string[] = [];
+	const votes = query(PollVotesTable)
+		.where((r) => eq(r.postId, postId))
+		.orderBy((r) => r.key, "asc");
+	for await (const v of tx.rows(env.tables.votes, votes)) {
+		if (v.actorId === viewerId) {
+			// Transaction reads see the previous ballot, not the staged writes.
+			if (replacement) continue;
+			mine.push(v.optionId);
+		}
+		counts[v.optionId] = (counts[v.optionId] ?? 0) + 1;
+	}
+	for (const id of replacement ?? []) {
+		counts[id] = (counts[id] ?? 0) + 1;
+	}
+	return { counts, mine: replacement ?? mine };
+}
 
 function rowToSummary(
 	row: PostRow,
@@ -121,13 +153,7 @@ export async function hydratePosts(
 							.orderBy((r) => r.key, "asc"),
 						500,
 					),
-					tx.page(
-						env.tables.votes,
-						query(PollVotesTable)
-							.where((r) => eq(r.postId, postId))
-							.orderBy((r) => r.key, "asc"),
-						1_000,
-					),
+					row.pollJson ? tallyPoll(env, tx, postId, viewerId) : undefined,
 					tx.get(env.tables.bookmarks, { key: `${viewerId}:${postId}` }),
 					tx.page(
 						env.tables.posts,
@@ -162,15 +188,9 @@ export async function hydratePosts(
 			}
 			reactionsMap.set(postId, rmap);
 
-			if (votes.items.length > 0) {
-				const counts: Record<string, number> = {};
-				const mine: string[] = [];
-				for (const v of votes.items) {
-					counts[v.optionId] = (counts[v.optionId] ?? 0) + 1;
-					if (v.actorId === viewerId) mine.push(v.optionId);
-				}
-				pollCountsMap.set(postId, counts);
-				myVotesMap.set(postId, mine);
+			if (votes) {
+				pollCountsMap.set(postId, votes.counts);
+				myVotesMap.set(postId, votes.mine);
 			}
 		}
 
