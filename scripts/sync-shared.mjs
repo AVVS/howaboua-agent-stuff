@@ -1,15 +1,6 @@
-import {
-	copyFileSync,
-	cpSync,
-	mkdirSync,
-	readFileSync,
-	rmSync,
-	statSync,
-	writeFileSync,
-} from "node:fs";
+import { cpSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import {
-	pccContracts,
 	sharedSources,
 	sharedTarget,
 	stageSharedPath,
@@ -20,12 +11,9 @@ import {
 const root = dirname(import.meta.dirname);
 const dir = process.cwd();
 const workspace = relative(root, dir).split(sep).join("/");
-const roam = workspace.startsWith("roam/plugins/");
-const [extra, ...rest] = process.argv.slice(2);
-const contract = pccContracts.get(extra);
-if (rest.length || (extra && (!roam || !contract)))
-	throw new Error("Only Roam plugins can request a PCC contract");
-const sources = sharedSources.get(workspace) ?? (contract && new Map());
+if (process.argv.length > 2)
+	throw new Error("sync-shared.mjs takes no arguments");
+const sources = sharedSources.get(workspace);
 if (!sources) throw new Error("No shared sources for " + workspace);
 for (const source of sources.keys()) {
 	if (!statSync(join(root, source)).isDirectory())
@@ -37,7 +25,11 @@ for (const [source, folder] of sources) {
 	const from = join(root, source);
 	cpSync(from, join(target, folder), {
 		filter: (path) =>
-			stageSharedPath(workspace, relative(from, path).split(sep).join("/")),
+			stageSharedPath(
+				workspace,
+				relative(from, path).split(sep).join("/"),
+				source,
+			),
 		recursive: true,
 		force: false,
 		errorOnExist: true,
@@ -57,12 +49,5 @@ if (workspace === "roam/plugins/live-voice") {
 		"export const CODEX_VOICE_TEMPLATE =\n\t" +
 			JSON.stringify(template) +
 			";\n",
-	);
-}
-if (contract) {
-	mkdirSync(target, { recursive: true });
-	copyFileSync(
-		join(dir, "../codex-conversion", contract),
-		join(target, contract),
 	);
 }

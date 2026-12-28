@@ -28,11 +28,28 @@ const ownSettingsStart = new Set([
 	"mcp",
 ]);
 
-/** PCC files a Roam plugin can ask for by argument, for registries they both use. */
-export const pccContracts = new Map([
-	["pcc-tools", "tool-presentation.ts"],
-	["pcc-shell", "shell-check.ts"],
+const pccToolPresenters = new Set([
+	"agent-comms",
+	"better-skills-tool",
+	"browser",
+	"chatgpt-sites",
+	"codex-audiogen",
+	"codex-imagegen",
+	"codex-web-run",
+	"github-watch",
+	"google-interactions-provider-beta",
+	"live-voice",
+	"mcp",
 ]);
+
+const recordingPlugins = new Set([
+	"codex-audiogen",
+	"codex-provider",
+	"google-interactions-provider-beta",
+	"live-voice",
+]);
+
+const mediaPlugins = new Set(["browser", "codex-imagegen", "grok-tools"]);
 
 export const sharedSources = new Map();
 for (const name of paired) {
@@ -82,7 +99,23 @@ for (const name of paired) {
 		if (host === "roam/plugins" && name === "live-voice") {
 			sources.set("shared/codex-auth", "codex-auth");
 			sources.set("shared/roam-floating", "roam-floating");
+			sources.set("shared/roam-voice", "roam-voice");
 		}
+		if (host === "roam/plugins" && name === "ask")
+			sources.set("shared/roam-voice", "roam-voice");
+		if (host === "roam/plugins" && name === "github-watch")
+			sources.set("shared/roam-feed-actors", "roam-feed-actors");
+		if (
+			host === "roam/plugins" &&
+			(pccToolPresenters.has(name) ||
+				name === "codex-conversion" ||
+				name === "codex-provider")
+		)
+			sources.set("shared/roam-pcc", "roam-pcc");
+		if (host === "roam/plugins" && recordingPlugins.has(name))
+			sources.set("shared/roam-recordings", "roam-recordings");
+		if (host === "roam/plugins" && mediaPlugins.has(name))
+			sources.set("shared/roam-media", "roam-media");
 		if (
 			host === "pi/extensions" &&
 			["agent-comms", "codex-conversion", "codex-provider"].includes(name)
@@ -114,6 +147,7 @@ sharedSources.set(
 	new Map([
 		["shared/guardian", ""],
 		["shared/roam-guardian-policy", "roam-guardian-policy"],
+		["shared/roam-pcc", "roam-pcc"],
 	]),
 );
 sharedSources.set(
@@ -121,6 +155,7 @@ sharedSources.set(
 	new Map([
 		["shared/roam-cards", "roam-cards"],
 		["shared/roam-attention", "roam-attention"],
+		["shared/roam-pcc", "roam-pcc"],
 	]),
 );
 sharedSources.set(
@@ -132,6 +167,7 @@ sharedSources.set(
 		["shared/roam-feed-actors", "roam-feed-actors"],
 		["shared/roam-resident", "roam-resident"],
 		["shared/roam-chat-participation", "roam-chat-participation"],
+		["shared/roam-media", "roam-media"],
 	]),
 );
 sharedSources.set(
@@ -142,6 +178,7 @@ sharedSources.set(
 		["shared/roam-feed-actors", "roam-feed-actors"],
 		["shared/roam-resident", "roam-resident"],
 		["shared/roam-guardian-policy", "roam-guardian-policy"],
+		["shared/roam-pcc", "roam-pcc"],
 	]),
 );
 sharedSources.set(
@@ -149,7 +186,12 @@ sharedSources.set(
 	new Map([
 		["shared/roam-feed-actors", "roam-feed-actors"],
 		["shared/roam-cards", "roam-cards"],
+		["shared/roam-voice", "roam-voice"],
 	]),
+);
+sharedSources.set(
+	"roam/plugins/routines",
+	new Map([["shared/roam-feed-actors", "roam-feed-actors"]]),
 );
 // The plugin runs Agent Bridge's own service for people without Agent Bridge.
 const bridge = "apps/agent-bridge/";
@@ -169,6 +211,7 @@ sharedSources.set(
 const guestService = new Set([
 	"",
 	"actors.ts",
+	"bridge.ts",
 	"listen.ts",
 	"pages.ts",
 	"post.ts",
@@ -220,7 +263,58 @@ const terminalVoice = new Set([
 	"pcm-handoff",
 ]);
 
-export function stageSharedPath(workspace, path) {
+const pccFilesByWorkspace = new Map([
+	[
+		"roam/plugins/codex-conversion",
+		new Set(["tool-presentation.ts", "shell-check.ts", "inline-audio.ts"]),
+	],
+	["roam/plugins/codex-provider", new Set(["inline-audio.ts"])],
+	["roam/plugins/guardian", new Set(["shell-check.ts"])],
+]);
+const defaultPccFiles = new Set(["tool-presentation.ts"]);
+
+const voiceFilesByWorkspace = new Map([
+	[
+		"roam/plugins/live-voice",
+		new Set(["personas.ts", "ring.ts", "prompts.ts"]),
+	],
+	["roam/plugins/bots", new Set(["personas.ts", "ring.ts"])],
+	["roam/plugins/disca", new Set(["personas.ts"])],
+	["roam/plugins/feed", new Set(["ring.ts"])],
+	["roam/plugins/ask", new Set(["prompts.ts"])],
+]);
+
+const bridgeOnlyWorkspaces = new Set([
+	"roam/plugins/github-watch",
+	"roam/plugins/routines",
+]);
+
+const imageReaderOnlyWorkspaces = new Set([
+	"roam/plugins/browser",
+	"roam/plugins/bots",
+]);
+
+export function stageSharedPath(workspace, path, source = "") {
+	if (path === "") return true;
+	if (source === "shared/roam-pcc") {
+		return (pccFilesByWorkspace.get(workspace) ?? defaultPccFiles).has(path);
+	}
+	if (source === "shared/roam-voice") {
+		const allowed = voiceFilesByWorkspace.get(workspace);
+		return allowed ? allowed.has(path) : true;
+	}
+	if (
+		source === "shared/roam-feed-actors" &&
+		bridgeOnlyWorkspaces.has(workspace)
+	) {
+		return path === "bridge.ts";
+	}
+	if (
+		source === "shared/roam-media" &&
+		imageReaderOnlyWorkspaces.has(workspace)
+	) {
+		return path === "images.ts";
+	}
 	// Roam ships the Codex transport as one bundle, built from this source.
 	if (workspace === "roam/plugins/codex-provider") return path !== "transport";
 	if (workspace === "roam/plugins/guests") return guestService.has(path);
