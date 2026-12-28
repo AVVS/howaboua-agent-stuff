@@ -1080,6 +1080,9 @@ export function serveVaultService(
 						let existing = input.id
 							? allLive.find((n) => n.id === input.id)
 							: undefined;
+						if (input.id && !existing) {
+							throw invalid("args", "Note no longer exists");
+						}
 						if (!existing && !input.createOnly) {
 							existing = allLive.find((n) => n.spacePath === spKey);
 						}

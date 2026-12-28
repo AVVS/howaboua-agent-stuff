@@ -93,6 +93,7 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 	const noteRef = useRef<NoteDetail | null>(null);
 	const flushSaveNoteRef = useRef(flushSaveNote);
 	const saveInFlightRef = useRef(false);
+	const deletingRef = useRef(false);
 	const mountedRef = useRef(true);
 
 	useEffect(() => {
@@ -114,10 +115,17 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 	// Flush pending dirty edits via VaultProvider when navigating away or unmounting.
 	useEffect(() => {
 		mountedRef.current = true;
+		deletingRef.current = false;
 		return () => {
 			mountedRef.current = false;
-			if (dirtyRef.current && noteRef.current) {
+			if (
+				dirtyRef.current &&
+				!deletingRef.current &&
+				noteRef.current &&
+				noteRef.current.id === noteId
+			) {
 				const n = noteRef.current;
+				dirtyRef.current = false;
 				flushSaveNoteRef.current({
 					id: n.id,
 					space: n.space,
@@ -127,7 +135,7 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 				});
 			}
 		};
-	}, []);
+	}, [noteId]);
 
 	useEffect(() => {
 		if (renaming) renameInputRef.current?.focus();
@@ -161,7 +169,8 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 
 	const persistContent = useCallback(
 		async (initialContent: string) => {
-			if (saveInFlightRef.current || !noteRef.current) return;
+			if (saveInFlightRef.current || !noteRef.current || deletingRef.current)
+				return;
 			saveInFlightRef.current = true;
 			if (mountedRef.current) setSaving(true);
 			await overlap(async (ctx) => {
@@ -169,7 +178,7 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 					let nextContent = initialContent;
 					while (true) {
 						const currentNote = noteRef.current;
-						if (!currentNote) break;
+						if (!currentNote || deletingRef.current) break;
 						const saved = await api.plain.saveNote(
 							{
 								id: currentNote.id,
@@ -180,7 +189,7 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 							},
 							ctx,
 						);
-						if (!mountedRef.current) return;
+						if (!mountedRef.current || deletingRef.current) return;
 						setNote(saved);
 						noteRef.current = saved;
 						// Only clear dirty if no newer edits arrived while this save was in flight.
@@ -307,10 +316,22 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 	};
 
 	const handleDelete = () => {
-		if (!note) return;
+		if (!note || deletingRef.current) return;
+		deletingRef.current = true;
+		dirtyRef.current = false;
+		setDirty(false);
 		void overlap(async (ctx) => {
-			await api.plain.deleteNote({ id: note.id }, ctx);
-			go({ kind: "graph" });
+			try {
+				await api.plain.deleteNote({ id: note.id }, ctx);
+				go({ kind: "graph" });
+			} catch (err) {
+				deletingRef.current = false;
+				if (mountedRef.current) {
+					setError(
+						err instanceof Error ? err.message : "Could not delete note",
+					);
+				}
+			}
 		});
 	};
 
