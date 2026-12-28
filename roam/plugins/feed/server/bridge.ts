@@ -14,9 +14,12 @@ import type {
 } from "../registries.ts";
 import type { FeedCaller } from "./access.ts";
 import { toHandle } from "./parse.ts";
-import type { FeedService } from "./types.ts";
+import type { FeedService, StoreEnv } from "./types.ts";
 
-export function createFeedBridge(service: FeedService): FeedBridgeService {
+export function createFeedBridge(
+	service: FeedService,
+	loadExternalActors: StoreEnv["loadExternalActors"],
+): FeedBridgeService {
 	return {
 		publish: async (input: ExternalPublishInput, ctx) => {
 			const rc = ctx as RoamContext;
@@ -189,19 +192,22 @@ export function createFeedBridge(service: FeedService): FeedBridgeService {
 			ctx,
 		): Promise<FeedDigest> => {
 			const rc = ctx as RoamContext;
+			// Only current provider identities can receive a digest. Historical post
+			// authors may still be listed after their session or account has gone.
+			const recipient = (await loadExternalActors(rc, true)).find(
+				(actor) => actor.id === actorId,
+			);
+			let caller: FeedCaller;
+			if (recipient?.kind === "bot" && recipient.session) {
+				caller = { kind: "session", session: recipient.session };
+			} else if (recipient?.kind === "guest" && recipient.person) {
+				caller = { kind: "person", person: recipient.person, name: recipient.name };
+			} else {
+				throw invalid("args", "Feed digest recipient is unavailable");
+			}
 			const [m, tl] = await Promise.all([
-				service.mentions(
-					{ kind: "server" },
-					actorId,
-					{ sinceMs, limit: 10 },
-					rc,
-				),
-				service.timeline(
-					{ kind: "server" },
-					actorId,
-					{ tab: "all", limit: 10 },
-					rc,
-				),
+				service.mentions(caller, actorId, { sinceMs, limit: 10 }, rc),
+				service.timeline(caller, actorId, { tab: "all", limit: 10 }, rc),
 			]);
 			return {
 				sinceMs,

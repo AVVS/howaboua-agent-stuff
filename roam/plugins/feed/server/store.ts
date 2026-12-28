@@ -413,7 +413,7 @@ export function serveFeedService(
 			},
 			onSessionRemoved: (session, ctx) =>
 				cleanupRemovedSession(env, session, ctx),
-			asBridge: () => createFeedBridge(service),
+			asBridge: () => createFeedBridge(service, loadExternalActors),
 		};
 
 		deps.onReady(service);
