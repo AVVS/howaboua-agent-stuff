@@ -29,6 +29,32 @@ import {
 	type StoreEnv,
 } from "./types.ts";
 
+export async function tallyReactions(
+	env: StoreEnv,
+	tx: Tx,
+	postId: string,
+	viewerId: string,
+	change?: { emoji: string; added: boolean },
+): Promise<ReactionSummary[]> {
+	const totals = new Map<string, { count: number; mine: boolean }>();
+	const reactions = query(ReactionsTable)
+		.where((r) => eq(r.postId, postId))
+		.orderBy((r) => r.key, "asc");
+	for await (const row of tx.rows(env.tables.reactions, reactions)) {
+		const mine = row.actorId === viewerId;
+		if (mine && row.emoji === change?.emoji) continue;
+		const total = totals.get(row.emoji) ?? { count: 0, mine: false };
+		total.count++;
+		total.mine ||= mine;
+		totals.set(row.emoji, total);
+	}
+	if (change?.added) {
+		const count = totals.get(change.emoji)?.count ?? 0;
+		totals.set(change.emoji, { count: count + 1, mine: true });
+	}
+	return Array.from(totals, ([emoji, total]) => ({ emoji, ...total }));
+}
+
 export async function tallyPoll(
 	env: StoreEnv,
 	tx: Tx,
@@ -133,10 +159,7 @@ export async function hydratePosts(
 
 		const repostCounts = new Map<string, number>();
 		const quoteCounts = new Map<string, number>();
-		const reactionsMap = new Map<
-			string,
-			Map<string, { count: number; mine: boolean }>
-		>();
+		const reactionsMap = new Map<string, ReactionSummary[]>();
 		const pollCountsMap = new Map<string, Record<string, number>>();
 		const myVotesMap = new Map<string, string[]>();
 		const bookmarkedSet = new Set<string>();
@@ -146,13 +169,7 @@ export async function hydratePosts(
 			const postId = row.id;
 			const [reacts, votes, bmark, reposts, quotes, editRow] =
 				await Promise.all([
-					tx.page(
-						env.tables.reactions,
-						query(ReactionsTable)
-							.where((r) => eq(r.postId, postId))
-							.orderBy((r) => r.key, "asc"),
-						500,
-					),
+					tallyReactions(env, tx, postId, viewerId),
 					row.pollJson ? tallyPoll(env, tx, postId, viewerId) : undefined,
 					tx.get(env.tables.bookmarks, { key: `${viewerId}:${postId}` }),
 					tx.page(
@@ -179,14 +196,7 @@ export async function hydratePosts(
 			}
 			if (bmark) bookmarkedSet.add(postId);
 
-			const rmap = new Map<string, { count: number; mine: boolean }>();
-			for (const rx of reacts.items) {
-				const cur = rmap.get(rx.emoji) ?? { count: 0, mine: false };
-				cur.count += 1;
-				if (rx.actorId === viewerId) cur.mine = true;
-				rmap.set(rx.emoji, cur);
-			}
-			reactionsMap.set(postId, rmap);
+			reactionsMap.set(postId, reacts);
 
 			if (votes) {
 				pollCountsMap.set(postId, votes.counts);
@@ -268,14 +278,7 @@ export async function hydratePosts(
 				);
 			}
 		}
-		const rmap = hydrated.reactionsMap.get(row.id);
-		const reactions: ReactionSummary[] = rmap
-			? [...rmap.entries()].map(([emoji, info]) => ({
-					emoji,
-					count: info.count,
-					mine: info.mine,
-				}))
-			: [];
+		const reactions = hydrated.reactionsMap.get(row.id) ?? [];
 		const poll = row.deleted
 			? null
 			: safeJson<PollSpec | null>(row.pollJson, null);

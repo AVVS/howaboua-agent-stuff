@@ -32,12 +32,15 @@ export function useReactionControls({
 	const action = useAction(apiHeld);
 	const [override, setOverride] = useState<{
 		readonly postId: string;
+		readonly base: readonly ReactionSummary[];
 		readonly reactions: readonly ReactionSummary[];
 	} | null>(null);
 	const [pickerOpen, setPickerOpen] = useState(false);
 
 	const reactions =
-		override?.postId === postId ? override.reactions : initialReactions;
+		override?.postId === postId && override.base === initialReactions
+			? override.reactions
+			: initialReactions;
 
 	const toggle = async (emoji: string) => {
 		setPickerOpen(false);
@@ -45,7 +48,11 @@ export function useReactionControls({
 			api.toggleReact({ postId, emoji }, ctx),
 		);
 		if (res.kind === "done") {
-			setOverride({ postId, reactions: res.value.reactions });
+			setOverride({
+				postId,
+				base: initialReactions,
+				reactions: res.value.reactions,
+			});
 		}
 	};
 

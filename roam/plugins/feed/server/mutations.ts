@@ -28,7 +28,7 @@ import {
 	type FeedCaller,
 } from "./access.ts";
 import { allKnownActors, createNotification } from "./actors.ts";
-import { hydratePosts, tallyPoll } from "./hydrate.ts";
+import { hydratePosts, tallyPoll, tallyReactions } from "./hydrate.ts";
 import { storeMediaFile } from "./media.ts";
 import { excerpt, extractMentions, extractTags } from "./parse.ts";
 import { extractFirstUrl, unfurlLink } from "./unfurl.ts";
@@ -37,7 +37,6 @@ import {
 	MutesTable,
 	PollVotesTable,
 	PostsTable,
-	ReactionsTable,
 } from "./tables.ts";
 import {
 	type ActorIdentity,
@@ -590,26 +589,11 @@ export async function toggleReact(
 				});
 				added = true;
 			}
-			const { items } = await tx.page(
-				env.tables.reactions,
-				query(ReactionsTable)
-					.where((r) => eq(r.postId, postId))
-					.orderBy((r) => r.key, "asc"),
-				500,
-			);
-			const map = new Map<string, { count: number; mine: boolean }>();
-			for (const rx of items) {
-				const cur = map.get(rx.emoji) ?? { count: 0, mine: false };
-				cur.count += 1;
-				if (rx.actorId === author.id) cur.mine = true;
-				map.set(rx.emoji, cur);
-			}
 			return {
-				reactions: [...map.entries()].map(([e, info]) => ({
-					emoji: e,
-					count: info.count,
-					mine: info.mine,
-				})),
+				reactions: await tallyReactions(env, tx, postId, author.id, {
+					emoji: cleanEmoji,
+					added,
+				}),
 				added,
 				targetAuthorId: target.authorId,
 				targetText: target.text,
