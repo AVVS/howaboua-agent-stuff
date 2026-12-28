@@ -4,5 +4,6 @@
 	"version": "0.0.0",
 	"title": "Roam UI Tweaks",
 	"description": "Return from Plugins to the page you came from.",
-	"icon": "layers"
+	"icon": "layers",
+	"requires": ["pi.chrome"]
 }

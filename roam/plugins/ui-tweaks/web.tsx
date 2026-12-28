@@ -13,6 +13,26 @@ import { useEffect, useRef } from "react";
 const tweaks = plugin("howaboua.ui-tweaks");
 const messages = tweaks.messages({ en: { back: "Back" } });
 const PLUGINS = "pi.chrome.plugins";
+const FROM_KEY = tweaks.id("back-from-plugins");
+
+function readFrom(): string | undefined {
+	try {
+		const saved = window.sessionStorage.getItem(FROM_KEY);
+		return saved && saved.startsWith("/") && !saved.startsWith("//")
+			? saved
+			: undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function writeFrom(address: string) {
+	try {
+		window.sessionStorage.setItem(FROM_KEY, address);
+	} catch {
+		// Sandboxed tabs can block sessionStorage; fall back to the in-memory ref.
+	}
+}
 
 /** The Plugins page only offers Home. This goes back to the chat it was opened from. */
 function BackFromPlugins() {
@@ -26,7 +46,9 @@ function BackFromPlugins() {
 	const address = pathname + (query.size ? "?" + query : "");
 	const from = useRef<string>(undefined);
 	useEffect(() => {
-		if (!here) from.current = address;
+		if (here) return;
+		from.current = address;
+		writeFrom(address);
 	}, [address, here]);
 	return here ? (
 		<TitleBarItem id={tweaks.id("back-from-plugins")}>
@@ -36,7 +58,7 @@ function BackFromPlugins() {
 				hierarchy="tertiary"
 				title={t("back")}
 				// Opened directly: there is no chat to go back to.
-				onClick={() => navigate(from.current ?? "/")}
+				onClick={() => navigate(from.current ?? readFrom() ?? "/")}
 			>
 				<ArrowBackIcon />
 			</IconButton>
