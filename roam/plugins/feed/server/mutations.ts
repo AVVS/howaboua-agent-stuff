@@ -762,7 +762,7 @@ export async function votePoll(
 	ctx: RoamContext,
 ) {
 	const access = new AccessChecker(caller, env.runtime(), ctx);
-	return env.tx(async (tx) => {
+	const result = await env.tx(async (tx) => {
 		const post = await tx.get(env.tables.posts, { id: postId });
 		if (!post || !post.pollJson) throw invalid("args", "Poll not found");
 		if (!(await access.canReadWorkspace(optWs(post.workspace)))) {
@@ -805,11 +805,18 @@ export async function votePoll(
 			1_000,
 		);
 		const counts: Record<string, number> = {};
+		// Transaction reads see the previous ballot, not the staged writes.
 		for (const v of allVotes.items) {
+			if (v.actorId === actorId) continue;
 			counts[v.optionId] = (counts[v.optionId] ?? 0) + 1;
+		}
+		for (const optionId of nextVotes) {
+			counts[optionId] = (counts[optionId] ?? 0) + 1;
 		}
 		return { counts, mine: nextVotes };
 	}, ctx);
+	env.bumpRevision();
+	return result;
 }
 
 export async function uploadMedia(
