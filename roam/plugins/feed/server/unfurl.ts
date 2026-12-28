@@ -1,6 +1,4 @@
 // SSRF-safe server-side link unfurling for X/Twitter posts and general web links.
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
 import { epochNow, epochOf, eq, query } from "@earendil-works/pi-roam/v1";
 import {
 	type LinkAttachment,
@@ -12,16 +10,14 @@ import {
 } from "../contract.ts";
 import type { RoamContext } from "../plugin.ts";
 import { storeMediaFile } from "./media.ts";
+import { safeFetch } from "./preview-request.ts";
 import { PostsTable } from "./tables.ts";
 import { safeJson, type StoreEnv } from "./types.ts";
 
-const USER_AGENT =
-	"Mozilla/5.0 (compatible; PiRoamFeed/1.0; +https://github.com/IgorWarzocha/howaboua-agent-stuff)";
 const FETCH_TIMEOUT_MS = 7_000;
 const IMAGE_TIMEOUT_MS = 8_000;
 const MAX_HTML_BYTES = 256 * 1024;
 const MAX_JSON_BYTES = 512 * 1024;
-const MAX_REDIRECTS = 3;
 const CACHE_TTL_MS = 5 * 60_000;
 const MAX_CACHE = 200;
 
@@ -72,174 +68,6 @@ export function extractFirstUrl(text: string): string | null {
 	} catch {
 		return null;
 	}
-}
-
-function isPrivateIpv4(ip: string): boolean {
-	const parts = ip.split(".").map((n) => Number.parseInt(n, 10));
-	if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
-	const [a, b] = parts as [number, number, number, number];
-	if (a === 0 || a === 10 || a === 127) return true;
-	if (a === 169 && b === 254) return true;
-	if (a === 172 && b >= 16 && b <= 31) return true;
-	if (a === 192 && b === 168) return true;
-	if (a === 100 && b >= 64 && b <= 127) return true;
-	if (a >= 224) return true;
-	return false;
-}
-
-function isPrivateIp(address: string): boolean {
-	const ip = address.toLowerCase();
-	const family = isIP(ip);
-	if (family === 4) return isPrivateIpv4(ip);
-	if (family !== 6) return true;
-	if (ip === "::" || ip === "::1") return true;
-	if (ip.startsWith("::ffff:")) {
-		const mapped = ip.slice("::ffff:".length);
-		return isIP(mapped) === 4 ? isPrivateIpv4(mapped) : true;
-	}
-	if (
-		ip.startsWith("fc") ||
-		ip.startsWith("fd") ||
-		ip.startsWith("fe8") ||
-		ip.startsWith("fe9") ||
-		ip.startsWith("fea") ||
-		ip.startsWith("feb") ||
-		ip.startsWith("ff")
-	) {
-		return true;
-	}
-	return false;
-}
-
-async function assertPublicHost(url: URL): Promise<void> {
-	if (url.protocol !== "http:" && url.protocol !== "https:") {
-		throw new Error("Unsupported protocol");
-	}
-	const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-	if (
-		!host ||
-		host === "localhost" ||
-		host.endsWith(".localhost") ||
-		host.endsWith(".local") ||
-		host.endsWith(".internal")
-	) {
-		throw new Error("Private host blocked");
-	}
-	if (isIP(host)) {
-		if (isPrivateIp(host)) throw new Error("Private IP blocked");
-		return;
-	}
-	const records = await lookup(host, { all: true });
-	if (records.length === 0) throw new Error("Unresolvable host");
-	for (const rec of records) {
-		if (isPrivateIp(rec.address)) {
-			throw new Error("Private IP blocked");
-		}
-	}
-}
-
-async function readBoundedBytes(
-	response: Response,
-	maxBytes: number,
-	truncate = false,
-): Promise<Uint8Array> {
-	if (!truncate) {
-		const declared = Number(response.headers.get("content-length") ?? "0");
-		if (Number.isFinite(declared) && declared > maxBytes) {
-			throw new Error("Response too large");
-		}
-	}
-	const body = response.body;
-	if (!body) return new Uint8Array();
-	const reader = body.getReader();
-	const chunks: Uint8Array[] = [];
-	let total = 0;
-	try {
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) break;
-			if (!value) continue;
-			if (total + value.byteLength > maxBytes) {
-				if (truncate) {
-					const remaining = maxBytes - total;
-					if (remaining > 0) {
-						chunks.push(value.subarray(0, remaining));
-						total += remaining;
-					}
-					await reader.cancel().catch(() => {});
-					break;
-				}
-				throw new Error("Response too large");
-			}
-			total += value.byteLength;
-			chunks.push(value);
-		}
-	} finally {
-		reader.releaseLock();
-	}
-	const out = new Uint8Array(total);
-	let offset = 0;
-	for (const chunk of chunks) {
-		out.set(chunk, offset);
-		offset += chunk.byteLength;
-	}
-	return out;
-}
-
-async function safeFetch(
-	rawUrl: string,
-	options: {
-		readonly accept: string;
-		readonly maxBytes: number;
-		readonly timeoutMs: number;
-		readonly truncate?: boolean;
-		readonly signal?: AbortSignal | undefined;
-	},
-): Promise<{
-	readonly url: string;
-	readonly contentType: string;
-	readonly bytes: Uint8Array;
-}> {
-	let current = new URL(rawUrl);
-	const timeout = AbortSignal.timeout(options.timeoutMs);
-	const signal = options.signal
-		? AbortSignal.any([options.signal, timeout])
-		: timeout;
-
-	for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-		await assertPublicHost(current);
-		const res = await fetch(current.toString(), {
-			method: "GET",
-			redirect: "manual",
-			signal,
-			headers: {
-				"User-Agent": USER_AGENT,
-				Accept: options.accept,
-			},
-		});
-		if (res.status >= 300 && res.status < 400) {
-			const loc = res.headers.get("location");
-			if (!loc || hop === MAX_REDIRECTS) {
-				throw new Error("Redirect limit reached");
-			}
-			current = new URL(loc, current);
-			continue;
-		}
-		if (!res.ok) {
-			throw new Error(`HTTP ${res.status}`);
-		}
-		const bytes = await readBoundedBytes(
-			res,
-			options.maxBytes,
-			options.truncate ?? false,
-		);
-		const contentType = (res.headers.get("content-type") ?? "")
-			.split(";")[0]!
-			.trim()
-			.toLowerCase();
-		return { url: current.toString(), contentType, bytes };
-	}
-	throw new Error("Redirect limit reached");
 }
 
 function sniffImageMime(bytes: Uint8Array, contentType: string): string | null {
