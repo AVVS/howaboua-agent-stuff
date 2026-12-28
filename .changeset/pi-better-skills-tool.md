@@ -4,5 +4,5 @@
 
 **FIXES**
 
-- Skill examples show the command to pass to the tool, without assuming a particular way to call it.
+- The JavaScript example appears only when the agent can run it in a cell.
 - Skill validation now distinguishes malformed skill documents from files it couldn’t read. In the terminal, Pi still decides which standalone Markdown skills to load.
