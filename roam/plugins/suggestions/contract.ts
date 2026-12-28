@@ -5,6 +5,7 @@ import {
 	nul,
 	nullable,
 	obj,
+	opt,
 	Session,
 	SessionId,
 	type Static,
@@ -59,7 +60,10 @@ export const SuggestionsKind = suggestionsPlugin.thing("settings", {
 			atLeast: editor,
 		},
 	},
-	input: obj({}),
+	input: obj({
+		enabled: opt(bool()),
+		instructions: opt(Instructions),
+	}),
 	seed: { name: "Suggestions", input: {} },
 });
 

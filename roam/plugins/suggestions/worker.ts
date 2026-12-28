@@ -1,9 +1,13 @@
 import {
+	agentTool,
 	BACKGROUND_CONTEXT,
+	bool,
 	contribute,
 	defineFacet,
+	obj,
 	reportError,
 	type Static,
+	str,
 	uuidv7,
 	withAbortSignal,
 	withTicks,
@@ -24,6 +28,8 @@ import {
 } from "@earendil-works/pi-roam/v1/worker";
 import {
 	againWhen,
+	answered as toolAnswered,
+	defineTool,
 	type OpenHarness,
 	SessionHarness,
 	thingHarness,
@@ -188,11 +194,31 @@ export default defineFacet((host, self) => {
 		// The nearest applies alone.
 		const use = withTicks(things.at(-1)?.ref, "use");
 		if (!use) return {};
+		const statusTool = defineTool({
+			name: agentTool(SuggestionsKind.name, "status"),
+			description:
+				"Inspect the effective Suggestions settings (enabled, instructions, whether a custom model is configured) in this session (read-only).",
+			parameters: obj({}),
+			structuredOutputSchema: obj({
+				enabled: bool(),
+				instructions: str(),
+				customModelConfigured: bool(),
+			}),
+			replay: "safe",
+			async execute() {
+				return toolAnswered({
+					enabled: use.enabled.value,
+					instructions: use.instructions.value,
+					customModelConfigured: use.model.value !== null,
+				});
+			},
+		});
 		return {
 			again: againWhen<unknown, unknown>(
 				[use.enabled, use.model, use.instructions],
 				(value) => value,
 			),
+			tools: [statusTool],
 			...(use.enabled.value
 				? {
 						hooks: [
