@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { Context } from "@earendil-works/pi-roam/v1";
+import {
+	BACKGROUND_CONTEXT,
+	type Context,
+	withAbortSignal,
+} from "@earendil-works/pi-roam/v1";
 import {
 	type ExecutionEnv,
 	NodeExecutionEnv,
@@ -177,7 +181,11 @@ export function roamProjectHost(
 				throw new Error(`Another Sites operation holds ${lockDir}`);
 			}
 			return async () => {
-				await remove(lockDir, { recursive: true, force: true });
+				await environment.remove(
+					lockDir,
+					{ recursive: true, force: true },
+					withAbortSignal(AbortSignal.timeout(5_000), BACKGROUND_CONTEXT),
+				);
 			};
 		},
 		async checkWorktreeEnv() {
