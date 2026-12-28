@@ -33,6 +33,8 @@ import {
 	answered,
 	defineTool,
 	HarnessPlugins,
+	type HeldThing,
+	HeldThings,
 	type OpenHarness,
 	SessionHarness,
 	thingHarness,
@@ -162,11 +164,11 @@ export default defineFacet((host, self) => {
 		});
 	});
 	let active: ActiveConfig = { ...DEFAULT_SKILLS_CONFIG, enabled: false };
-	let nativeSkills: NativeSkillsState = {
+	let readNativeSkills: () => NativeSkillsState = () => ({
 		held: false,
 		user: true,
 		project: true,
-	};
+	});
 	let currentHarness: OpenHarness | undefined;
 	let externalProviders: () => readonly ExternalSkillProvider[] = () => [];
 
@@ -228,7 +230,7 @@ export default defineFacet((host, self) => {
 							const files = new EnvironmentSkills(env, context);
 							const discovered = await discoverVisibleSkills(
 								files,
-								effectiveDiscoveryConfig(config, nativeSkills),
+								effectiveDiscoveryConfig(config, readNativeSkills()),
 							);
 							names = [...new Set(discovered.map((s) => s.name))].sort();
 						} catch {
@@ -298,31 +300,25 @@ export default defineFacet((host, self) => {
 		part.on(harness, (snap) => {
 			currentHarness = snap.kind === "value" ? snap.value : undefined;
 		});
+		const held = part.registry(HeldThings);
+		readNativeSkills = () => {
+			const things = held.value?.things.get(SkillsKind.name) as
+				| readonly HeldThing<typeof SkillsKind>[]
+				| undefined;
+			const nearest = things?.at(-1);
+			const read = nearest ? withTicks(nearest.ref, "read") : undefined;
+			if (!read) return { held: false, user: true, project: true };
+			return {
+				held: true,
+				user: read.user.value,
+				project: read.project.value,
+			};
+		};
 		const providers = part.registry(ExternalSkillProviders);
 		externalProviders = () => providers.value;
 	});
 
 	contribute(host, skillsPlugin.id("worker"), (object) => {
-		thingHarness(object, SkillsKind, (things) => {
-			const nearest = things.at(-1);
-			const read = nearest ? withTicks(nearest.ref, "read") : undefined;
-			if (!read) {
-				nativeSkills = { held: false, user: true, project: true };
-				return {};
-			}
-			nativeSkills = {
-				held: true,
-				user: read.user.value,
-				project: read.project.value,
-			};
-			return {
-				again: againAll(
-					againWhen([read.user], (v) => v),
-					againWhen([read.project], (v) => v),
-				),
-			};
-		});
-
 		thingHarness(object, SkillsSettingsKind, (things) => {
 			const nearest = things.at(-1);
 			const use = nearest ? withTicks(nearest.ref, "use") : undefined;
@@ -362,7 +358,7 @@ export default defineFacet((host, self) => {
 						sessionRoot: use.sessionRoot.value,
 						includeProjectSkills: use.includeProjectSkills.value,
 						excludeUserAgentsSkills: use.excludeUserAgentsSkills.value,
-						nativeSkills: { ...nativeSkills },
+						nativeSkills: { ...readNativeSkills() },
 						externalSkillCount: external.length,
 					});
 				},
@@ -441,7 +437,7 @@ export default defineFacet((host, self) => {
 					const files = new EnvironmentSkills(api.env, context);
 					const discoveryConfig = effectiveDiscoveryConfig(
 						snapshot,
-						nativeSkills,
+						readNativeSkills(),
 					);
 					let discoveredPromise:
 						| ReturnType<typeof discoverVisibleSkills>

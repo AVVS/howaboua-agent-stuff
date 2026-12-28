@@ -25,6 +25,8 @@ import {
 	answered,
 	defineTool,
 	HarnessPlugins,
+	type HeldThing,
+	HeldThings,
 	type OpenHarness,
 	SessionHarness,
 	thingHarness,
@@ -211,7 +213,7 @@ export default defineFacet((host, self) => {
 		});
 	});
 	let enabled = false;
-	let nativeWorkingFolder = true;
+	let readNativeWorkingFolder: () => boolean = () => true;
 	let currentHarness: OpenHarness | undefined;
 
 	self.contribute(HarnessPlugins, [
@@ -220,7 +222,7 @@ export default defineFacet((host, self) => {
 			hooks: [
 				hook(ToolTask, {
 					async afterTool(call, result, api, context) {
-						if (!enabled || !nativeWorkingFolder) return;
+						if (!enabled || !readNativeWorkingFolder()) return;
 						const nested = await api.snapshot(
 							NestedGuidance,
 							api.taskId,
@@ -323,21 +325,18 @@ export default defineFacet((host, self) => {
 		part.on(harness, (snap) => {
 			currentHarness = snap.kind === "value" ? snap.value : undefined;
 		});
+		const held = part.registry(HeldThings);
+		readNativeWorkingFolder = () => {
+			const things = held.value?.things.get(AgentsFilesKind.name) as
+				| readonly HeldThing<typeof AgentsFilesKind>[]
+				| undefined;
+			const nearest = things?.at(-1);
+			const read = nearest ? withTicks(nearest.ref, "read") : undefined;
+			return read ? read.workingFolder.value : true;
+		};
 	});
 
 	contribute(host, nestedAgentsPlugin.id("worker"), (object) => {
-		thingHarness(object, AgentsFilesKind, (things) => {
-			const nearest = things.at(-1);
-			const read = nearest ? withTicks(nearest.ref, "read") : undefined;
-			if (!read) {
-				nativeWorkingFolder = true;
-				return {};
-			}
-			nativeWorkingFolder = read.workingFolder.value;
-			return {
-				again: againWhen([read.workingFolder], (v) => v),
-			};
-		});
 		thingHarness(object, NestedAgentsMdSettingsKind, (things) => {
 			const nearest = things.at(-1);
 			const use = nearest ? withTicks(nearest.ref, "use") : undefined;
@@ -366,6 +365,7 @@ export default defineFacet((host, self) => {
 							),
 						),
 					].sort();
+					const nativeWorkingFolder = readNativeWorkingFolder();
 					return answered({
 						enabled: use.enabled.value,
 						nativeWorkingFolder,

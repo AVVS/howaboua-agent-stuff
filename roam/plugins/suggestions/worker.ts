@@ -240,6 +240,7 @@ export default defineFacet((host, self) => {
 			},
 		});
 		return {
+			description: "Reply suggestion status",
 			again: againWhen<unknown, unknown>(
 				[use.enabled, use.model, use.instructions],
 				(value) => value,

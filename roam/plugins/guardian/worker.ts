@@ -204,6 +204,7 @@ export default defineFacet((host, self) => {
 		const status = statusTool(rules, reviewer);
 		const hasRestrictive = rules.some((rule) => rule.action !== "allow");
 		return {
+			description: "Tool-call approval rules and status",
 			again: againWhen<unknown, unknown>(
 				held.flatMap(({ use }) => [use.rules, use.reviewer]),
 				(value) => value,

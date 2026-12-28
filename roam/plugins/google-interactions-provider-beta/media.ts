@@ -12,7 +12,7 @@ import {
 } from "@earendil-works/pi-roam/v1/worker";
 import {
 	defineTool,
-	thingHarness,
+	type HeldThing,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { GoogleKind } from "./contract.ts";
 import { googlePlugin } from "./plugin.ts";
@@ -27,7 +27,7 @@ import { PccToolPresentation } from "./shared/roam-pcc/tool-presentation.ts";
 const name = agentTool(GoogleKind.name, "view-media");
 
 export function installViewMedia(
-	...[host, self]: Parameters<Parameters<typeof defineFacet>[0]>
+	...[host]: Parameters<Parameters<typeof defineFacet>[0]>
 ) {
 	const cache = mediaCache(name);
 	// Reauthentication can change the provider type without changing the Thing ID.
@@ -91,7 +91,7 @@ export function installViewMedia(
 			};
 		},
 	});
-	thingHarness(self, GoogleKind, (things) => {
+	function syncProviders(things: readonly HeldThing<typeof GoogleKind>[]) {
 		providers.clear();
 		for (const { thing, ref, granted } of things)
 			if (granted.has("use"))
@@ -100,7 +100,12 @@ export function installViewMedia(
 						? ref.info.value.providerType
 						: undefined,
 				);
-		return providers.size ? { tools: [tool], hooks: [visibility] } : {};
-	});
-	return cache.resolveMedia;
+		return providers.size > 0;
+	}
+	return {
+		resolveMedia: cache.resolveMedia,
+		tool,
+		visibility,
+		syncProviders,
+	};
 }

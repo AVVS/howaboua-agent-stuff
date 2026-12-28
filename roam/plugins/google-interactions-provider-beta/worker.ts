@@ -42,7 +42,7 @@ export default defineFacet((host, self) => {
 		hearsAudio: (modelId) =>
 			isInteractionsModelId(modelId) || (hasUltra && !hasStudio),
 	});
-	const resolveMedia = installViewMedia(host, self);
+	const viewMedia = installViewMedia(host, self);
 	contribute(host, googlePlugin.id("worker"), (object) => {
 		const recordingSources = object.registry(GoogleRecordings);
 		const resolveRecording = (id: string) => {
@@ -69,7 +69,7 @@ export default defineFacet((host, self) => {
 						...googleTransport(
 							native,
 							lifetime.value.signal,
-							resolveMedia,
+							viewMedia.resolveMedia,
 							resolveRecording,
 						),
 					};
@@ -77,6 +77,7 @@ export default defineFacet((host, self) => {
 			},
 		]);
 		thingHarness(object, GoogleKind, (things) => {
+			const hasMediaProviders = viewMedia.syncProviders(things);
 			hasUltra = things.some(
 				({ ref, granted }) =>
 					granted.has("use") &&
@@ -115,7 +116,8 @@ export default defineFacet((host, self) => {
 			});
 			return {
 				description: "Howaboua Google provider readiness and Ultra quota",
-				tools: [statusTool],
+				tools: hasMediaProviders ? [statusTool, viewMedia.tool] : [statusTool],
+				...(hasMediaProviders ? { hooks: [viewMedia.visibility] } : {}),
 			};
 		});
 	});
