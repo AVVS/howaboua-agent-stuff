@@ -49,6 +49,7 @@ export function shellCommands(cmd: string) {
 		{ words: [], pipeline: false, piped: false, depth: 0 },
 	];
 	const heredocs: string[] = [];
+	let redirectedInput = false;
 	let word = "";
 	let started = false;
 	let literal = true;
@@ -104,6 +105,7 @@ export function shellCommands(cmd: string) {
 				started = true;
 				continue;
 			}
+			if (c === "<") redirectedInput = true;
 			// The number in 2>file names a descriptor, not an argument.
 			if (/^\d+$/.test(word)) started = false;
 			finishWord();
@@ -131,5 +133,8 @@ export function shellCommands(cmd: string) {
 		started = true;
 	}
 	finishWord();
-	return groups.filter((group) => group.words.length);
+	return {
+		commands: groups.filter((group) => group.words.length),
+		redirectedInput,
+	};
 }

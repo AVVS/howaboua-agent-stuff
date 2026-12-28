@@ -243,7 +243,8 @@ export function shellDiscovery(cmd: string, base: string) {
 	function add(path: string | undefined) {
 		if (path !== undefined) targets.add(path);
 	}
-	for (const { words, pipeline, piped, depth } of shellCommands(cmd)) {
+	const { commands, redirectedInput } = shellCommands(cmd);
+	for (const { words, pipeline, piped, depth } of commands) {
 		folders.length = Math.min(folders.length, depth + 1);
 		while (folders.length <= depth) folders.push(folders.at(-1));
 		const cwd = folders[depth];
@@ -298,6 +299,6 @@ export function shellDiscovery(cmd: string, base: string) {
 	}
 	return {
 		targets,
-		search: outputSourceCount === 1 ? search : undefined,
+		search: !redirectedInput && outputSourceCount === 1 ? search : undefined,
 	};
 }
