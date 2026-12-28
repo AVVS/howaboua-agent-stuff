@@ -387,6 +387,10 @@ export const FeedApi = feedPlugin.remote("api", {
 			}),
 			TimelinePage,
 		),
+		unavailablePosts: method(
+			obj({ ids: arr(str({ min: 1 }), { max: MAX_PAGE_LIMIT }) }),
+			arr(str()),
+		),
 		thread: method(
 			obj({ postId: str({ min: 1 }) }),
 			obj({

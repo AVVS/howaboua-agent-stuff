@@ -48,6 +48,30 @@ import {
 	type StoreEnv,
 } from "./types.ts";
 
+export async function queryUnavailablePosts(
+	env: StoreEnv,
+	caller: FeedCaller,
+	ids: readonly string[],
+	ctx: RoamContext,
+) {
+	const access = new AccessChecker(caller, env.runtime(), ctx);
+	const rows = await env.tx(
+		(tx) => Promise.all(ids.map((id) => tx.get(env.tables.posts, { id }))),
+		ctx,
+	);
+	const unavailable: string[] = [];
+	for (const [i, row] of rows.entries()) {
+		if (
+			!row ||
+			row.deleted ||
+			!(await access.canReadWorkspace(optWs(row.workspace)))
+		) {
+			unavailable.push(ids[i]!);
+		}
+	}
+	return unavailable;
+}
+
 export async function queryTimeline(
 	env: StoreEnv,
 	caller: FeedCaller,

@@ -175,6 +175,11 @@ export interface FeedService {
 		},
 		ctx: RoamContext,
 	): Promise<{ posts: Post[]; nextCursor: string | null; latestAt: EpochMs }>;
+	unavailablePosts(
+		caller: FeedCaller,
+		ids: readonly string[],
+		ctx: RoamContext,
+	): Promise<string[]>;
 	thread(
 		caller: FeedCaller,
 		viewerId: string,

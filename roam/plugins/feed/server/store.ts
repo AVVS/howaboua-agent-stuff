@@ -53,6 +53,7 @@ import {
 	querySearch,
 	queryThread,
 	queryTimeline,
+	queryUnavailablePosts,
 } from "./queries.ts";
 import {
 	cancelScheduledPost,
@@ -277,6 +278,8 @@ export function serveFeedService(
 			upsertPerson: (person, name, ctx) => upsertPerson(env, person, name, ctx),
 			timeline: (caller, viewerId, args, ctx) =>
 				queryTimeline(env, caller, viewerId, args, ctx),
+			unavailablePosts: (caller, ids, ctx) =>
+				queryUnavailablePosts(env, caller, ids, ctx),
 			thread: (caller, viewerId, postId, ctx) =>
 				queryThread(env, caller, viewerId, postId, ctx),
 			search: (caller, viewerId, args, ctx) =>

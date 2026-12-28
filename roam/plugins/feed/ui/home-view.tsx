@@ -8,13 +8,14 @@ import {
 	usePageSlot,
 } from "@earendil-works/pi-roam/v1/web";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Post, TimelineTab } from "../contract.ts";
+import { MAX_PAGE_LIMIT, type Post, type TimelineTab } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { Composer } from "./composer.tsx";
 import { useFeed, useFeedRevision } from "./context.tsx";
 import { webMessages } from "./messages.ts";
 import { EmbeddedNavActions } from "./nav.tsx";
 import { PostCard } from "./post-card.tsx";
+import { reconcileTimeline } from "./reconcile-timeline.ts";
 import { FeedHomeTabSlot, type HomeTab } from "./slots.ts";
 import { TipIconButton } from "./tooltip-button.tsx";
 import styles from "./feed.module.css";
@@ -113,6 +114,7 @@ export function HomeView({
 
 	// Reset and load when the active tab or filter scope changes.
 	useEffect(() => {
+		syncSeq.current++;
 		setInitialLoaded(false);
 		setNextCursor(null);
 		setPendingNew([]);
@@ -124,8 +126,8 @@ export function HomeView({
 	// Silent in-place refresh when liveRevision or local feedVersion advances.
 	const syncLatest = useCallback(async () => {
 		const seq = ++syncSeq.current;
-		const res = await syncOverlap((ctx) =>
-			api.timeline(
+		const res = await syncOverlap(async (ctx) => {
+			const page = await api.timeline(
 				{
 					tab: effectiveTab,
 					...(workspaceFilter ? { workspace: workspaceFilter } : {}),
@@ -133,36 +135,43 @@ export function HomeView({
 					limit: 30,
 				},
 				ctx,
-			),
-		);
+			);
+			const freshIds = new Set(page.posts.map((p) => p.id));
+			const check = new Set<string>();
+			for (const post of postsRef.current) {
+				if (freshIds.has(post.id)) continue;
+				check.add(post.id);
+				if (post.quotedPost) check.add(post.quotedPost.id);
+				if (post.repostedPost) check.add(post.repostedPost.id);
+			}
+			const ids = [...check];
+			const unavailable = new Set<string>();
+			for (let i = 0; i < ids.length; i += MAX_PAGE_LIMIT) {
+				const batch = ids.slice(i, i + MAX_PAGE_LIMIT);
+				for (const id of await api.unavailablePosts({ ids: batch }, ctx)) {
+					unavailable.add(id);
+				}
+			}
+			return { page, unavailable };
+		});
 		if (seq !== syncSeq.current || res.kind !== "done") return;
-		const fresh = res.value.posts;
-		const freshById = new Map(fresh.map((p) => [p.id, p]));
 		const current = postsRef.current;
-		const currentIds = new Set(current.map((p) => p.id));
-		const newestCurrentAt = current[0]?.createdAt ?? 0;
-
-		const incoming = fresh.filter(
-			(p) => !currentIds.has(p.id) && p.createdAt >= newestCurrentAt,
+		const { page, unavailable } = res.value;
+		const { incoming, merged } = reconcileTimeline(
+			current,
+			page.posts,
+			unavailable,
 		);
-
-		// Always update existing posts in place (reply counts, likes, polls, deletes) without moving scroll.
-		const merged = current.map((p) => freshById.get(p.id) ?? p);
-
-		if (
-			incoming.length > 0 &&
-			(isNearTop(viewRef.current) || current.length === 0)
-		) {
+		if (merged.length === 0) {
+			setPosts(page.posts);
+			setPendingNew([]);
+			setNextCursor(page.nextCursor);
+		} else if (incoming.length > 0 && isNearTop(viewRef.current)) {
 			setPosts([...incoming, ...merged]);
 			setPendingNew([]);
 		} else {
 			setPosts(merged);
-			if (incoming.length > 0) {
-				setPendingNew(incoming);
-			}
-		}
-		if (current.length === 0 && res.value.nextCursor) {
-			setNextCursor(res.value.nextCursor);
+			setPendingNew(incoming);
 		}
 	}, [api, effectiveTab, syncOverlap, tagFilter, workspaceFilter]);
 
