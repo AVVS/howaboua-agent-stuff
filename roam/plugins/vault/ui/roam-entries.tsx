@@ -1,3 +1,4 @@
+import { ButtonLink } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	ActionRow,
@@ -85,18 +86,16 @@ export function VaultRailButton({ root }: { readonly root: WorkspaceId }) {
 	);
 
 	return (
-		<a
+		<ButtonLink
+			hierarchy="tertiary"
 			aria-current={current ? "page" : undefined}
 			aria-label={t("title")}
-			className={styles["railVaultBtn"]}
+			iconStart={<NeurologyIcon />}
 			href={href}
 			title={t("title")}
 		>
-			<span className={styles["railVaultIcon"]}>
-				<NeurologyIcon />
-			</span>
 			<span className={styles["railVaultLabel"]}>{t("title")}</span>
-		</a>
+		</ButtonLink>
 	);
 }
 
