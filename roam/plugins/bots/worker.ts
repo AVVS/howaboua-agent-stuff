@@ -73,6 +73,7 @@ import {
 import { hubIn, turnHub } from "./hub.ts";
 import { botsPlugin, type RoamContext } from "./plugin.ts";
 import { around, DESCRIPTION, tagged } from "./tool-copy.ts";
+import { type ImageSource, ImageSources } from "./shared/roam-media/images.ts";
 import { VoicePersonas } from "./voice.ts";
 
 const OPENS_WITHIN_S = 15;
@@ -304,6 +305,23 @@ export default defineFacet((host, self) => {
 		return {};
 	});
 
+	let imageSources: readonly ImageSource[] = [];
+	contribute(host, botsPlugin.id("image-sources"), (part) => {
+		const sources = part.registry(ImageSources);
+		const sync = () => {
+			imageSources = sources.value ?? [];
+		};
+		part.on(sources, sync);
+		part.onLive(async (ctx) => {
+			sync();
+			try {
+				await untilAborted(ctx);
+			} finally {
+				imageSources = [];
+			}
+		});
+	});
+
 	const suggest = suggestTool(turnHub);
 	const tools = [
 		quiet.tool,
@@ -327,7 +345,11 @@ export default defineFacet((host, self) => {
 		return {
 			description: DESCRIPTION,
 			tools: [
-				introduceTool(use, () => images!),
+				introduceTool(
+					use,
+					() => images!,
+					() => imageSources,
+				),
 				...tools,
 				...(use.may.value.ideas ? [suggest] : []),
 			],

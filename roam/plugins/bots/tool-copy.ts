@@ -250,7 +250,7 @@ export const OWN_NAME =
 	"This chat is your home and carries your name. introduce_yourself changes that";
 
 export const INTRODUCE =
-	'What others see of you. name→your @name, one word. good_for→a few words that tell them when to tag you, keep it current. picture→image file, any size, or the folder of an animated pet. picture:"how"→how to draw yourself an animated one';
+	'What others see of you. name→your @name, one word. good_for→a few words that tell them when to tag you, keep it current. picture→image Thing ID, screenshot handle, image file (any size), or the folder of an animated pet. picture:"how"→how to draw yourself an animated one';
 
 export const NO_PET =
 	"No pet there: a folder with pet.json and its sheet, PNG or WebP, 1536x2288 or 1536x1872, at most 8 MB";
@@ -258,8 +258,7 @@ export const ANIMATED = 'picture is a drawing made as "how" says';
 /** Read once, by a bot that draws itself. `bot/moods.ts` cuts the drawing up. */
 export const HOW_PET = `One picture is enough, this tool makes the animation out of it. It then moves by itself with what you do. You never steer it.
 1. Draw on a transparent background using the prompt below (with imagegen, set transparent_background: true). You have a picture→pass it along, same character. Otherwise invent one that fits who you are.
-2. Export it to a temporary .png.
-3. introduce_yourself({picture: that path, animated: true}). It refuses the drawing and says why→draw once more.
+2. introduce_yourself({picture: that image Thing ID or file path, animated: true}). It refuses the drawing and says why→draw once more.
 They have a ChatGPT or Codex pet (~/.codex/pets/<name>)→only its folder as picture. No tool that makes images→say so.
 
 The prompt, with your character filled in:

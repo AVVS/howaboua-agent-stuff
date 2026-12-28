@@ -21,7 +21,6 @@ import {
 	againAll,
 	answered,
 	makeAsAgents,
-	getThingWith,
 	againWhen,
 	defineTool,
 	type InterfaceHeld,
@@ -32,7 +31,6 @@ import { saveGeneratedImages } from "./images/artifacts.ts";
 import { thingMention } from "@earendil-works/pi-roam/v1/worker/mentions";
 import {
 	ImageKind,
-	ImageId,
 	ImagegenAccess,
 	ImagegenApiModel,
 	ImagegenComplexity,
@@ -42,6 +40,13 @@ import {
 import { imageProvider, imageProviderReadiness } from "./images/provider.ts";
 import { readLocalImage } from "./images/local.ts";
 import { fetchCodexTool } from "./shared/codex-http/http.ts";
+import {
+	type ImageSource,
+	ImageSources,
+	readKnownImageThing,
+	type ResolvedImage,
+} from "./shared/roam-media/images.ts";
+import { PccToolPresentation } from "./shared/roam-pcc/tool-presentation.ts";
 import { buildImageRequest, type ImagegenArgs } from "./shared/request.ts";
 import {
 	imageRequestFailure,
@@ -54,6 +59,7 @@ import { imagegenUsage } from "./shared/usage.ts";
 import { IMAGE_MODEL, OUTPUT_FORMATS } from "./shared/image-options.ts";
 import { imageToolContract, usageDescription } from "./images/tool-contract.ts";
 
+const IMAGEGEN_TOOL = agentTool(ImagegenSettingsKind.name, "imagegen");
 const STATUS_TOOL = agentTool(ImagegenSettingsKind.name, "status");
 const StatusOutput = obj({
 	enabled: bool(),
@@ -76,6 +82,25 @@ function hasAnyRequestField(args: Record<string, unknown>): boolean {
 export default defineFacet((host, self) => {
 	thingMention(self, ImageKind);
 	const authorize = imageProvider();
+	let imageSources: readonly ImageSource[] = [];
+
+	host.serve(ImageSources, {
+		compose: (table) => table.map(({ value }) => value),
+	});
+	contribute(host, "howaboua.imagegen.image-sources", (part) => {
+		const sources = part.registry(ImageSources);
+		const sync = () => {
+			imageSources = sources.value ?? [];
+		};
+		part.on(sources, sync);
+		sync();
+	});
+	contribute(host, "howaboua.imagegen.pcc-tools", (part) => {
+		part.contribute(PccToolPresentation, {
+			[IMAGEGEN_TOOL]: { alias: "generate_image", exposure: "deferred" },
+			[STATUS_TOOL]: { alias: "imagegen_status", exposure: "deferred" },
+		});
+	});
 
 	contribute(host, "howaboua.imagegen.worker", (object) => {
 		const runtime = object.registry(WorkerRuntime);
@@ -136,7 +161,7 @@ export default defineFacet((host, self) => {
 
 			const access = use.access.value;
 			const tool = defineTool({
-				name: agentTool(ImagegenSettingsKind.name, "imagegen"),
+				name: IMAGEGEN_TOOL,
 				...imageToolContract(access),
 				structuredOutputSchema: unknown(),
 				replay: "unsafe",
@@ -145,20 +170,23 @@ export default defineFacet((host, self) => {
 					context.abortSignal?.throwIfAborted();
 					const args = rawArgs as Partial<ImagegenArgs> & {
 						name?: string;
-						image_ids?: ImageId[];
+						image_ids?: string[];
 						export_path?: string;
 					};
 					const currentAccess = use.access.value;
 					const ids = args.image_ids ?? [];
-					const read = (id: ImageId) =>
-						chord(
-							async (ctx) =>
-								(await getThingWith(ImageKind, id, "read", ctx)).readImage(
-									{},
-									ctx,
-								),
+					const read = async (id: string): Promise<ResolvedImage> => {
+						const known = await chord(
+							(ctx) => readKnownImageThing(id, ctx),
 							context,
 						);
+						if (known) return known;
+						for (const source of imageSources) {
+							const found = await source(id, context);
+							if (found) return found;
+						}
+						throw new Error("Image not found or unreadable: " + id);
+					};
 					if (args.export_path !== undefined) {
 						if (
 							ids.length !== 1 ||

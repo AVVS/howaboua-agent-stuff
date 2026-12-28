@@ -32,6 +32,10 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { BotKind, type BotRulesKind, FACE_SIZE } from "../contract.ts";
 import type { RoamContext } from "../plugin.ts";
+import {
+	type ImageSource,
+	readKnownImageThing,
+} from "../shared/roam-media/images.ts";
 import { turnHub } from "../hub.ts";
 import { sheetFrom } from "./moods.ts";
 import { isPetSheet, keepPet, sheetIn } from "./pet.ts";
@@ -194,7 +198,11 @@ export async function nameHome(
 		await withTicks(here, "rename")?.setName({ name }, context);
 }
 
-export const introduceTool = (use: Use, images: () => Images): HarnessTool =>
+export const introduceTool = (
+	use: Use,
+	images: () => Images,
+	imageSources: () => readonly ImageSource[],
+): HarnessTool =>
 	defineTool({
 		name: "introduce_yourself",
 		direct: true,
@@ -213,12 +221,13 @@ export const introduceTool = (use: Use, images: () => Images): HarnessTool =>
 					output: [{ type: "text", text: HOW_PET }],
 					structuredOutput: HOW_PET,
 				};
+			const sources = imageSources();
 			const face =
 				picture === undefined
 					? undefined
 					: animated
-						? await cutUp(picture, env, context)
-						: await small(picture, env, images(), context);
+						? await cutUp(picture, env, sources, context)
+						: await small(picture, env, images(), sources, context);
 			await chord(
 				async (ctx) =>
 					use.introduce(
@@ -237,22 +246,78 @@ export const introduceTool = (use: Use, images: () => Images): HarnessTool =>
 	});
 
 type Env = Parameters<NonNullable<HarnessTool["execute"]>>[1]["env"];
-async function cutUp(path: string, env: Env, context: Context) {
-	const read = await env?.readBinaryFile(path, context);
-	if (!read?.ok) throw new Error("No readable picture at " + path);
-	const sheet = sheetFrom(Buffer.from(read.value));
+
+async function resolveImageRef(
+	picture: string,
+	sources: readonly ImageSource[],
+	context: Context,
+): Promise<{ readonly bytes: Buffer; readonly mimeType: string } | undefined> {
+	const known = await chord(
+		(ctx) => readKnownImageThing(picture, ctx),
+		context,
+	);
+	let resolved = known;
+	if (!resolved) {
+		for (const source of sources) {
+			resolved = await source(picture, context);
+			if (resolved) break;
+		}
+	}
+	if (!resolved) return undefined;
+	if (resolved.format === "svg")
+		throw new Error("SVG images can't be used as a bot picture");
+	return {
+		bytes: Buffer.from(resolved.data, "base64"),
+		mimeType: "image/" + resolved.format,
+	};
+}
+
+async function cutUp(
+	path: string,
+	env: Env,
+	sources: readonly ImageSource[],
+	context: Context,
+) {
+	const resolved = await resolveImageRef(path, sources, context);
+	let bytes: Buffer;
+	if (resolved) {
+		bytes = resolved.bytes;
+	} else {
+		const read = await env?.readBinaryFile(path, context);
+		if (!read?.ok) throw new Error("No readable picture at " + path);
+		bytes = Buffer.from(read.value);
+	}
+	const sheet = sheetFrom(bytes);
 	if (typeof sheet === "string") throw new Error(sheet);
 	return keepPet(sheet, turnHub, context);
 }
 
-async function small(path: string, env: Env, images: Images, context: Context) {
-	const mimeType = MIME[path.split(".").at(-1)?.toLowerCase() ?? ""];
-	if (!env) throw new Error("picture takes a file, and there are none here");
-	if (!mimeType)
-		return keepPet(await sheetIn(path, env, context), turnHub, context);
-	const read = await env.readBinaryFile(path, context);
-	if (!read.ok) throw new Error("No readable picture at " + path);
-	const bytes = Buffer.from(read.value);
+async function small(
+	path: string,
+	env: Env,
+	images: Images,
+	sources: readonly ImageSource[],
+	context: Context,
+) {
+	const resolved = await resolveImageRef(path, sources, context);
+	let bytes: Buffer;
+	let mimeType: string;
+	if (resolved) {
+		bytes = resolved.bytes;
+		mimeType = resolved.mimeType;
+	} else {
+		const fromExt = MIME[path.split(".").at(-1)?.toLowerCase() ?? ""];
+		if (!env)
+			throw new Error(
+				"picture takes an image Thing ID or a file, and no filesystem is available here",
+			);
+		if (!fromExt)
+			return keepPet(await sheetIn(path, env, context), turnHub, context);
+		const read = await env.readBinaryFile(path, context);
+		if (!read.ok) throw new Error("No readable picture at " + path);
+		bytes = Buffer.from(read.value);
+		mimeType = fromExt;
+	}
 	if (isPetSheet(bytes)) return keepPet(bytes, turnHub, context);
 	const fitted = await fitImages(
 		[

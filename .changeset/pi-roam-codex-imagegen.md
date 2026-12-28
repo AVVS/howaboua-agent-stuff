@@ -5,6 +5,7 @@
 **FEATURES**
 
 - Agents can inspect active Imagegen settings, supported formats and provider readiness (`status`), and propose route or setting changes via a prefilled Make request.
+- Image edits and exports now accept Grok images and recent Browser screenshots directly by ID, not only Imagegen images.
 
 **FIXES**
 

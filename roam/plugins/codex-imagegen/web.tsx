@@ -42,6 +42,7 @@ import {
 import { messages } from "./messages.ts";
 
 import { registerCards } from "./cards.tsx";
+import { ImageViewer } from "./shared/roam-media/image-viewer.tsx";
 
 type ImagegenConfig = {
 	readonly enabled: boolean;
@@ -435,12 +436,6 @@ function ImageScreen({ held, thing }: ThingViewProps<typeof ImageKind>) {
 		name: string;
 		owner: typeof read;
 	}>();
-	const [zoom, setZoom] = useState<number>();
-	const [dimensions, setDimensions] = useState<{
-		width: number;
-		height: number;
-	}>();
-	const [failed, setFailed] = useState(false);
 	useEffect(() => {
 		if (!read) return;
 		let active = true;
@@ -453,9 +448,6 @@ function ImageScreen({ held, thing }: ThingViewProps<typeof ImageKind>) {
 				name: thing + "." + format,
 				owner: read,
 			});
-			setDimensions(undefined);
-			setFailed(false);
-			setZoom(undefined);
 		});
 		return () => {
 			active = false;
@@ -464,73 +456,17 @@ function ImageScreen({ held, thing }: ThingViewProps<typeof ImageKind>) {
 	if (!read || !original || original.owner !== read)
 		return error ? <ErrorLine text={error} /> : null;
 	return (
-		<div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-			<div
-				style={{
-					display: "flex",
-					alignItems: "center",
-					gap: 8,
-					padding: 8,
-					flexWrap: "wrap",
-				}}
-			>
-				{dimensions ? (
-					<span>
-						{dimensions.width} × {dimensions.height}
-					</span>
-				) : null}
-				<Button
-					density="compact"
-					aria-label={t("zoomOut")}
-					onClick={() => setZoom(Math.max(25, (zoom ?? 100) - 25))}
-				>
-					−
-				</Button>
-				<Button density="compact" onClick={() => setZoom(undefined)}>
-					{zoom ? zoom + "% · " : ""}
-					{t("fit")}
-				</Button>
-				<Button
-					density="compact"
-					aria-label={t("zoomIn")}
-					onClick={() => setZoom(Math.min(500, (zoom ?? 100) + 25))}
-				>
-					+
-				</Button>
-				<a
-					style={{ color: "inherit", marginInlineStart: "auto" }}
-					download={original.name}
-					href={original.src}
-				>
-					{t("download")}
-				</a>
-			</div>
-			<div style={{ flex: 1, overflow: "auto" }}>
-				{failed ? (
-					<ErrorLine text={t("failed")} />
-				) : (
-					<img
-						alt={t("image")}
-						src={original.src}
-						onLoad={({ currentTarget }) =>
-							setDimensions({
-								width: currentTarget.naturalWidth,
-								height: currentTarget.naturalHeight,
-							})
-						}
-						onError={() => setFailed(true)}
-						style={{
-							display: "block",
-							objectFit: "contain",
-							width:
-								zoom && dimensions ? (dimensions.width * zoom) / 100 : "100%",
-							height: zoom ? "auto" : "100%",
-							maxWidth: "none",
-							margin: "auto",
-						}}
-					/>
-				)}
-			</div>
-		</div>
+		<ImageViewer
+			downloadName={original.name}
+			labels={{
+				image: t("image"),
+				zoomOut: t("zoomOut"),
+				fit: t("fit"),
+				zoomIn: t("zoomIn"),
+				download: t("download"),
+				failed: t("failed"),
+			}}
+			src={original.src}
+		/>
 	);
 }

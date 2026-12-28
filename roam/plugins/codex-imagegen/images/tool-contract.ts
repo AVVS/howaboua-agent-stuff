@@ -11,7 +11,7 @@ import {
 	union,
 	type JsonValue,
 } from "@earendil-works/pi-roam/v1";
-import { ImageId, type ImagegenAccess } from "../contract.ts";
+import type { ImagegenAccess } from "../contract.ts";
 import { imagegenFields } from "../shared/tool-copy.ts";
 import { MAX_EDIT_IMAGES, OUTPUT_FORMATS } from "../shared/image-options.ts";
 
@@ -27,8 +27,8 @@ const SHARED_PROPERTIES = {
 	),
 	image_ids: opt(
 		described(
-			arr(ImageId, { min: 1, max: MAX_EDIT_IMAGES }),
-			"Image Thing IDs in edit order",
+			arr(str({ min: 1, max: 128 }), { min: 1, max: MAX_EDIT_IMAGES }),
+			"Image Thing IDs or screenshot handles in edit order",
 		),
 	),
 	export_path: opt(

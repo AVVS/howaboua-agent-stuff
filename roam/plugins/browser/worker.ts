@@ -1,5 +1,6 @@
 import { BROWSER_SAFETY } from "./shared/tool-copy.ts";
 import {
+	agentTool,
 	BACKGROUND_CONTEXT,
 	contribute,
 	defineFacet,
@@ -25,6 +26,7 @@ import {
 	SessionSettings,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { clearScreenshots, readScreenshot } from "./automation/results.ts";
 import { browserTools } from "./automation/tools.ts";
 import { BrowserSettingsKind } from "./contract.ts";
 import { createBrowserGuardianClassifier } from "./guardian-policy.ts";
@@ -33,10 +35,22 @@ import { Routing } from "./machine/routing.ts";
 import { keepTabs } from "./pane/saved.ts";
 import { servePane } from "./pane/worker.ts";
 import { GuardianActionClassifiers } from "./shared/roam-guardian-policy/policy.ts";
+import { ImageSources } from "./shared/roam-media/images.ts";
+import { PccToolPresentation } from "./shared/roam-pcc/tool-presentation.ts";
+
+const BROWSER_TOOL = agentTool(BrowserSettingsKind.name, "browser");
 
 export default defineFacet((host) => {
 	const routing = new Routing();
 	servePane(host, routing);
+	contribute(host, browserPlugin.id("pcc-tools"), (part) => {
+		part.contribute(PccToolPresentation, {
+			[BROWSER_TOOL]: { alias: "browser", exposure: "deferred" },
+		});
+	});
+	contribute(host, browserPlugin.id("image-source"), (part) => {
+		part.contribute(ImageSources, async (ref) => readScreenshot(ref));
+	});
 	contribute(host, browserPlugin.id("guardian-policy"), (part) => {
 		part.contribute(
 			GuardianActionClassifiers,
@@ -88,6 +102,7 @@ export default defineFacet((host) => {
 				await untilAborted(ctx);
 			} finally {
 				routing.reset();
+				clearScreenshots();
 			}
 		});
 		thingHarness(object, Machine, (machines) => {

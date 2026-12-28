@@ -14,6 +14,7 @@
 - In its own chat, a bot with an animated picture also stands there larger. Drag it wherever you like, such as right above the message box. It stays there when you resize the window.
 - The sidebar lists all your bots under **Bots**, with pictures beside their names. In a project, bots come first and their pictures take the place of the time and spinner.
 - A bot session can also run Disca on the same chat: Discord turns stay out of Roam chat-following and Jobs, and Disca’s naps take over quiet rest when enabled.
+- Bots can set their picture directly from an Image Thing ID or Browser screenshot handle without saving a temporary `.png` file first.
 
 **CHANGES**
 
