@@ -24,6 +24,7 @@
     "plugin.json",
     "*.ts",
     "*.tsx",
+    "docs",
     "media",
     "shared",
     "NOTICE",

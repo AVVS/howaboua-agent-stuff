@@ -10,14 +10,17 @@ import {
 	BoltIcon,
 	ErrorLine,
 	type MakeProps,
+	PiSettings,
 	RefreshIcon,
 	RowHeading,
 	RowList,
+	RowNote,
 	thingPage,
 	type ThingSettingsProps,
 	useAction,
 	useMakeState,
 	useMessages,
+	useThings,
 	useWatch,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
@@ -26,13 +29,27 @@ import {
 	ModelsRow,
 	PromptCacheSettings,
 } from "@earendil-works/pi-roam/v1/web/providers";
+import {
+	ShareParts,
+	type SharePartProps,
+} from "@earendil-works/pi-roam/v1/web/things";
 import { useState } from "react";
 import { GoogleKind } from "./contract.ts";
 import { messages } from "./messages.ts";
+import { googlePlugin } from "./plugin.ts";
+import { UltraSettingsRow } from "./ultra-settings.tsx";
 import type { UltraUsage } from "./usage.ts";
 
 const flow = flowOf(GoogleKind);
 export default defineFacet((_host, self) => {
+	self.contribute(PiSettings, [
+		{
+			slot: "this-pi",
+			part: googlePlugin.id("ultra-settings"),
+			order: 26,
+			component: UltraSettingsRow,
+		},
+	]);
 	thingPage(self, GoogleKind, {
 		title: messages.message("kindTitle"),
 		icon: BoltIcon,
@@ -41,8 +58,33 @@ export default defineFacet((_host, self) => {
 		make: { component: GoogleMake },
 		settings: { component: GoogleSettings },
 	});
+	self.contribute(ShareParts, [
+		{
+			slot: "share",
+			part: googlePlugin.id("share"),
+			order: 26,
+			component: GoogleShareNote,
+		},
+		{
+			slot: "invite",
+			part: googlePlugin.id("invite"),
+			order: 26,
+			component: GoogleShareNote,
+		},
+	]);
 	self.contribute(Translations, messages.translations);
 });
+
+function GoogleShareNote({ workspace, thing }: SharePartProps) {
+	const { t } = useMessages(messages);
+	const listed = useThings(workspace, { kind: GoogleKind });
+	if (listed.kind !== "ready") return null;
+	const applies =
+		thing !== undefined
+			? listed.rows.some((row) => row.thing === thing)
+			: listed.rows.some((row) => row.available && !row.hidden);
+	return applies ? <RowNote>{t("shareWarning")}</RowNote> : null;
+}
 
 function GoogleMake({
 	onState,
