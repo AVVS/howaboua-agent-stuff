@@ -91,10 +91,11 @@ export default defineFacet((host, self) => {
 // `answer.key` (`a:<timestamp>`) primary with legacy timestamp fallback,
 // never guessing between two replies that collide.
 type Reply = ReactionView["replies"][number];
+type Matched = { readonly source: Source; readonly reply: Reply };
 type Source = {
 	area: string | undefined;
-	byKey: Map<string, Reply | null>;
-	byTime: Map<number, Reply | null>;
+	byKey: Map<string, Matched | null>;
+	byTime: Map<number, Matched | null>;
 	reactions: ReactionView["reactions"];
 	toggle: (replyId: string, reaction: string) => void;
 	pending: boolean;
@@ -110,27 +111,27 @@ function subscribe(listener: () => void) {
 function lookupByKey(
 	area: string | undefined,
 	key: string,
-): { source: Source; reply: Reply } | undefined {
-	let found: { source: Source; reply: Reply } | undefined;
+): Matched | undefined {
+	let found: Matched | undefined;
 	for (const source of sources) {
 		if (source.area !== area || !source.byKey.has(key)) continue;
-		const reply = source.byKey.get(key);
-		if (found || !reply) return undefined;
-		found = { source, reply };
+		const matched = source.byKey.get(key);
+		if (found || !matched) return undefined;
+		found = matched;
 	}
 	return found;
 }
 function lookupByTime(
 	area: string | undefined,
 	time: number,
-): { source: Source; reply: Reply } | undefined {
+): Matched | undefined {
 	if (Number.isNaN(time)) return undefined;
-	let found: { source: Source; reply: Reply } | undefined;
+	let found: Matched | undefined;
 	for (const source of sources) {
 		if (source.area !== area || !source.byTime.has(time)) continue;
-		const reply = source.byTime.get(time);
-		if (found || !reply) return undefined;
-		found = { source, reply };
+		const matched = source.byTime.get(time);
+		if (found || !matched) return undefined;
+		found = matched;
 	}
 	return found;
 }
@@ -175,13 +176,8 @@ function Replies({ session, conversation }: SessionPartProps) {
 	const shortcuts = view?.reactions.some((item) => item.shortcut);
 	useEffect(() => {
 		if (!send || !view?.reactions.length) return;
-		const byKey = new Map<string, Reply | null>();
-		const byTime = new Map<number, Reply | null>();
-		for (const reply of view.replies) {
-			const key = `a:${reply.timestamp}`;
-			byKey.set(key, byKey.has(key) ? null : reply);
-			byTime.set(reply.timestamp, byTime.has(reply.timestamp) ? null : reply);
-		}
+		const byKey = new Map<string, Matched | null>();
+		const byTime = new Map<number, Matched | null>();
 		function toggle(replyId: string | undefined, reaction: string) {
 			if (!send || pending) return;
 			void run(async (ctx) => {
@@ -198,6 +194,12 @@ function Replies({ session, conversation }: SessionPartProps) {
 			toggle,
 			pending,
 		};
+		for (const reply of view.replies) {
+			const matched: Matched = { source, reply };
+			const key = `a:${reply.timestamp}`;
+			byKey.set(key, byKey.has(key) ? null : matched);
+			byTime.set(reply.timestamp, byTime.has(reply.timestamp) ? null : matched);
+		}
 		sources.add(source);
 		for (const listener of listeners) listener();
 		const latest = view.replies.at(-1);
