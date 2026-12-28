@@ -1,7 +1,8 @@
-import { Button, Input, Switch } from "@earendil-works/elanor-react";
-import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { Input, Switch } from "@earendil-works/elanor-react";
+import type { EpochMs, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	AddIcon,
+	CalendarMonthIcon,
 	CloseIcon,
 	ErrorLine,
 	ImageIcon,
@@ -34,6 +35,7 @@ import { readFileAsBase64 } from "./format.ts";
 import { PollIcon } from "./icons.tsx";
 import { LinkPreviewCard } from "./link-preview.tsx";
 import { webMessages } from "./messages.ts";
+import { formatScheduleLabel, ScheduleSheet } from "./schedule-sheet.tsx";
 import styles from "./composer.module.css";
 import { FeedDraftSlot } from "./slots.ts";
 import { TipIconButton } from "./tooltip-button.tsx";
@@ -42,6 +44,10 @@ type DraftMedia = {
 	readonly ref: MediaRef;
 	readonly previewUrl: string;
 };
+
+const DAY_OPTIONS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+const HOUR_OPTIONS = Array.from({ length: 24 }, (_, i) => i);
+const MINUTE_OPTIONS = Array.from({ length: 60 }, (_, i) => i);
 
 const COMPOSER_URL_RE = /https?:\/\/[^\s<>()[\]{}"'`]+/i;
 
@@ -105,9 +111,13 @@ export function Composer({
 
 	const [media, setMedia] = useState<DraftMedia[]>([]);
 	const [pollOpen, setPollOpen] = useState(false);
-	const [pollQuestion, setPollQuestion] = useState("");
 	const [pollOptions, setPollOptions] = useState<string[]>(["", ""]);
 	const [pollMulti, setPollMulti] = useState(false);
+	const [pollDays, setPollDays] = useState(1);
+	const [pollHours, setPollHours] = useState(0);
+	const [pollMins, setPollMins] = useState(0);
+	const [scheduledFor, setScheduledFor] = useState<EpochMs | null>(null);
+	const [scheduleOpen, setScheduleOpen] = useState(false);
 
 	const [scopeGlobal, setScopeGlobal] = useState(workspace === null);
 	const [caret, setCaret] = useState(0);
@@ -128,6 +138,7 @@ export function Composer({
 		text.length > 0 ||
 		media.length > 0 ||
 		pollOpen ||
+		scheduledFor !== null ||
 		Boolean(linkPreview) ||
 		Boolean(quoteOf);
 
@@ -283,6 +294,12 @@ export function Composer({
 		);
 	};
 
+	const pollDurationMinutes = useMemo(() => {
+		if (pollDays === 7) return 10_080;
+		const total = pollDays * 1440 + pollHours * 60 + pollMins;
+		return Math.max(5, Math.min(10_080, total));
+	}, [pollDays, pollHours, pollMins]);
+
 	const builtPoll = useMemo((): PollSpec | null => {
 		if (!pollOpen) return null;
 		const cleanOptions = pollOptions
@@ -290,14 +307,14 @@ export function Composer({
 			.filter(Boolean);
 		if (cleanOptions.length < 2) return null;
 		return {
-			...(pollQuestion.trim() ? { question: pollQuestion.trim() } : {}),
 			options: cleanOptions.map((label, idx) => ({
 				id: `opt-${idx + 1}`,
 				label,
 			})),
 			multi: pollMulti,
+			durationMinutes: pollDurationMinutes,
 		};
-	}, [pollOpen, pollQuestion, pollOptions, pollMulti]);
+	}, [pollOpen, pollOptions, pollMulti, pollDurationMinutes]);
 
 	const detectedUrl = useMemo(() => extractComposerUrl(text), [text]);
 	const activePreview =
@@ -342,20 +359,39 @@ export function Composer({
 	const submit = async () => {
 		if (!canSubmit) return;
 		const skipUnfurl = Boolean(detectedUrl && dismissedUrls.has(detectedUrl));
+		const composePayload = {
+			text: text.trim(),
+			workspace: scopeGlobal ? null : workspace,
+			...(replyTo ? { replyTo: replyTo.id } : {}),
+			...(quoteOf ? { quoteOf: quoteOf.id } : {}),
+			...(media.length > 0 ? { media: media.map((m) => m.ref) } : {}),
+			...(builtPoll ? { poll: builtPoll } : {}),
+			...(activePreview ? { links: [activePreview.attachment] } : {}),
+			...(skipUnfurl ? { skipUnfurl: true } : {}),
+		};
+		if (scheduledFor !== null) {
+			const res = await submitAction.run((ctx) =>
+				api.schedulePost({ input: composePayload, scheduledFor }, ctx),
+			);
+			if (res.kind === "done") {
+				for (const item of media) URL.revokeObjectURL(item.previewUrl);
+				setText("");
+				setMedia([]);
+				setLinkPreview(null);
+				setDismissedUrls(new Set());
+				setUnfurlingUrl(null);
+				setPollOpen(false);
+				setPollOptions(["", ""]);
+				setPollMulti(false);
+				setPollDays(1);
+				setPollHours(0);
+				setPollMins(0);
+				setScheduledFor(null);
+			}
+			return;
+		}
 		const res = await submitAction.run((ctx) =>
-			api.compose(
-				{
-					text: text.trim(),
-					workspace: scopeGlobal ? null : workspace,
-					...(replyTo ? { replyTo: replyTo.id } : {}),
-					...(quoteOf ? { quoteOf: quoteOf.id } : {}),
-					...(media.length > 0 ? { media: media.map((m) => m.ref) } : {}),
-					...(builtPoll ? { poll: builtPoll } : {}),
-					...(activePreview ? { links: [activePreview.attachment] } : {}),
-					...(skipUnfurl ? { skipUnfurl: true } : {}),
-				},
-				ctx,
-			),
+			api.compose(composePayload, ctx),
 		);
 		if (res.kind === "done") {
 			for (const item of media) URL.revokeObjectURL(item.previewUrl);
@@ -365,9 +401,12 @@ export function Composer({
 			setDismissedUrls(new Set());
 			setUnfurlingUrl(null);
 			setPollOpen(false);
-			setPollQuestion("");
 			setPollOptions(["", ""]);
 			setPollMulti(false);
+			setPollDays(1);
+			setPollHours(0);
+			setPollMins(0);
+			setScheduledFor(null);
 			notifyChanged();
 			onPosted?.(res.value);
 		}
@@ -397,16 +436,37 @@ export function Composer({
 					</div>
 				) : null}
 
+				{scheduledFor !== null ? (
+					<div className={styles["scheduleBanner"]}>
+						<button
+							className={styles["scheduleBannerBtn"]}
+							onClick={() => setScheduleOpen(true)}
+							type="button"
+						>
+							<CalendarMonthIcon />
+							<span>{t("willSendOn", formatScheduleLabel(scheduledFor))}</span>
+						</button>
+						<TipIconButton
+							label={t("scheduleClear")}
+							onClick={() => setScheduledFor(null)}
+						>
+							<CloseIcon />
+						</TipIconButton>
+					</div>
+				) : null}
+
 				<div className={styles["inlineRow"]}>
 					<div className={styles["textareaWrap"]}>
 						<textarea
 							aria-label={
 								placeholder ??
-								(replyTo
-									? t("replyPlaceholder")
-									: quoteOf
-										? t("quotePlaceholder")
-										: t("composerPlaceholder"))
+								(pollOpen
+									? t("pollQuestion")
+									: replyTo
+										? t("replyPlaceholder")
+										: quoteOf
+											? t("quotePlaceholder")
+											: t("composerPlaceholder"))
 							}
 							className={styles["textarea"]}
 							data-compact={!isExpanded || undefined}
@@ -435,11 +495,13 @@ export function Composer({
 							}
 							placeholder={
 								placeholder ??
-								(replyTo
-									? t("replyPlaceholder")
-									: quoteOf
-										? t("quotePlaceholder")
-										: t("composerPlaceholder"))
+								(pollOpen
+									? t("pollQuestion")
+									: replyTo
+										? t("replyPlaceholder")
+										: quoteOf
+											? t("quotePlaceholder")
+											: t("composerPlaceholder"))
 							}
 							ref={textareaRef}
 							rows={isExpanded ? 2 : 1}
@@ -525,54 +587,151 @@ export function Composer({
 				) : null}
 
 				{pollOpen ? (
-					<div className={styles["attachmentBox"]}>
-						<div className={styles["attachmentHead"]}>
-							<Input
-								aria-label={t("pollQuestion")}
-								onChange={(event) => setPollQuestion(event.currentTarget.value)}
-								placeholder={t("pollQuestion")}
-								value={pollQuestion}
-							/>
-							<TipIconButton
-								label={t("removePoll")}
-								onClick={() => setPollOpen(false)}
-							>
-								<CloseIcon />
-							</TipIconButton>
+					<div className={styles["pollCard"]}>
+						<div className={styles["pollChoicesSection"]}>
+							{pollOptions.map((opt, idx) => {
+								const isLast = idx === pollOptions.length - 1;
+								return (
+									<div className={styles["pollChoiceRow"]} key={idx}>
+										<input
+											aria-label={t("pollOption", idx + 1)}
+											className={styles["pollChoiceInput"]}
+											maxLength={120}
+											onChange={(event) => {
+												const next = [...pollOptions];
+												next[idx] = event.currentTarget.value;
+												setPollOptions(next);
+											}}
+											placeholder={t("pollOption", idx + 1)}
+											type="text"
+											value={opt}
+										/>
+										{isLast && pollOptions.length < 4 ? (
+											<TipIconButton
+												className={styles["pollAddBtn"]}
+												label={t("addOption")}
+												onClick={() => setPollOptions((prev) => [...prev, ""])}
+											>
+												<AddIcon />
+											</TipIconButton>
+										) : (
+											<span className={styles["pollAddSpacer"]} />
+										)}
+									</div>
+								);
+							})}
 						</div>
-						{pollOptions.map((opt, idx) => (
-							<Input
-								aria-label={t("pollOption", idx + 1)}
-								key={idx}
-								onChange={(event) => {
-									const next = [...pollOptions];
-									next[idx] = event.currentTarget.value;
-									setPollOptions(next);
-								}}
-								placeholder={t("pollOption", idx + 1)}
-								value={opt}
-							/>
-						))}
-						<div className={styles["pollControls"]}>
-							{pollOptions.length < 4 ? (
-								<Button
-									density="compact"
-									hierarchy="tertiary"
-									iconStart={<AddIcon />}
-									onClick={() => setPollOptions((prev) => [...prev, ""])}
-								>
-									{t("addOption")}
-								</Button>
-							) : (
-								<span />
-							)}
-							<label className={styles["switchLabel"]}>
-								<span>{t("multiSelect")}</span>
-								<Switch.Root checked={pollMulti} onCheckedChange={setPollMulti}>
-									<Switch.Thumb />
-								</Switch.Root>
-							</label>
+
+						<div className={styles["pollLengthSection"]}>
+							<div className={styles["pollLengthHead"]}>
+								<span className={styles["pollLengthTitle"]}>
+									{t("pollLength")}
+								</span>
+								<label className={styles["switchLabel"]}>
+									<span>{t("multiSelect")}</span>
+									<Switch.Root
+										checked={pollMulti}
+										onCheckedChange={setPollMulti}
+									>
+										<Switch.Thumb />
+									</Switch.Root>
+								</label>
+							</div>
+							<div className={styles["pollLengthGrid"]}>
+								<label className={styles["pollSelectBox"]}>
+									<span className={styles["pollSelectLabel"]}>
+										{t("pollDays")}
+									</span>
+									<select
+										aria-label={t("pollDays")}
+										className={styles["pollSelect"]}
+										onChange={(event) => {
+											const nextDays = Number(event.currentTarget.value);
+											setPollDays(nextDays);
+											if (nextDays === 7) {
+												setPollHours(0);
+												setPollMins(0);
+											} else if (
+												nextDays === 0 &&
+												pollHours === 0 &&
+												pollMins < 5
+											) {
+												setPollMins(5);
+											}
+										}}
+										value={pollDays}
+									>
+										{DAY_OPTIONS.map((d) => (
+											<option key={d} value={d}>
+												{d}
+											</option>
+										))}
+									</select>
+								</label>
+
+								<label className={styles["pollSelectBox"]}>
+									<span className={styles["pollSelectLabel"]}>
+										{t("pollHours")}
+									</span>
+									<select
+										aria-label={t("pollHours")}
+										className={styles["pollSelect"]}
+										disabled={pollDays === 7}
+										onChange={(event) => {
+											const nextHours = Number(event.currentTarget.value);
+											setPollHours(nextHours);
+											if (pollDays === 0 && nextHours === 0 && pollMins < 5) {
+												setPollMins(5);
+											}
+										}}
+										value={pollDays === 7 ? 0 : pollHours}
+									>
+										{HOUR_OPTIONS.map((h) => (
+											<option key={h} value={h}>
+												{h}
+											</option>
+										))}
+									</select>
+								</label>
+
+								<label className={styles["pollSelectBox"]}>
+									<span className={styles["pollSelectLabel"]}>
+										{t("pollMinutes")}
+									</span>
+									<select
+										aria-label={t("pollMinutes")}
+										className={styles["pollSelect"]}
+										disabled={pollDays === 7}
+										onChange={(event) =>
+											setPollMins(Number(event.currentTarget.value))
+										}
+										value={
+											pollDays === 7
+												? 0
+												: pollDays === 0 && pollHours === 0
+													? Math.max(5, pollMins)
+													: pollMins
+										}
+									>
+										{MINUTE_OPTIONS.filter(
+											(m) => !(pollDays === 0 && pollHours === 0 && m < 5),
+										).map((m) => (
+											<option key={m} value={m}>
+												{m}
+											</option>
+										))}
+									</select>
+								</label>
+							</div>
 						</div>
+
+						<button
+							className={styles["pollRemoveFooter"]}
+							onClick={() => setPollOpen(false)}
+							type="button"
+						>
+							{t("removePoll")}
+						</button>
 					</div>
 				) : null}
 
@@ -615,6 +774,14 @@ export function Composer({
 							>
 								<PollIcon />
 							</TipIconButton>
+							<TipIconButton
+								aria-pressed={scheduledFor !== null}
+								className={styles["toolBtn"]}
+								label={t("schedule")}
+								onClick={() => setScheduleOpen(true)}
+							>
+								<CalendarMonthIcon />
+							</TipIconButton>
 							{workspace ? (
 								<button
 									className={styles["scopePill"]}
@@ -644,7 +811,11 @@ export function Composer({
 								onClick={() => void submit()}
 								type="button"
 							>
-								{replyTo ? coreT("reply") : coreT("post")}
+								{scheduledFor !== null
+									? t("schedule")
+									: replyTo
+										? coreT("reply")
+										: coreT("post")}
 							</button>
 						</div>
 					</div>
@@ -653,6 +824,14 @@ export function Composer({
 				{submitAction.error ? <ErrorLine text={submitAction.error} /> : null}
 				{uploadAction.error ? <ErrorLine text={uploadAction.error} /> : null}
 			</div>
+
+			<ScheduleSheet
+				onClear={() => setScheduledFor(null)}
+				onClose={() => setScheduleOpen(false)}
+				onConfirm={(ms) => setScheduledFor(ms)}
+				open={scheduleOpen}
+				scheduledFor={scheduledFor}
+			/>
 		</div>
 	);
 }

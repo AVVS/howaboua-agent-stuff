@@ -2,6 +2,7 @@
 import {
 	and,
 	epochNow,
+	epochOf,
 	eq,
 	invalid,
 	query,
@@ -124,6 +125,16 @@ export async function composePost(
 		}
 	}
 
+	const pollSpec: PollSpec | undefined = input.poll
+		? {
+				...input.poll,
+				...(input.poll.expiresAt === undefined &&
+				input.poll.durationMinutes !== undefined
+					? { expiresAt: epochOf(now + input.poll.durationMinutes * 60_000) }
+					: {}),
+			}
+		: undefined;
+
 	const { row, parentAuthorId, quotedAuthorId } = await env.tx(async (tx) => {
 		let rootId = "";
 		let depth = 0;
@@ -179,7 +190,7 @@ export async function composePost(
 			tagsJson: JSON.stringify(tags),
 			mediaJson: JSON.stringify(input.media ?? []),
 			cardJson: input.card ? JSON.stringify(input.card) : "",
-			pollJson: input.poll ? JSON.stringify(input.poll) : "",
+			pollJson: pollSpec ? JSON.stringify(pollSpec) : "",
 			linksJson: JSON.stringify(links),
 			depth,
 			deleted: false,
@@ -579,6 +590,9 @@ export async function votePoll(
 		}
 		const poll = safeJson<PollSpec | null>(post.pollJson, null);
 		if (!poll) throw invalid("args", "Invalid poll");
+		if (poll.expiresAt !== undefined && Date.now() >= poll.expiresAt) {
+			throw invalid("args", "This poll has ended");
+		}
 		const validIds = new Set(poll.options.map((o) => o.id));
 		const chosen = [...new Set(optionIds)].filter((id) => validIds.has(id));
 		const nextVotes = poll.multi ? chosen : chosen.slice(0, 1);

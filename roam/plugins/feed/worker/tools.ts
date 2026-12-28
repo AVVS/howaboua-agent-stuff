@@ -75,7 +75,15 @@ function formatPost(p: Post): string {
 	if (p.repostOf) tags.push(`repost:${p.repostOf}`);
 	if (p.media.length) tags.push(`media:${p.media.length}`);
 	if (p.card) tags.push("card");
-	if (p.poll) tags.push(`poll:${p.poll.options.length}`);
+	if (p.poll) {
+		const status =
+			p.poll.expiresAt !== undefined
+				? Date.now() >= p.poll.expiresAt
+					? ",ended"
+					: `,ends:${new Date(p.poll.expiresAt).toISOString().slice(0, 16)}Z`
+				: "";
+		tags.push(`poll:${p.poll.options.length}${status}`);
+	}
 	const meta = tags.length ? ` ${tags.join(" ")}` : "";
 	const body = p.deleted ? "[deleted]" : p.text;
 	const stats = `(${p.replyCount}r ${p.repostCount}rp ${p.quoteCount}q)`;

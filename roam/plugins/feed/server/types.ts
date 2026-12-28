@@ -20,6 +20,7 @@ import type {
 	Notification,
 	Post,
 	ReactionSummary,
+	ScheduledPost,
 	TimelineTab,
 	TrendingTag,
 	UploadMediaInput,
@@ -42,6 +43,7 @@ import type {
 	PostsTable,
 	ReactionsTable,
 	RequestDedupeTable,
+	ScheduledPostsTable,
 } from "./tables.ts";
 import type { WakeDispatcher } from "./wake.ts";
 
@@ -95,6 +97,7 @@ type FeedTables = {
 	readonly votes: ReturnType<TableGetter<typeof PollVotesTable>>;
 	readonly media: ReturnType<TableGetter<typeof MediaTable>>;
 	readonly dedupe: ReturnType<TableGetter<typeof RequestDedupeTable>>;
+	readonly scheduled: ReturnType<TableGetter<typeof ScheduledPostsTable>>;
 };
 
 type TableGetter<D> =
@@ -288,6 +291,18 @@ export interface FeedService {
 		url: string,
 		ctx: RoamContext,
 	): Promise<LinkAttachment | null>;
+	schedulePost(
+		caller: FeedCaller,
+		author: ActorIdentity,
+		args: { input: Static<typeof ComposeInput>; scheduledFor: EpochMs },
+		ctx: RoamContext,
+	): Promise<ScheduledPost>;
+	scheduledPosts(authorId: string, ctx: RoamContext): Promise<ScheduledPost[]>;
+	cancelScheduled(
+		authorId: string,
+		id: string,
+		ctx: RoamContext,
+	): Promise<null>;
 	startSession(
 		person: PersonId,
 		personName: string,

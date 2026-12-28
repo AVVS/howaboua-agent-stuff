@@ -187,6 +187,14 @@ export default defineFacet((host, self) => {
 					requireService().getMedia(caller, viewerId, id, ctx),
 				unfurl: async ({ url }, ctx) =>
 					requireService().unfurl(viewerId, url, ctx),
+				schedulePost: async (args, ctx) => {
+					const me = await actor(ctx);
+					return requireService().schedulePost(caller, me, args, ctx);
+				},
+				scheduledPosts: async (_args, ctx) =>
+					requireService().scheduledPosts(viewerId, ctx),
+				cancelScheduled: async ({ id }, ctx) =>
+					requireService().cancelScheduled(viewerId, id, ctx),
 				startSession: async (args, ctx) =>
 					requireService().startSession(person, name, args, ctx),
 			};

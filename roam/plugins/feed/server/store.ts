@@ -52,6 +52,12 @@ import {
 	queryThread,
 	queryTimeline,
 } from "./queries.ts";
+import {
+	cancelScheduledPost,
+	flushDueScheduledPosts,
+	listScheduledPosts,
+	schedulePost,
+} from "./scheduled.ts";
 import { spawnSessionFromPost } from "./session-spawn.ts";
 import { unfurlLink } from "./unfurl.ts";
 import {
@@ -65,6 +71,7 @@ import {
 	PostsTable,
 	ReactionsTable,
 	RequestDedupeTable,
+	ScheduledPostsTable,
 } from "./tables.ts";
 import {
 	ACTOR_CACHE_MS,
@@ -103,6 +110,7 @@ export function serveFeedService(
 			votes: self.table(PollVotesTable),
 			media: self.table(MediaTable),
 			dedupe: self.table(RequestDedupeTable),
+			scheduled: self.table(ScheduledPostsTable),
 		};
 
 		const revisionListeners = new Set<(rev: number) => void>();
@@ -254,9 +262,23 @@ export function serveFeedService(
 			} catch {
 				// Best-effort owner seeding & guardrail preload.
 			}
+			let flushingScheduled = false;
+			const runScheduledFlush = () => {
+				if (flushingScheduled || ctx.abortSignal?.aborted) return;
+				flushingScheduled = true;
+				void flushDueScheduledPosts(env, ctx)
+					.catch(() => {})
+					.finally(() => {
+						flushingScheduled = false;
+					});
+			};
+			runScheduledFlush();
+			const scheduleTimer = setInterval(runScheduledFlush, 15_000);
+			scheduleTimer.unref();
 			try {
 				await untilAborted(ctx);
 			} finally {
+				clearInterval(scheduleTimer);
 				await waker.close();
 				revisionListeners.clear();
 				unreadListeners.clear();
@@ -347,6 +369,11 @@ export function serveFeedService(
 			getMedia: (caller, viewerId, id, ctx) =>
 				queryMedia(env, caller, viewerId, id, ctx),
 			unfurl: (uploaderId, url, ctx) => unfurlLink(env, uploaderId, url, ctx),
+			schedulePost: (caller, author, args, ctx) =>
+				schedulePost(env, caller, author, args, ctx),
+			scheduledPosts: (authorId, ctx) => listScheduledPosts(env, authorId, ctx),
+			cancelScheduled: (authorId, id, ctx) =>
+				cancelScheduledPost(env, authorId, id, ctx),
 			startSession: async (person, personName, args, ctx) => {
 				const full = await queryThread(
 					env,

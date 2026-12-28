@@ -152,6 +152,8 @@ export const PollSpec = obj({
 	question: opt(str({ max: 280 })),
 	options: arr(PollOption, { min: 2, max: 10 }),
 	multi: opt(bool()),
+	durationMinutes: opt(int({ min: 5, max: 10_080 })),
+	expiresAt: opt(EpochMs),
 });
 export type PollSpec = Static<typeof PollSpec>;
 
@@ -344,6 +346,17 @@ export const ComposeInput = obj({
 });
 export type ComposeInput = Static<typeof ComposeInput>;
 
+export const ScheduledPost = obj({
+	id: str(),
+	scheduledFor: EpochMs,
+	createdAt: EpochMs,
+	text: str(),
+	workspace: nullable(WorkspaceId),
+	mediaCount: int(),
+	hasPoll: bool(),
+});
+export type ScheduledPost = Static<typeof ScheduledPost>;
+
 export const UploadMediaInput = obj({
 	mime: str({ min: 1, max: 128 }),
 	alt: opt(str({ max: 1_000 })),
@@ -483,6 +496,15 @@ export const FeedApi = feedPlugin.remote("api", {
 			obj({ url: str({ min: 1, max: 2_000 }) }),
 			nullable(LinkAttachment),
 		),
+		schedulePost: method(
+			obj({
+				input: ComposeInput,
+				scheduledFor: EpochMs,
+			}),
+			ScheduledPost,
+		),
+		scheduledPosts: method(obj({}), arr(ScheduledPost)),
+		cancelScheduled: method(obj({ id: str({ min: 1 }) }), nul()),
 		startSession: method(
 			obj({
 				postId: str({ min: 1 }),

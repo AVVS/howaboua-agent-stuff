@@ -176,3 +176,22 @@ export const RequestDedupeTable = feedPlugin.table("request-dedupe", {
 		by_created: ["createdAt"],
 	},
 });
+
+export const ScheduledPostsTable = feedPlugin.table("scheduled-posts", {
+	version: 1,
+	columns: {
+		id: str(),
+		authorId: str(),
+		authorKind: str(),
+		authorJson: str(),
+		callerJson: str(),
+		inputJson: str(),
+		scheduledFor: EpochMs,
+		createdAt: EpochMs,
+	},
+	key: ["id"],
+	indexes: {
+		by_due: ["scheduledFor"],
+		by_author: ["authorId", "scheduledFor"],
+	},
+});

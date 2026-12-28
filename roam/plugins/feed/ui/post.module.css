@@ -483,9 +483,14 @@
 	text-align: start;
 }
 
-.pollOption[data-selected="true"] {
+.pollOption[data-selected="true"],
+.pollOption[data-winner="true"] {
 	border-color: var(--semantic-color-border-information);
 	font-weight: 600;
+}
+
+.pollOption[data-ended="true"] {
+	cursor: default;
 }
 
 .pollBar {
@@ -496,6 +501,10 @@
 	opacity: 0.45;
 	pointer-events: none;
 	transition: width 200ms ease;
+}
+
+.pollBar[data-winner="true"] {
+	opacity: 0.72;
 }
 
 .pollOptionLabel {

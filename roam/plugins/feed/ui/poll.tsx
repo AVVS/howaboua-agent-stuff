@@ -4,11 +4,22 @@ import {
 	useAction,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { PollSpec } from "../contract.ts";
 import { useFeed } from "./context.tsx";
 import { webMessages } from "./messages.ts";
 import styles from "./post.module.css";
+
+function formatRemaining(ms: number): string {
+	const totalMinutes = Math.max(0, Math.ceil(ms / 60_000));
+	if (totalMinutes <= 1) return "< 1m";
+	const days = Math.floor(totalMinutes / 1440);
+	const hours = Math.floor((totalMinutes % 1440) / 60);
+	const mins = totalMinutes % 60;
+	if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+	if (hours > 0) return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+	return `${mins}m`;
+}
 
 export function PollView({
 	postId,
@@ -29,6 +40,16 @@ export function PollView({
 		readonly counts: Readonly<Record<string, number>>;
 		readonly mine: readonly string[];
 	} | null>(null);
+	const [now, setNow] = useState(() => Date.now());
+
+	const expiresAt = poll.expiresAt;
+	const ended = expiresAt !== undefined && now >= expiresAt;
+
+	useEffect(() => {
+		if (expiresAt === undefined || ended) return;
+		const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+		return () => window.clearInterval(timer);
+	}, [ended, expiresAt]);
 
 	const counts =
 		override?.postId === postId ? override.counts : (initialCounts ?? {});
@@ -40,8 +61,14 @@ export function PollView({
 		0,
 	);
 	const hasVoted = mine.length > 0;
+	const showResults = hasVoted || ended;
+	const maxCount =
+		ended && total > 0
+			? Math.max(0, ...poll.options.map((opt) => counts[opt.id] ?? 0))
+			: 0;
 
 	const vote = async (optionId: string) => {
+		if (ended) return;
 		const nextOptions = poll.multi
 			? mine.includes(optionId)
 				? mine.filter((id) => id !== optionId)
@@ -68,20 +95,24 @@ export function PollView({
 					const count = counts[option.id] ?? 0;
 					const pct = total > 0 ? Math.round((count / total) * 100) : 0;
 					const selected = mine.includes(option.id);
+					const winner = ended && maxCount > 0 && count === maxCount;
 					return (
 						<button
 							aria-pressed={selected}
 							className={styles["pollOption"]}
+							data-ended={ended || undefined}
 							data-selected={selected || undefined}
-							disabled={action.pending}
+							data-winner={winner || undefined}
+							disabled={action.pending || ended}
 							key={option.id}
 							onClick={() => void vote(option.id)}
 							type="button"
 						>
-							{hasVoted ? (
+							{showResults ? (
 								<span
 									aria-hidden
 									className={styles["pollBar"]}
+									data-winner={winner || undefined}
 									style={{ width: `${pct}%` }}
 								/>
 							) : null}
@@ -89,7 +120,7 @@ export function PollView({
 								{selected ? <CheckIcon /> : null}
 								<span>{option.label}</span>
 							</span>
-							{hasVoted ? (
+							{showResults ? (
 								<span className={styles["pollPct"]}>{pct}%</span>
 							) : null}
 						</button>
@@ -98,7 +129,22 @@ export function PollView({
 			</div>
 			<div className={styles["pollMeta"]}>
 				<span>{t("votes", total)}</span>
-				{poll.multi ? <span>{t("multiSelect")}</span> : null}
+				{expiresAt !== undefined ? (
+					<>
+						<span>·</span>
+						<span>
+							{ended
+								? t("pollFinalResults")
+								: t("pollTimeLeft", formatRemaining(expiresAt - now))}
+						</span>
+					</>
+				) : null}
+				{poll.multi ? (
+					<>
+						<span>·</span>
+						<span>{t("multiSelect")}</span>
+					</>
+				) : null}
 			</div>
 			{action.error ? <ErrorLine text={action.error} /> : null}
 		</div>

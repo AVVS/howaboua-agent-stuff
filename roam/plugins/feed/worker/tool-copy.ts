@@ -23,7 +23,7 @@ const ACTION_DOCS: readonly {
 	},
 	{
 		switch: "post",
-		line: 'post: text?, media_paths?, poll?, card?, links?, scope? ("global"|"project")',
+		line: 'post: text?, media_paths?, poll? ({question?, options, multi?, durationMinutes?}), card?, links?, scope? ("global"|"project")',
 	},
 	{
 		switch: "post",
