@@ -72,7 +72,11 @@ export const AskSettingsKind = askPlugin.thing("settings", {
 			atLeast: editor,
 		},
 	},
-	input: obj({}),
+	input: obj({
+		enabled: opt(bool()),
+		grill: opt(bool()),
+		fold: opt(bool()),
+	}),
 	seed: { name: "Ask", input: {} },
 });
 

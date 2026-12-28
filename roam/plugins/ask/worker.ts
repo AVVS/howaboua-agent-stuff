@@ -1,7 +1,9 @@
 import {
 	agentTool,
+	bool,
 	contribute,
 	defineFacet,
+	obj,
 	unknown,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -143,7 +145,26 @@ export default defineFacet((host, _self) => {
 				againWhen([use.grill], (v) => v),
 				againWhen([use.fold], (v) => v),
 			);
-			if (!use.enabled.value) return { again };
+			const statusTool = defineTool({
+				name: agentTool(AskSettingsKind.name, "status"),
+				description:
+					"Inspect the effective Ask settings (enabled, /grill, /fold) in this session (read-only).",
+				parameters: obj({}),
+				structuredOutputSchema: obj({
+					enabled: bool(),
+					grill: bool(),
+					fold: bool(),
+				}),
+				replay: "safe",
+				async execute() {
+					return answered({
+						enabled: use.enabled.value,
+						grill: use.grill.value,
+						fold: use.fold.value,
+					});
+				},
+			});
+			if (!use.enabled.value) return { tools: [statusTool], again };
 
 			const askTool = defineTool({
 				name: agentTool(AskSettingsKind.name, "ask"),
@@ -200,7 +221,7 @@ export default defineFacet((host, _self) => {
 			return {
 				description:
 					"Ask the user structured questions, or hand them a manual step.",
-				tools: [askTool],
+				tools: [askTool, statusTool],
 				hooks: enabled.grill || enabled.fold ? [commands] : [],
 				again,
 			};
