@@ -1,5 +1,4 @@
 import {
-	agentKind,
 	allow,
 	constant,
 	type Context,
@@ -14,8 +13,9 @@ import {
 	SessionHarness,
 	SessionSettings,
 	switchedTools,
+	switchesTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { RoutinesKind, Runner } from "./contract.ts";
+import { RoutinesKind, Runner, SWITCHES } from "./contract.ts";
 import { routinesPlugin } from "./plugin.ts";
 import { runInSession } from "./run/in-session.ts";
 import { post } from "./run/post.ts";
@@ -86,10 +86,12 @@ export default defineFacet((host, self) => {
 		const { open, main } = await session(context);
 		return runInSession(open, main, job, context);
 	});
-	// No tools for the switches themselves: people have Settings for that.
-	switchedTools(self, RoutinesKind, tools, {
-		name: agentKind(RoutinesKind.name),
+	switchedTools(self, RoutinesKind, tools);
+	switchesTools(self, RoutinesKind, {
 		description: DESCRIPTION,
 		instructions: INSTRUCTIONS,
+		names: SWITCHES,
+		seed: "Routines",
+		scope: "main",
 	});
 });
