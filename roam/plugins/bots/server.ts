@@ -32,6 +32,10 @@ import {
 	Taggable,
 } from "./contract.ts";
 import { FeedActors, FeedBridge, type FeedBridgeService } from "./feed.ts";
+import {
+	RoamVilleWakeBridge,
+	type RoamVilleWakeBridgeService,
+} from "./roamville.ts";
 import { keyOf, mayWrite, personMay, reachable } from "./server/access.ts";
 import { followIdeas } from "./server/ideas.ts";
 import { readPet, takePet } from "./server/pets.ts";
@@ -65,6 +69,7 @@ const noChat = () =>
 
 export default defineFacet((host, self) => {
 	let feedBridge: FeedBridgeService | undefined;
+	let roamVilleBridge: RoamVilleWakeBridgeService | undefined;
 	contribute(host, botsPlugin.id("feed-bridge"), (part) => {
 		const bridge = part.registry(FeedBridge);
 		part.on(bridge, ({ value }) => {
@@ -79,10 +84,28 @@ export default defineFacet((host, self) => {
 			}
 		});
 	});
+	contribute(host, botsPlugin.id("roamville-bridge"), (part) => {
+		const bridge = part.registry(RoamVilleWakeBridge);
+		part.on(bridge, ({ value }) => {
+			roamVilleBridge = value;
+		});
+		part.onLive(async (ctx) => {
+			roamVilleBridge = bridge.value;
+			try {
+				await untilAborted(ctx);
+			} finally {
+				roamVilleBridge = undefined;
+			}
+		});
+	});
 	serveRequestTypes(self, [Question, NewBot]);
 	serveWatched(host);
 	serveStore(host);
-	serveWakes(host, () => feedBridge);
+	serveWakes(
+		host,
+		() => feedBridge,
+		() => roamVilleBridge,
+	);
 	followQuestions(host);
 	followIdeas(host);
 	self.contribute(SessionRemoved, async (session: SessionId, ctx) => {
