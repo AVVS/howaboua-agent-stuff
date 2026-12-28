@@ -197,24 +197,20 @@ export async function hydratePosts(
 
 		for (const row of rows) {
 			const postId = row.id;
+			const targetId = row.repostOf || postId;
 			const original = row.repostOf ? refRows.get(row.repostOf) : row;
 			const [reacts, votes, bmark, reposts, quotes, editRow] =
 				await Promise.all([
-					tallyReactions(env, tx, row.repostOf || postId, viewerId),
+					tallyReactions(env, tx, targetId, viewerId),
 					original?.pollJson && !original.deleted
 						? tallyPoll(env, tx, original.id, viewerId)
 						: undefined,
-					tx.get(env.tables.bookmarks, { key: `${viewerId}:${postId}` }),
-					tallyReposts(env, tx, row.repostOf || postId, viewerId),
+					tx.get(env.tables.bookmarks, { key: `${viewerId}:${targetId}` }),
+					tallyReposts(env, tx, targetId, viewerId),
 					tx.page(
 						env.tables.posts,
 						query(PostsTable)
-							.where((r) =>
-								and(
-									eq(r.quoteOf, row.repostOf || postId),
-									eq(r.deleted, false),
-								),
-							)
+							.where((r) => and(eq(r.quoteOf, targetId), eq(r.deleted, false)))
 							.orderBy((r) => r.createdAt, "desc"),
 						200,
 					),

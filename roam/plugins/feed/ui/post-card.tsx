@@ -179,7 +179,7 @@ export function PostCard({
 		: activePost;
 
 	const [bookmarkState, setBookmarkState] = useState<{
-		readonly id: string;
+		readonly base: Post;
 		readonly value: boolean;
 	} | null>(null);
 	const [repostState, setRepostState] = useState<{
@@ -192,7 +192,7 @@ export function PostCard({
 	const [copied, setCopied] = useState(false);
 
 	const bookmarked =
-		bookmarkState?.id === targetId ? bookmarkState.value : post.bookmarked;
+		bookmarkState?.base === post ? bookmarkState.value : post.bookmarked;
 	const currentRepost = repostState?.base === post ? repostState : null;
 	const reposted = currentRepost?.reposted ?? post.reposted;
 	const repostCount = currentRepost?.count ?? post.repostCount;
@@ -214,7 +214,8 @@ export function PostCard({
 			api.toggleBookmark({ postId: targetId }, ctx),
 		);
 		if (res.kind === "done") {
-			setBookmarkState({ id: targetId, value: res.value.bookmarked });
+			setBookmarkState({ base: post, value: res.value.bookmarked });
+			notifyChanged();
 		}
 	};
 
