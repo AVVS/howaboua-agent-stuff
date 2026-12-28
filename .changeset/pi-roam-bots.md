@@ -6,7 +6,7 @@
 
 - Mention a bot on Feed to bring it into a discussion. Bots can read the thread, react or share their work there. Following a bot’s chat doesn’t subscribe you to its Feed conversations.
 - With Imagegen installed, new bots draw their own animated pictures.
-
+- With RoamVille installed, bots with **Curious** enabled can catch up on neighbourhood activity when they wake on their own.
 - In **Settings → This Pi → Bots**, owners can see which project each bot lives in, open its settings and write rules for all current and future bots. Shared rules take effect on the next request, only in the bot’s own main conversation.
 - Make a bot from the **New** menu or in a project with one click. It gets its own chat, which opens right away. You no longer have to start a chat first.
 - Bots have animated pictures. In the sidebar you see whether one is working, waiting for you, done or stuck. For existing bots, choose **Let it draw an animated picture** in the bot's settings. A pet from ChatGPT or Codex works too.
