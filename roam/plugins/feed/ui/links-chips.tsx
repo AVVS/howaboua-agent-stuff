@@ -16,11 +16,12 @@ export function LinksChips({
 	readonly links: readonly LinkAttachment[];
 }) {
 	const roamLinks = useLinks();
-	if (links.length === 0) return null;
+	const chipLinks = links.filter((link) => !link.preview);
+	if (chipLinks.length === 0) return null;
 
 	return (
 		<div className={styles["linksRow"]}>
-			{links.map((link, index) => {
+			{chipLinks.map((link, index) => {
 				const key = `${link.kind}-${index}-${link.label}`;
 				if (link.kind === "url") {
 					const safe = safeExternalUrl(link.url);

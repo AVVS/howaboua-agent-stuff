@@ -74,6 +74,8 @@ export const messages = feedPlugin.messages({
 		attachImage: "Attach image",
 		altText: "Alt text",
 		removeImage: "Remove image",
+		removePreview: "Remove link preview",
+		openOriginal: "Open original",
 		addPoll: "Add poll",
 		removePoll: "Remove poll",
 		pollQuestion: "Question",

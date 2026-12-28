@@ -164,6 +164,41 @@ export type CardAttachment = Static<typeof CardAttachment>;
 export const LinkKind = oneOf("session", "workspace", "document", "url");
 export type LinkKind = Static<typeof LinkKind>;
 
+export const LinkPreviewMedia = obj({
+	kind: oneOf("image", "video", "gif"),
+	media: opt(MediaRef),
+	url: opt(str({ max: 2_000 })),
+	alt: opt(str({ max: 1_000 })),
+	width: opt(int({ min: 1, max: 20_000 })),
+	height: opt(int({ min: 1, max: 20_000 })),
+	durationSec: opt(int({ min: 0, max: 86_400 })),
+});
+export type LinkPreviewMedia = Static<typeof LinkPreviewMedia>;
+
+export const LinkPreviewQuote = obj({
+	url: opt(str({ max: 2_000 })),
+	authorName: str({ max: 160 }),
+	authorHandle: opt(str({ max: 80 })),
+	text: str({ max: 2_000 }),
+	media: opt(arr(LinkPreviewMedia, { max: 4 })),
+});
+export type LinkPreviewQuote = Static<typeof LinkPreviewQuote>;
+
+export const LinkPreview = obj({
+	kind: oneOf("x", "article", "link"),
+	url: str({ max: 2_000 }),
+	site: opt(str({ max: 120 })),
+	title: opt(str({ max: 300 })),
+	text: opt(str({ max: 8_000 })),
+	authorName: opt(str({ max: 160 })),
+	authorHandle: opt(str({ max: 80 })),
+	authorAvatar: opt(MediaRef),
+	publishedAt: opt(EpochMs),
+	media: opt(arr(LinkPreviewMedia, { max: 4 })),
+	quote: opt(LinkPreviewQuote),
+});
+export type LinkPreview = Static<typeof LinkPreview>;
+
 export const LinkAttachment = obj({
 	kind: LinkKind,
 	label: str({ min: 1, max: 200 }),
@@ -172,6 +207,7 @@ export const LinkAttachment = obj({
 	entry: opt(int({ min: 0 })),
 	thing: opt(ThingId),
 	url: opt(str({ max: 2_000 })),
+	preview: opt(LinkPreview),
 });
 export type LinkAttachment = Static<typeof LinkAttachment>;
 
@@ -303,6 +339,7 @@ export const ComposeInput = obj({
 	card: opt(nullable(CardAttachment)),
 	poll: opt(nullable(PollSpec)),
 	links: opt(arr(LinkAttachment, { max: MAX_LINKS_PER_POST })),
+	skipUnfurl: opt(bool()),
 	requestId: opt(str({ max: 128 })),
 });
 export type ComposeInput = Static<typeof ComposeInput>;
@@ -442,6 +479,10 @@ export const FeedApi = feedPlugin.remote("api", {
 		),
 		uploadMedia: method(UploadMediaInput, MediaRef),
 		getMedia: method(obj({ id: str({ min: 1, max: 128 }) }), bytes()),
+		unfurl: method(
+			obj({ url: str({ min: 1, max: 2_000 }) }),
+			nullable(LinkAttachment),
+		),
 		startSession: method(
 			obj({
 				postId: str({ min: 1 }),

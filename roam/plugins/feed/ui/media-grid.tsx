@@ -10,7 +10,7 @@ import { getCachedMediaUrl, loadMediaUrl } from "./media-cache.ts";
 import { webMessages } from "./messages.ts";
 import styles from "./post.module.css";
 
-function useMediaUrls(media: readonly MediaRef[]) {
+export function useMediaUrls(media: readonly MediaRef[]) {
 	const { api, apiHeld } = useFeed();
 	const { overlap } = useAction(apiHeld);
 	const [urls, setUrls] = useState<Readonly<Record<string, string>>>(() => {

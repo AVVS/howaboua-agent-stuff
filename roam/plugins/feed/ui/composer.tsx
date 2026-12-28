@@ -20,6 +20,7 @@ import {
 	useState,
 } from "react";
 import {
+	type LinkAttachment,
 	MAX_MEDIA_PER_POST,
 	MAX_POST_TEXT,
 	type MediaRef,
@@ -31,6 +32,7 @@ import { ActorAvatar } from "./avatar.tsx";
 import { useFeed } from "./context.tsx";
 import { readFileAsBase64 } from "./format.ts";
 import { PollIcon } from "./icons.tsx";
+import { LinkPreviewCard } from "./link-preview.tsx";
 import { webMessages } from "./messages.ts";
 import styles from "./composer.module.css";
 import { FeedDraftSlot } from "./slots.ts";
@@ -40,6 +42,22 @@ type DraftMedia = {
 	readonly ref: MediaRef;
 	readonly previewUrl: string;
 };
+
+const COMPOSER_URL_RE = /https?:\/\/[^\s<>()[\]{}"'`]+/i;
+
+function extractComposerUrl(text: string): string | null {
+	const match = COMPOSER_URL_RE.exec(text);
+	if (!match) return null;
+	const cleaned = match[0].replace(/[.,!?;:]+$/g, "");
+	try {
+		const parsed = new URL(cleaned);
+		return parsed.protocol === "http:" || parsed.protocol === "https:"
+			? parsed.toString()
+			: null;
+	} catch {
+		return null;
+	}
+}
 
 function findMentionQuery(
 	text: string,
@@ -75,6 +93,7 @@ export function Composer({
 		useFeed();
 	const submitAction = useAction(apiHeld);
 	const uploadAction = useAction(apiHeld);
+	const unfurlAction = useAction(apiHeld);
 
 	const [storedDraft, setStoredDraft] = usePageSlot(
 		FeedDraftSlot,
@@ -94,12 +113,22 @@ export function Composer({
 	const [caret, setCaret] = useState(0);
 	const [dragging, setDragging] = useState(false);
 	const [expanded, setExpanded] = useState(!compact);
+	const [linkPreview, setLinkPreview] = useState<{
+		readonly sourceUrl: string;
+		readonly attachment: LinkAttachment;
+	} | null>(null);
+	const [dismissedUrls, setDismissedUrls] = useState<ReadonlySet<string>>(
+		() => new Set(),
+	);
+	const [unfurlingUrl, setUnfurlingUrl] = useState<string | null>(null);
+	const unfurlSeq = useRef(0);
 	const dragDepthRef = useRef(0);
 	const isExpanded =
 		expanded ||
 		text.length > 0 ||
 		media.length > 0 ||
 		pollOpen ||
+		Boolean(linkPreview) ||
 		Boolean(quoteOf);
 
 	const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -269,6 +298,41 @@ export function Composer({
 		};
 	}, [pollOpen, pollQuestion, pollOptions, pollMulti]);
 
+	const detectedUrl = useMemo(() => extractComposerUrl(text), [text]);
+	const activePreview =
+		detectedUrl &&
+		!dismissedUrls.has(detectedUrl) &&
+		linkPreview?.sourceUrl === detectedUrl
+			? linkPreview
+			: null;
+	const showUnfurlLoading =
+		Boolean(detectedUrl) &&
+		!dismissedUrls.has(detectedUrl!) &&
+		!activePreview &&
+		unfurlingUrl === detectedUrl;
+
+	useEffect(() => {
+		if (!detectedUrl || dismissedUrls.has(detectedUrl)) return;
+		if (linkPreview?.sourceUrl === detectedUrl) return;
+		const seq = ++unfurlSeq.current;
+		const timer = window.setTimeout(() => {
+			setUnfurlingUrl(detectedUrl);
+			void unfurlAction
+				.overlap((ctx) => api.unfurl({ url: detectedUrl }, ctx))
+				.then((res) => {
+					if (unfurlSeq.current !== seq) return;
+					setUnfurlingUrl(null);
+					if (res.kind === "done" && res.value?.preview) {
+						setLinkPreview({
+							sourceUrl: detectedUrl,
+							attachment: res.value,
+						});
+					}
+				});
+		}, 350);
+		return () => window.clearTimeout(timer);
+	}, [api, detectedUrl, dismissedUrls, linkPreview?.sourceUrl, unfurlAction]);
+
 	const canSubmit =
 		!submitAction.pending &&
 		!uploadAction.pending &&
@@ -276,6 +340,7 @@ export function Composer({
 
 	const submit = async () => {
 		if (!canSubmit) return;
+		const skipUnfurl = Boolean(detectedUrl && dismissedUrls.has(detectedUrl));
 		const res = await submitAction.run((ctx) =>
 			api.compose(
 				{
@@ -285,6 +350,8 @@ export function Composer({
 					...(quoteOf ? { quoteOf: quoteOf.id } : {}),
 					...(media.length > 0 ? { media: media.map((m) => m.ref) } : {}),
 					...(builtPoll ? { poll: builtPoll } : {}),
+					...(activePreview ? { links: [activePreview.attachment] } : {}),
+					...(skipUnfurl ? { skipUnfurl: true } : {}),
 				},
 				ctx,
 			),
@@ -293,6 +360,9 @@ export function Composer({
 			for (const item of media) URL.revokeObjectURL(item.previewUrl);
 			setText("");
 			setMedia([]);
+			setLinkPreview(null);
+			setDismissedUrls(new Set());
+			setUnfurlingUrl(null);
 			setPollOpen(false);
 			setPollQuestion("");
 			setPollOptions(["", ""]);
@@ -406,6 +476,22 @@ export function Composer({
 						</button>
 					) : null}
 				</div>
+
+				{activePreview?.attachment.preview ? (
+					<LinkPreviewCard
+						onDismiss={() => {
+							setDismissedUrls((prev) => {
+								const next = new Set(prev);
+								next.add(activePreview.sourceUrl);
+								return next;
+							});
+							setLinkPreview(null);
+						}}
+						preview={activePreview.attachment.preview}
+					/>
+				) : showUnfurlLoading ? (
+					<div className={styles["unfurlLoading"]}>{t("loading")}</div>
+				) : null}
 
 				{media.length > 0 ? (
 					<div className={styles["mediaPreviews"]}>

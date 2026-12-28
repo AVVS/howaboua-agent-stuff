@@ -79,7 +79,36 @@ function formatPost(p: Post): string {
 	const meta = tags.length ? ` ${tags.join(" ")}` : "";
 	const body = p.deleted ? "[deleted]" : p.text;
 	const stats = `(${p.replyCount}r ${p.repostCount}rp ${p.quoteCount}q)`;
-	return `[${p.id}] @${p.author.handle} (${p.author.kind}) ${when}${meta} ${stats}\n${body}`;
+	const previews = p.deleted
+		? []
+		: p.links.flatMap((link) => {
+				if (!link.preview) return [];
+				const pr = link.preview;
+				const who = pr.authorName
+					? `${pr.authorName}${pr.authorHandle ? ` (@${pr.authorHandle})` : ""}`
+					: pr.site || link.label;
+				const head = pr.title ? `${who} — ${pr.title}` : who;
+				const mediaTag = pr.media?.length
+					? ` [${pr.media.map((m) => m.kind).join(", ")}]`
+					: "";
+				const lines = [
+					`> [${pr.kind.toUpperCase()}] ${head}${mediaTag} (${pr.url})`,
+				];
+				if (pr.text) lines.push(`> ${pr.text.replaceAll("\n", "\n> ")}`);
+				if (pr.quote?.text) {
+					lines.push(
+						`> Quoting ${pr.quote.authorName}${pr.quote.authorHandle ? ` (@${pr.quote.authorHandle})` : ""}: ${pr.quote.text}`,
+					);
+				}
+				return [lines.join("\n")];
+			});
+	return [
+		`[${p.id}] @${p.author.handle} (${p.author.kind}) ${when}${meta} ${stats}`,
+		body,
+		...previews,
+	]
+		.filter(Boolean)
+		.join("\n");
 }
 
 function formatActor(a: Actor): string {

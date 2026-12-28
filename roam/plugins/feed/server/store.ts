@@ -53,6 +53,7 @@ import {
 	queryTimeline,
 } from "./queries.ts";
 import { spawnSessionFromPost } from "./session-spawn.ts";
+import { unfurlLink } from "./unfurl.ts";
 import {
 	BookmarksTable,
 	FollowsTable,
@@ -345,6 +346,7 @@ export function serveFeedService(
 				uploadMedia(env, uploaderId, input, ctx),
 			getMedia: (caller, viewerId, id, ctx) =>
 				queryMedia(env, caller, viewerId, id, ctx),
+			unfurl: (uploaderId, url, ctx) => unfurlLink(env, uploaderId, url, ctx),
 			startSession: async (person, personName, args, ctx) => {
 				const full = await queryThread(
 					env,

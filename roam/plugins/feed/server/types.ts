@@ -14,6 +14,7 @@ import type { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import type {
 	Actor,
 	ComposeInput,
+	LinkAttachment,
 	MediaRef,
 	MuteItem,
 	Notification,
@@ -282,6 +283,11 @@ export interface FeedService {
 		id: string,
 		ctx: RoamContext,
 	): Promise<Uint8Array>;
+	unfurl(
+		uploaderId: string,
+		url: string,
+		ctx: RoamContext,
+	): Promise<LinkAttachment | null>;
 	startSession(
 		person: PersonId,
 		personName: string,

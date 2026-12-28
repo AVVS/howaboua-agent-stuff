@@ -185,6 +185,8 @@ export default defineFacet((host, self) => {
 					requireService().uploadMedia(viewerId, input, ctx),
 				getMedia: async ({ id }, ctx) =>
 					requireService().getMedia(caller, viewerId, id, ctx),
+				unfurl: async ({ url }, ctx) =>
+					requireService().unfurl(viewerId, url, ctx),
 				startSession: async (args, ctx) =>
 					requireService().startSession(person, name, args, ctx),
 			};

@@ -448,3 +448,11 @@
 	font: var(--semantic-typography-ui-secondary);
 	color: var(--semantic-color-text-secondary);
 }
+
+.unfurlLoading {
+	padding: 10px 14px;
+	border-radius: 12px;
+	border: 1px dashed var(--semantic-color-border-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+}

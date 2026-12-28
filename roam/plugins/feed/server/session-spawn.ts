@@ -49,7 +49,22 @@ function formatSeed(
 		lines.push("");
 		lines.push("Links:");
 		for (const link of post.links) {
-			lines.push(`- ${link.label}${link.url ? ` (${link.url})` : ""}`);
+			if (link.preview) {
+				const p = link.preview;
+				const who = p.authorName
+					? ` by ${p.authorName}${p.authorHandle ? ` (@${p.authorHandle})` : ""}`
+					: "";
+				const heading = p.title || p.site || link.label;
+				lines.push(`- ${heading}${who} (${p.url})`);
+				if (p.text) lines.push(`  > ${p.text.replaceAll("\n", "\n  > ")}`);
+				if (p.quote?.text) {
+					lines.push(
+						`  > Quoting ${p.quote.authorName}${p.quote.authorHandle ? ` (@${p.quote.authorHandle})` : ""}: ${p.quote.text}`,
+					);
+				}
+			} else {
+				lines.push(`- ${link.label}${link.url ? ` (${link.url})` : ""}`);
+			}
 		}
 	}
 	if (replies.length > 0) {

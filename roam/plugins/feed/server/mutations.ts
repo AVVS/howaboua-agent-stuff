@@ -29,6 +29,7 @@ import { allKnownActors, createNotification } from "./actors.ts";
 import { hydratePosts } from "./hydrate.ts";
 import { storeMediaFile } from "./media.ts";
 import { excerpt, extractMentions, extractTags } from "./parse.ts";
+import { extractFirstUrl, unfurlLink } from "./unfurl.ts";
 import {
 	FollowsTable,
 	MutesTable,
@@ -106,6 +107,23 @@ export async function composePost(
 	const mentionHandles = extractMentions(text);
 	const tags = extractTags(text);
 
+	// Auto-unfurl the first pasted URL when no preview was attached yet (covers quick submits, bots, and routines).
+	let links = [...(input.links ?? [])];
+	if (
+		!input.skipUnfurl &&
+		!links.some((link) => link.kind === "url" && link.preview)
+	) {
+		const url = extractFirstUrl(text);
+		if (url) {
+			const unfurled = await unfurlLink(env, author.id, url, ctx).catch(
+				() => null,
+			);
+			if (unfurled) {
+				links = [...links.filter((l) => l.url !== unfurled.url), unfurled];
+			}
+		}
+	}
+
 	const { row, parentAuthorId, quotedAuthorId } = await env.tx(async (tx) => {
 		let rootId = "";
 		let depth = 0;
@@ -162,7 +180,7 @@ export async function composePost(
 			mediaJson: JSON.stringify(input.media ?? []),
 			cardJson: input.card ? JSON.stringify(input.card) : "",
 			pollJson: input.poll ? JSON.stringify(input.poll) : "",
-			linksJson: JSON.stringify(input.links ?? []),
+			linksJson: JSON.stringify(links),
 			depth,
 			deleted: false,
 		};

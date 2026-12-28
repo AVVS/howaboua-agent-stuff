@@ -526,7 +526,7 @@ export async function queryMedia(
 		);
 		let allowed = false;
 		for (const p of posts) {
-			if (!p.mediaJson.includes(id)) continue;
+			if (!p.mediaJson.includes(id) && !p.linksJson.includes(id)) continue;
 			if (await access.canReadWorkspace(optWs(p.workspace))) {
 				allowed = true;
 				break;

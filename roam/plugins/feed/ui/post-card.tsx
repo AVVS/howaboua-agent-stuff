@@ -36,6 +36,7 @@ import {
 	RepostIcon,
 	SparkleIcon,
 } from "./icons.tsx";
+import { isBarePreviewUrl, LinkPreviewCards } from "./link-preview.tsx";
 import { LinksChips } from "./links-chips.tsx";
 import { MediaGrid } from "./media-grid.tsx";
 import { webMessages } from "./messages.ts";
@@ -333,6 +334,8 @@ export function PostCard({
 		</Menu.Root>
 	);
 
+	const hideBareUrl = isBarePreviewUrl(displayText, displayLinks);
+
 	const attachments = (
 		<div className={styles["interactiveLayer"]}>
 			<MediaGrid media={displayMedia} />
@@ -349,6 +352,8 @@ export function PostCard({
 			{displayCard ? <CardEmbed card={displayCard} postId={targetId} /> : null}
 
 			{post.quotedPost ? <QuotedEmbed summary={post.quotedPost} /> : null}
+
+			<LinkPreviewCards links={displayLinks} />
 
 			<LinksChips links={displayLinks} />
 
@@ -501,9 +506,11 @@ export function PostCard({
 						<div className={styles["headerEnd"]}>{moreMenu}</div>
 					</header>
 
-					<div className={styles["heroBody"]}>
-						<PostBody alwaysExpanded text={displayText} />
-					</div>
+					{!hideBareUrl && displayText ? (
+						<div className={styles["heroBody"]}>
+							<PostBody alwaysExpanded text={displayText} />
+						</div>
+					) : null}
 
 					{attachments}
 
@@ -608,7 +615,7 @@ export function PostCard({
 						<div className={styles["headerEnd"]}>{moreMenu}</div>
 					</header>
 
-					<PostBody text={displayText} />
+					{!hideBareUrl && displayText ? <PostBody text={displayText} /> : null}
 
 					{attachments}
 
