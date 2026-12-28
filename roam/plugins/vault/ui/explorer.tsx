@@ -1,30 +1,43 @@
 import {
 	AddIcon,
 	CalendarMonthIcon,
+	ChatBubbleIcon,
 	ChevronRightIcon,
 	DescriptionIcon,
 	ExpandMoreIcon,
 	FolderIcon,
 	FolderOpenIcon,
+	HomeIcon,
 	KeepIcon,
+	LanIcon,
+	LayersIcon,
 	RefreshIcon,
 	SearchIcon,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { useMemo, useState } from "react";
-import type { NoteSummary } from "../contract.ts";
+import type { NoteSummary, SpaceInfo } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { colorForSpace, colorForType } from "./colors.ts";
 import { useVault } from "./context.tsx";
 import styles from "./vault.module.css";
 
-type ExplorerTab = "files" | "tags" | "daily";
+type ExplorerTab = "places" | "tags" | "daily";
 
 interface FolderNode {
 	readonly name: string;
 	readonly fullPath: string;
 	readonly folders: FolderNode[];
 	readonly notes: NoteSummary[];
+}
+
+interface PlaceGroup {
+	readonly space: string;
+	readonly name: string;
+	readonly parentName: string | null;
+	readonly kind: SpaceInfo["kind"];
+	readonly notes: NoteSummary[];
+	readonly tree: FolderNode;
 }
 
 function buildFolderTree(notes: readonly NoteSummary[]): FolderNode {
@@ -69,6 +82,13 @@ function buildFolderTree(notes: readonly NoteSummary[]): FolderNode {
 	return root;
 }
 
+function PlaceIcon({ kind }: { readonly kind: SpaceInfo["kind"] }) {
+	if (kind === "global") return <HomeIcon />;
+	if (kind === "project") return <FolderIcon />;
+	if (kind === "session") return <ChatBubbleIcon />;
+	return <LayersIcon />;
+}
+
 export function VaultExplorer({
 	onPicked,
 }: {
@@ -77,6 +97,7 @@ export function VaultExplorer({
 	const { t } = useMessages(messages);
 	const {
 		overview,
+		spaceColors,
 		route,
 		spaceFilter,
 		setSpaceFilter,
@@ -92,7 +113,7 @@ export function VaultExplorer({
 		openQuickSwitcher,
 		refreshOverview,
 	} = useVault();
-	const [tab, setTab] = useState<ExplorerTab>("files");
+	const [tab, setTab] = useState<ExplorerTab>("places");
 	const [filterText, setFilterText] = useState("");
 	const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(
 		() => new Set(),
@@ -115,7 +136,7 @@ export function VaultExplorer({
 			}
 			if (q) {
 				const hay =
-					`${n.title} ${n.path} ${n.tags.join(" ")} ${n.aliases.join(" ")}`.toLowerCase();
+					`${n.title} ${n.spaceName} ${n.path} ${n.tags.join(" ")} ${n.aliases.join(" ")}`.toLowerCase();
 				if (!hay.includes(q)) return false;
 			}
 			return true;
@@ -140,13 +161,52 @@ export function VaultExplorer({
 		[filteredNotes],
 	);
 
-	const tree = useMemo(() => buildFolderTree(filteredNotes), [filteredNotes]);
+	const placeGroups = useMemo<PlaceGroup[]>(() => {
+		const byId = new Map<string, SpaceInfo>();
+		const order: string[] = [];
+		for (const sp of overview?.spaces ?? []) {
+			byId.set(sp.id, sp);
+			order.push(sp.id);
+		}
+		const bucket = new Map<string, NoteSummary[]>();
+		for (const note of filteredNotes) {
+			let list = bucket.get(note.space);
+			if (!list) {
+				list = [];
+				bucket.set(note.space, list);
+				if (!byId.has(note.space)) order.push(note.space);
+			}
+			list.push(note);
+		}
 
-	const toggleFolder = (path: string) => {
+		const groups: PlaceGroup[] = [];
+		for (const space of order) {
+			const notes = bucket.get(space);
+			if (!notes || notes.length === 0) continue;
+			const sp = byId.get(space);
+			const name = sp?.name ?? notes[0]?.spaceName ?? (space || "Global");
+			const parent = sp?.parentId ? byId.get(sp.parentId) : undefined;
+			const parentName =
+				parent && parent.name.trim().toLowerCase() !== name.trim().toLowerCase()
+					? parent.name
+					: null;
+			groups.push({
+				space,
+				name,
+				parentName,
+				kind: sp?.kind ?? (space ? "other" : "global"),
+				notes,
+				tree: buildFolderTree(notes),
+			});
+		}
+		return groups;
+	}, [filteredNotes, overview?.spaces]);
+
+	const toggleKey = (key: string) => {
 		setCollapsed((prev) => {
 			const next = new Set(prev);
-			if (next.has(path)) next.delete(path);
-			else next.add(path);
+			if (next.has(key)) next.delete(key);
+			else next.add(key);
 			return next;
 		});
 	};
@@ -156,15 +216,16 @@ export function VaultExplorer({
 		onPicked?.();
 	};
 
-	const renderFolder = (node: FolderNode, depth: number) => {
-		const isCollapsed = collapsed.has(node.fullPath);
+	const renderFolder = (space: string, node: FolderNode, depth: number) => {
+		const folderKey = `folder:${space}:${node.fullPath}`;
+		const isCollapsed = node.fullPath ? collapsed.has(folderKey) : false;
 		return (
-			<div key={node.fullPath || "root"}>
+			<div key={node.fullPath || `root:${space}`}>
 				{node.fullPath ? (
 					<button
 						aria-expanded={!isCollapsed}
 						className={styles["treeFolder"]}
-						onClick={() => toggleFolder(node.fullPath)}
+						onClick={() => toggleKey(folderKey)}
 						style={{ paddingInlineStart: `${8 + depth * 14}px` }}
 						type="button"
 					>
@@ -181,7 +242,7 @@ export function VaultExplorer({
 				{!isCollapsed ? (
 					<div>
 						{node.folders.map((child) =>
-							renderFolder(child, node.fullPath ? depth + 1 : depth),
+							renderFolder(space, child, node.fullPath ? depth + 1 : depth),
 						)}
 						{node.notes.map((note) => {
 							const active = note.id === activeNoteId;
@@ -204,15 +265,11 @@ export function VaultExplorer({
 										style={{
 											background: note.noteType
 												? colorForType(note.noteType)
-												: colorForSpace(note.space),
+												: colorForSpace(note.space, spaceColors),
 										}}
 									/>
 									<span className={styles["treeLabel"]}>{note.title}</span>
-									{spaceFilter === undefined && note.space ? (
-										<span className={styles["treeSpaceBadge"]}>
-											{note.spaceName}
-										</span>
-									) : degree > 0 ? (
+									{degree > 0 ? (
 										<span className={styles["treeCount"]}>{degree}</span>
 									) : null}
 								</button>
@@ -293,7 +350,7 @@ export function VaultExplorer({
 						>
 							<span
 								className={styles["spaceDot"]}
-								style={{ background: colorForSpace(sp.id) }}
+								style={{ background: colorForSpace(sp.id, spaceColors) }}
 							/>
 							<span className={styles["spacePillLabel"]}>{sp.name}</span>
 							<span className={styles["pillCount"]}>{sp.noteCount}</span>
@@ -325,7 +382,7 @@ export function VaultExplorer({
 				</div>
 
 				<div className={styles["explorerTabs"]} role="tablist">
-					{(["files", "tags", "daily"] as const).map((nextTab) => (
+					{(["places", "tags", "daily"] as const).map((nextTab) => (
 						<button
 							aria-selected={tab === nextTab}
 							className={styles["explorerTab"]}
@@ -365,7 +422,7 @@ export function VaultExplorer({
 			</div>
 
 			<div className={styles["explorerScroll"]}>
-				{tab === "files" ? (
+				{tab === "places" ? (
 					<>
 						{pinnedNotes.length > 0 ? (
 							<div className={styles["explorerSection"]}>
@@ -379,19 +436,25 @@ export function VaultExplorer({
 										data-active={note.id === activeNoteId ? "true" : undefined}
 										key={`pin-${note.id}`}
 										onClick={() => pickNote(note.id)}
+										title={`${note.spaceName} · ${note.path}`}
 										type="button"
 									>
 										<span
 											className={styles["noteDot"]}
-											style={{ background: colorForType(note.noteType) }}
+											style={{
+												background: colorForSpace(note.space, spaceColors),
+											}}
 										/>
 										<span className={styles["treeLabel"]}>{note.title}</span>
+										<span className={styles["treeCount"]}>
+											{note.spaceName}
+										</span>
 									</button>
 								))}
 							</div>
 						) : null}
 
-						{filteredNotes.length === 0 ? (
+						{placeGroups.length === 0 ? (
 							<div className={styles["explorerEmpty"]}>
 								<DescriptionIcon />
 								<span>{t("emptyVault")}</span>
@@ -404,7 +467,82 @@ export function VaultExplorer({
 								</button>
 							</div>
 						) : (
-							<div className={styles["treeRoot"]}>{renderFolder(tree, 0)}</div>
+							<div className={styles["treeRoot"]}>
+								{placeGroups.map((group) => {
+									const placeKey = `place:${group.space}`;
+									const isCollapsed = collapsed.has(placeKey);
+									const isFocused = spaceFilter === group.space;
+									return (
+										<div
+											className={styles["treePlaceGroup"]}
+											key={group.space || "__global"}
+										>
+											<div
+												className={styles["treePlaceRow"]}
+												data-active={isFocused ? "true" : undefined}
+											>
+												<button
+													aria-expanded={!isCollapsed}
+													className={styles["treePlaceToggle"]}
+													onClick={() => toggleKey(placeKey)}
+													type="button"
+												>
+													<span className={styles["treeChevron"]}>
+														{isCollapsed ? (
+															<ChevronRightIcon />
+														) : (
+															<ExpandMoreIcon />
+														)}
+													</span>
+													<span
+														className={styles["spaceDot"]}
+														style={{
+															background: colorForSpace(
+																group.space,
+																spaceColors,
+															),
+														}}
+													/>
+													<span className={styles["treeFolderIcon"]}>
+														<PlaceIcon kind={group.kind} />
+													</span>
+													<span className={styles["treeLabel"]}>
+														{group.parentName ? (
+															<span className={styles["treePlaceParent"]}>
+																{group.parentName} /{" "}
+															</span>
+														) : null}
+														{group.name}
+													</span>
+													<span className={styles["treeCount"]}>
+														{group.notes.length}
+													</span>
+												</button>
+												<button
+													aria-label={
+														isFocused ? t("showAllPlaces") : t("focusPlace")
+													}
+													className={styles["treePlaceFocusBtn"]}
+													data-active={isFocused ? "true" : undefined}
+													onClick={(e) => {
+														e.stopPropagation();
+														setSpaceFilter(isFocused ? undefined : group.space);
+													}}
+													title={
+														isFocused ? t("showAllPlaces") : t("focusPlace")
+													}
+													type="button"
+												>
+													<LanIcon />
+												</button>
+											</div>
+											{!isCollapsed
+												? renderFolder(group.space, group.tree, 1)
+												: null}
+										</div>
+									);
+								})}
+							</div>
 						)}
 					</>
 				) : null}

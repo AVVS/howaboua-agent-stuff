@@ -3,15 +3,15 @@
 
 const PALETTE = [
 	"var(--semantic-color-text-link)",
-	"var(--semantic-color-text-positive)",
-	"var(--semantic-color-text-information)",
-	"var(--semantic-color-text-negative)",
 	"var(--semantic-color-text-message-sender-1)",
 	"var(--semantic-color-text-message-sender-2)",
 	"var(--semantic-color-text-message-sender-3)",
 	"var(--semantic-color-text-message-sender-4)",
 	"var(--semantic-color-text-message-sender-5)",
 	"var(--semantic-color-text-message-sender-6)",
+	"var(--semantic-color-text-positive)",
+	"var(--semantic-color-text-negative)",
+	"var(--semantic-color-text-information)",
 ] as const;
 
 const TYPE_COLORS: Readonly<Record<string, string>> = {
@@ -47,8 +47,27 @@ export function colorForType(noteType: string): string {
 	return TYPE_COLORS[lowered] ?? colorForKey(lowered);
 }
 
-export function colorForSpace(space: string): string {
+/** Assigns distinct theme palette tokens across active Places so adjacent bots/projects don't collide. */
+export function buildSpaceColorMap(
+	spaceIds: readonly string[],
+): ReadonlyMap<string, string> {
+	const map = new Map<string, string>([["", PALETTE[0]]]);
+	let idx = 0;
+	for (const id of spaceIds) {
+		if (!id || map.has(id)) continue;
+		map.set(id, PALETTE[(idx % (PALETTE.length - 1)) + 1]!);
+		idx += 1;
+	}
+	return map;
+}
+
+export function colorForSpace(
+	space: string,
+	colorMap?: ReadonlyMap<string, string>,
+): string {
 	if (!space) return PALETTE[0];
+	const mapped = colorMap?.get(space);
+	if (mapped) return mapped;
 	return PALETTE[(hashKey(space) % (PALETTE.length - 1)) + 1]!;
 }
 

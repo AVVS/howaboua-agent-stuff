@@ -1,4 +1,4 @@
-// Interactive HTML5 Canvas force-directed Obsidian constellation graph (global, slice, and compact local modes).
+// Interactive HTML5 Canvas force-directed constellation graph organized around Roam Places.
 import {
 	AddIcon,
 	CalendarMonthIcon,
@@ -18,6 +18,7 @@ import {
 } from "react";
 import type { GraphData, GraphNode } from "../contract.ts";
 import {
+	buildSpaceColorMap,
 	colorForKey,
 	colorForSpace,
 	colorForType,
@@ -36,17 +37,45 @@ interface SimNode extends GraphNode {
 	radius: number;
 }
 
+interface SpaceAnchor {
+	readonly space: string;
+	readonly name: string;
+	readonly x: number;
+	readonly y: number;
+	readonly count: number;
+	readonly clusterR: number;
+}
+
+interface TerritoryHit {
+	readonly space: string;
+	readonly x1: number;
+	readonly y1: number;
+	readonly x2: number;
+	readonly y2: number;
+}
+
+interface Rect {
+	readonly x1: number;
+	readonly y1: number;
+	readonly x2: number;
+	readonly y2: number;
+}
+
 interface Camera {
 	x: number;
 	y: number;
 	zoom: number;
 }
 
-function nodeColor(node: GraphNode, mode: ColorMode): string {
+function nodeColor(
+	node: GraphNode,
+	mode: ColorMode,
+	spaceColors: ReadonlyMap<string, string>,
+): string {
 	if (node.ghost) return "var(--semantic-color-text-secondary)";
 	if (mode === "type") return colorForType(node.noteType);
 	if (mode === "tag") return colorForKey(node.tags[0] ?? "");
-	return colorForSpace(node.space);
+	return colorForSpace(node.space, spaceColors);
 }
 
 function radiusForNode(node: GraphNode, compact: boolean): number {
@@ -59,17 +88,67 @@ function radiusForNode(node: GraphNode, compact: boolean): number {
 	return base + growth + (node.pinned ? 2 : 0);
 }
 
+function buildSpaceAnchors(
+	nodes: readonly GraphNode[],
+	enabled: boolean,
+): ReadonlyMap<string, SpaceAnchor> {
+	const anchors = new Map<string, SpaceAnchor>();
+	if (!enabled) return anchors;
+
+	const counts = new Map<string, { name: string; count: number }>();
+	for (const node of nodes) {
+		if (node.ghost) continue;
+		const prev = counts.get(node.space);
+		if (prev) prev.count += 1;
+		else counts.set(node.space, { name: node.spaceName, count: 1 });
+	}
+	if (counts.size < 2) return anchors;
+
+	const ordered = [...counts.entries()].sort(
+		(a, b) => b[1].count - a[1].count || a[1].name.localeCompare(b[1].name),
+	);
+
+	const weights = ordered.map(([, info]) => Math.sqrt(info.count) + 0.6);
+	const totalWeight = weights.reduce((sum, w) => sum + w, 0);
+	const diameters = ordered.map(([, info]) =>
+		Math.max(96, Math.sqrt(info.count) * 44 + 54),
+	);
+	const sumDiam = diameters.reduce((sum, d) => sum + d, 0);
+	const ringRadius = Math.max(210, sumDiam / (2 * Math.PI));
+
+	let angle = -Math.PI / 2;
+	for (let i = 0; i < ordered.length; i++) {
+		const [space, info] = ordered[i]!;
+		const span = (weights[i]! / totalWeight) * Math.PI * 2;
+		const mid = angle + span / 2;
+		angle += span;
+		anchors.set(space, {
+			space,
+			name: info.name,
+			x: Math.cos(mid) * ringRadius,
+			y: Math.sin(mid) * ringRadius,
+			count: info.count,
+			clusterR: diameters[i]! / 2,
+		});
+	}
+	return anchors;
+}
+
 function seedSimNodes(
 	nodes: readonly GraphNode[],
 	prevMap: ReadonlyMap<string, SimNode>,
 	compact: boolean,
+	anchors: ReadonlyMap<string, SpaceAnchor>,
+	edges: readonly { source: string; target: string }[],
 ): SimNode[] {
 	const count = Math.max(1, nodes.length);
 	const spread = compact
 		? 110
 		: Math.min(520, Math.max(180, Math.sqrt(count) * 62));
 	const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-	return nodes.map((node, index) => {
+	const perSpaceIdx = new Map<string, number>();
+
+	const seeded = nodes.map((node, index) => {
 		const prev = prevMap.get(node.id);
 		if (prev) {
 			return {
@@ -81,6 +160,24 @@ function seedSimNodes(
 				radius: radiusForNode(node, compact),
 			};
 		}
+
+		const anchor = anchors.get(node.space);
+		if (!node.ghost && anchor) {
+			const i = perSpaceIdx.get(node.space) ?? 0;
+			perSpaceIdx.set(node.space, i + 1);
+			const localR =
+				anchor.clusterR * 0.72 * Math.sqrt((i + 0.5) / anchor.count);
+			const theta = i * goldenAngle;
+			return {
+				...node,
+				x: anchor.x + Math.cos(theta) * localR,
+				y: anchor.y + Math.sin(theta) * localR,
+				vx: 0,
+				vy: 0,
+				radius: radiusForNode(node, compact),
+			};
+		}
+
 		const r = spread * Math.sqrt((index + 0.5) / count);
 		const theta = index * goldenAngle;
 		return {
@@ -92,15 +189,56 @@ function seedSimNodes(
 			radius: radiusForNode(node, compact),
 		};
 	});
+
+	// Place newly seeded ghost nodes beside their linked real nodes so they fan out near their cluster.
+	if (anchors.size >= 2) {
+		const byId = new Map(seeded.map((n) => [n.id, n]));
+		const adj = new Map<string, SimNode[]>();
+		for (const edge of edges) {
+			const a = byId.get(edge.source);
+			const b = byId.get(edge.target);
+			if (!a || !b) continue;
+			if (a.ghost && !b.ghost) {
+				const list = adj.get(a.id) ?? [];
+				list.push(b);
+				adj.set(a.id, list);
+			} else if (b.ghost && !a.ghost) {
+				const list = adj.get(b.id) ?? [];
+				list.push(a);
+				adj.set(b.id, list);
+			}
+		}
+		for (let i = 0; i < seeded.length; i++) {
+			const node = seeded[i]!;
+			if (!node.ghost || prevMap.has(node.id)) continue;
+			const peers = adj.get(node.id);
+			if (!peers || peers.length === 0) continue;
+			let px = 0;
+			let py = 0;
+			for (const p of peers) {
+				px += p.x;
+				py += p.y;
+			}
+			px /= peers.length;
+			py /= peers.length;
+			const len = Math.hypot(px, py) || 1;
+			const jitterAngle = (i * goldenAngle) % (Math.PI * 2);
+			node.x = px + (px / len) * 28 + Math.cos(jitterAngle) * 32;
+			node.y = py + (py / len) * 28 + Math.sin(jitterAngle) * 32;
+		}
+	}
+
+	return seeded;
 }
 
 function stepSimulation(
 	nodes: SimNode[],
-	edges: readonly { source: string; target: string }[],
+	edges: readonly { source: string; target: string; crossSpace: boolean }[],
 	alpha: number,
 	repel: number,
 	linkDist: number,
 	pinnedId: string | null,
+	anchors: ReadonlyMap<string, SpaceAnchor>,
 ) {
 	const n = nodes.length;
 	if (n === 0) return;
@@ -122,7 +260,7 @@ function stepSimulation(
 			}
 			if (distSq > 420_000) continue;
 			const dist = Math.sqrt(distSq);
-			const minDist = a.radius + b.radius + 14;
+			const minDist = a.radius + b.radius + 16;
 			const force =
 				(repel * alpha) / Math.max(distSq, minDist * minDist * 0.45);
 			const fx = (dx / dist) * force;
@@ -139,6 +277,7 @@ function stepSimulation(
 	}
 
 	// Spring attraction along edges
+	const hasAnchors = anchors.size >= 2;
 	for (const edge of edges) {
 		const a = byId.get(edge.source);
 		const b = byId.get(edge.target);
@@ -146,8 +285,14 @@ function stepSimulation(
 		const dx = b.x - a.x;
 		const dy = b.y - a.y;
 		const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-		const desired = linkDist + (a.radius + b.radius) * 0.7;
-		const delta = (dist - desired) * 0.045 * alpha;
+		let desired =
+			(edge.crossSpace && hasAnchors ? linkDist * 1.45 : linkDist) +
+			(a.radius + b.radius) * 0.7;
+		if ((a.degree >= 6 || b.degree >= 6) && (a.ghost || b.ghost)) {
+			desired *= 1.22;
+		}
+		const stiffness = edge.crossSpace && hasAnchors ? 0.018 : 0.05;
+		const delta = (dist - desired) * stiffness * alpha;
 		const fx = (dx / dist) * delta;
 		const fy = (dy / dist) * delta;
 		if (a.id !== pinnedId) {
@@ -160,8 +305,7 @@ function stepSimulation(
 		}
 	}
 
-	// Center gravity + velocity damping
-	const gravity = 0.016 * alpha;
+	// Place-territory gravity (or gentle center gravity) + damping
 	const damping = 0.84;
 	for (const node of nodes) {
 		if (node.id === pinnedId) {
@@ -169,11 +313,57 @@ function stepSimulation(
 			node.vy = 0;
 			continue;
 		}
-		node.vx = (node.vx - node.x * gravity) * damping;
-		node.vy = (node.vy - node.y * gravity) * damping;
+		const anchor = !node.ghost ? anchors.get(node.space) : undefined;
+		if (anchor) {
+			const g = 0.032 * alpha;
+			node.vx = (node.vx + (anchor.x - node.x) * g) * damping;
+			node.vy = (node.vy + (anchor.y - node.y) * g) * damping;
+		} else {
+			const g = (node.ghost && hasAnchors ? 0.004 : 0.016) * alpha;
+			node.vx = (node.vx - node.x * g) * damping;
+			node.vy = (node.vy - node.y * g) * damping;
+		}
 		node.x += Math.max(-28, Math.min(28, node.vx));
 		node.y += Math.max(-28, Math.min(28, node.vy));
 	}
+}
+
+function overlapArea(a: Rect, b: Rect): number {
+	const ox = Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1);
+	if (ox <= 0) return 0;
+	const oy = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1);
+	if (oy <= 0) return 0;
+	return ox * oy;
+}
+
+function totalOverlap(rect: Rect, placed: readonly Rect[]): number {
+	let sum = 0;
+	for (const other of placed) {
+		sum += overlapArea(rect, other);
+	}
+	return sum;
+}
+
+function drawRoundedRect(
+	ctx: CanvasRenderingContext2D,
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	r: number,
+) {
+	const rad = Math.min(r, w / 2, h / 2);
+	ctx.beginPath();
+	ctx.moveTo(x + rad, y);
+	ctx.lineTo(x + w - rad, y);
+	ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+	ctx.lineTo(x + w, y + h - rad);
+	ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+	ctx.lineTo(x + rad, y + h);
+	ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+	ctx.lineTo(x, y + rad);
+	ctx.quadraticCurveTo(x, y, x + rad, y);
+	ctx.closePath();
 }
 
 export function GraphCanvas({
@@ -217,6 +407,7 @@ export function GraphCanvas({
 	const [loading, setLoading] = useState(true);
 	const [controlsOpen, setControlsOpen] = useState(false);
 	const [colorMode, setColorMode] = useState<ColorMode>("space");
+	const [groupByPlace, setGroupByPlace] = useState(true);
 	const [includeGhosts, setIncludeGhosts] = useState(true);
 	const [includeOrphans, setIncludeOrphans] = useState(true);
 	const [showLabels, setShowLabels] = useState(true);
@@ -229,6 +420,9 @@ export function GraphCanvas({
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
 	const simNodesRef = useRef<SimNode[]>([]);
 	const edgesRef = useRef<GraphData["edges"]>([]);
+	const anchorsRef = useRef<ReadonlyMap<string, SpaceAnchor>>(new Map());
+	const territoryHitsRef = useRef<TerritoryHit[]>([]);
+	const prevGroupByPlaceRef = useRef(groupByPlace);
 	const cameraRef = useRef<Camera>({ x: 0, y: 0, zoom: compact ? 0.92 : 1 });
 	const alphaRef = useRef(1);
 	const hoveredIdRef = useRef<string | null>(null);
@@ -250,6 +444,39 @@ export function GraphCanvas({
 			window.matchMedia("(prefers-reduced-motion: reduce)").matches,
 		[],
 	);
+
+	const ctxSpaceColors = vaultCtx?.spaceColors;
+	const spaceColors = useMemo<ReadonlyMap<string, string>>(() => {
+		if (ctxSpaceColors && ctxSpaceColors.size > 1) {
+			return ctxSpaceColors;
+		}
+		const counts = new Map<string, { name: string; count: number }>();
+		for (const node of data?.nodes ?? []) {
+			if (node.ghost) continue;
+			const prev = counts.get(node.space);
+			if (prev) prev.count += 1;
+			else counts.set(node.space, { name: node.spaceName, count: 1 });
+		}
+		const ordered = [...counts.entries()]
+			.sort(
+				(a, b) => b[1].count - a[1].count || a[1].name.localeCompare(b[1].name),
+			)
+			.map(([id]) => id);
+		return buildSpaceColorMap(ordered);
+	}, [ctxSpaceColors, data?.nodes]);
+
+	const spaceAnchors = useMemo(
+		() =>
+			buildSpaceAnchors(
+				data?.nodes ?? [],
+				groupByPlace && !compact && !centerNoteId,
+			),
+		[centerNoteId, compact, data?.nodes, groupByPlace],
+	);
+
+	useEffect(() => {
+		anchorsRef.current = spaceAnchors;
+	}, [spaceAnchors]);
 
 	// Fetch graph data whenever revision or filters change
 	useEffect(() => {
@@ -301,15 +528,17 @@ export function GraphCanvas({
 			drawRequestedRef.current = true;
 			return;
 		}
+		const hasTerritories = anchorsRef.current.size >= 2;
+		const padExtra = hasTerritories ? 48 : 0;
 		let minX = Infinity;
 		let maxX = -Infinity;
 		let minY = Infinity;
 		let maxY = -Infinity;
 		for (const node of nodes) {
-			minX = Math.min(minX, node.x - node.radius);
-			maxX = Math.max(maxX, node.x + node.radius);
-			minY = Math.min(minY, node.y - node.radius);
-			maxY = Math.max(maxY, node.y + node.radius);
+			minX = Math.min(minX, node.x - node.radius - padExtra);
+			maxX = Math.max(maxX, node.x + node.radius + padExtra);
+			minY = Math.min(minY, node.y - node.radius - padExtra);
+			maxY = Math.max(maxY, node.y + node.radius + padExtra);
 		}
 		const pad = compact ? 36 : 90;
 		const w = Math.max(1, canvas.clientWidth - pad * 2);
@@ -325,23 +554,50 @@ export function GraphCanvas({
 		drawRequestedRef.current = true;
 	}, [compact]);
 
-	// Re-seed physics when data updates
+	// Re-seed physics when data or grouping mode updates
 	useEffect(() => {
 		if (!data) return;
-		const prevMap = new Map(simNodesRef.current.map((n) => [n.id, n]));
-		const nextNodes = seedSimNodes(data.nodes, prevMap, compact);
+		const groupChanged = prevGroupByPlaceRef.current !== groupByPlace;
+		prevGroupByPlaceRef.current = groupByPlace;
+		const prevMap = groupChanged
+			? new Map<string, SimNode>()
+			: new Map(simNodesRef.current.map((n) => [n.id, n]));
+		const nextNodes = seedSimNodes(
+			data.nodes,
+			prevMap,
+			compact,
+			spaceAnchors,
+			data.edges,
+		);
 		simNodesRef.current = nextNodes;
 		edgesRef.current = data.edges;
-		// Pre-settle enough ticks so the constellation already looks crisp immediately
-		const preTicks = reducedMotion ? 160 : compact ? 65 : 55;
+		anchorsRef.current = spaceAnchors;
+		const preTicks = reducedMotion ? 180 : compact ? 65 : 75;
 		let a = 1;
 		for (let i = 0; i < preTicks; i++) {
-			stepSimulation(nextNodes, data.edges, a, repel, linkDist, null);
+			stepSimulation(
+				nextNodes,
+				data.edges,
+				a,
+				repel,
+				linkDist,
+				null,
+				spaceAnchors,
+			);
 			a *= 0.985;
 		}
-		alphaRef.current = reducedMotion ? 0 : 0.45;
+		alphaRef.current = reducedMotion ? 0 : 0.42;
 		fitToView();
-	}, [compact, data, fitToView, linkDist, reducedMotion, repel]);
+	}, [
+		compact,
+		data,
+		fitToView,
+		groupByPlace,
+		linkDist,
+		reducedMotion,
+		repel,
+		spaceAnchors,
+	]);
 
 	// Pause background simulation when off-screen via contentvisibilityautostatechange
 	useEffect(() => {
@@ -382,6 +638,7 @@ export function GraphCanvas({
 
 			const nodes = simNodesRef.current;
 			const edges = edgesRef.current;
+			const anchors = anchorsRef.current;
 
 			if (
 				!reducedMotion &&
@@ -394,6 +651,7 @@ export function GraphCanvas({
 					repel,
 					linkDist,
 					draggedIdRef.current,
+					anchors,
 				);
 				alphaRef.current *= 0.986;
 				drawRequestedRef.current = true;
@@ -420,6 +678,10 @@ export function GraphCanvas({
 				computed,
 				"var(--semantic-color-border-primary)",
 			);
+			const surfaceColor = resolveCssColor(
+				computed,
+				"var(--semantic-color-background-surface)",
+			);
 
 			ctx.clearRect(0, 0, rect.width, rect.height);
 
@@ -434,12 +696,25 @@ export function GraphCanvas({
 			for (const node of nodes) byId.set(node.id, node);
 
 			const hoveredId = hoveredIdRef.current;
+			const hoveredNode = hoveredId ? byId.get(hoveredId) : undefined;
 			const neighbors = new Set<string>();
+			const neighborSpaces = new Set<string>();
 			if (hoveredId) {
 				neighbors.add(hoveredId);
+				if (hoveredNode && !hoveredNode.ghost) {
+					neighborSpaces.add(hoveredNode.space);
+				}
 				for (const e of edges) {
-					if (e.source === hoveredId) neighbors.add(e.target);
-					if (e.target === hoveredId) neighbors.add(e.source);
+					if (e.source === hoveredId) {
+						neighbors.add(e.target);
+						const tgt = byId.get(e.target);
+						if (tgt && !tgt.ghost) neighborSpaces.add(tgt.space);
+					}
+					if (e.target === hoveredId) {
+						neighbors.add(e.source);
+						const src = byId.get(e.source);
+						if (src && !src.ghost) neighborSpaces.add(src.space);
+					}
 				}
 			}
 
@@ -450,12 +725,124 @@ export function GraphCanvas({
 					if (
 						node.label.toLowerCase().includes(q) ||
 						node.path.toLowerCase().includes(q) ||
+						node.spaceName.toLowerCase().includes(q) ||
 						node.tags.some((tg) => tg.includes(q))
 					) {
 						matchedIds.add(node.id);
 					}
 				}
 			}
+
+			// Draw labeled Place territory halos behind edges and nodes
+			const nextTerritoryHits: TerritoryHit[] = [];
+			if (anchors.size >= 2 && !compact && !centerNoteId) {
+				const bySpace = new Map<string, SimNode[]>();
+				for (const node of nodes) {
+					if (node.ghost) continue;
+					const list = bySpace.get(node.space);
+					if (list) list.push(node);
+					else bySpace.set(node.space, [node]);
+				}
+
+				const titleFont = Math.max(
+					10.5,
+					Math.min(14, 12.5 / Math.sqrt(cam.zoom)),
+				);
+				for (const [spaceId, list] of bySpace) {
+					const anchor = anchors.get(spaceId);
+					if (!anchor || list.length === 0) continue;
+					const sampleNodes =
+						list.length > 1
+							? list.filter((n) => n.id !== draggedIdRef.current)
+							: list;
+					let sx = 0;
+					let sy = 0;
+					for (const n of sampleNodes) {
+						sx += n.x;
+						sy += n.y;
+					}
+					const mcx = sx / sampleNodes.length;
+					const mcy = sy / sampleNodes.length;
+					let maxD = 0;
+					for (const n of sampleNodes) {
+						const d = Math.hypot(n.x - mcx, n.y - mcy) + n.radius;
+						if (d > maxD) maxD = d;
+					}
+					const r = Math.max(46, maxD + 26);
+					const accent = resolveCssColor(
+						computed,
+						colorForSpace(spaceId, spaceColors),
+						"var(--semantic-color-text-link)",
+					);
+					const isHoverSpace =
+						hoveredNode !== undefined &&
+						!hoveredNode.ghost &&
+						hoveredNode.space === spaceId;
+					const hasHoverNeighbor = neighborSpaces.has(spaceId);
+					const fillAlpha = isHoverSpace
+						? 0.09
+						: hoveredNode
+							? hasHoverNeighbor
+								? 0.055
+								: 0.02
+							: 0.055;
+					const ringAlpha = isHoverSpace
+						? 0.42
+						: hoveredNode
+							? hasHoverNeighbor
+								? 0.24
+								: 0.08
+							: 0.22;
+
+					ctx.save();
+					ctx.beginPath();
+					ctx.arc(mcx, mcy, r, 0, Math.PI * 2);
+					ctx.globalAlpha = fillAlpha;
+					ctx.fillStyle = accent;
+					ctx.fill();
+					ctx.globalAlpha = ringAlpha;
+					ctx.setLineDash([5 / cam.zoom, 5 / cam.zoom]);
+					ctx.strokeStyle = accent;
+					ctx.lineWidth = 1.25 / cam.zoom;
+					ctx.stroke();
+
+					// Territory label at the crown
+					ctx.setLineDash([]);
+					ctx.font = `600 ${titleFont}px system-ui, -apple-system, sans-serif`;
+					const labelText = anchor.name;
+					const countText = ` ${anchor.count}`;
+					const labelW = ctx.measureText(labelText).width;
+					ctx.font = `500 ${titleFont * 0.88}px system-ui, -apple-system, sans-serif`;
+					const countW = ctx.measureText(countText).width;
+					const totalW = labelW + countW;
+					const ly = mcy - r - 10 / cam.zoom;
+
+					ctx.textAlign = "left";
+					ctx.textBaseline = "bottom";
+					ctx.globalAlpha =
+						isHoverSpace || !hoveredNode ? 0.92 : hasHoverNeighbor ? 0.78 : 0.3;
+					ctx.font = `600 ${titleFont}px system-ui, -apple-system, sans-serif`;
+					ctx.fillStyle = accent;
+					ctx.fillText(labelText, mcx - totalW / 2, ly);
+					ctx.globalAlpha *= 0.7;
+					ctx.font = `500 ${titleFont * 0.88}px system-ui, -apple-system, sans-serif`;
+					ctx.fillStyle = mutedColor;
+					ctx.fillText(countText, mcx - totalW / 2 + labelW, ly);
+					ctx.restore();
+
+					if (vaultCtx) {
+						const padHit = 5 / cam.zoom;
+						nextTerritoryHits.push({
+							space: spaceId,
+							x1: mcx - totalW / 2 - padHit,
+							y1: ly - titleFont - padHit,
+							x2: mcx + totalW / 2 + padHit,
+							y2: ly + padHit,
+						});
+					}
+				}
+			}
+			territoryHitsRef.current = nextTerritoryHits;
 
 			// Draw edges
 			for (const edge of edges) {
@@ -479,7 +866,7 @@ export function GraphCanvas({
 				}
 				const edgeAccent = resolveCssColor(
 					computed,
-					nodeColor(a, colorMode),
+					nodeColor(a, colorMode, spaceColors),
 					"var(--semantic-color-text-link)",
 				);
 				ctx.strokeStyle = highlighted ? edgeAccent : borderColor;
@@ -519,7 +906,7 @@ export function GraphCanvas({
 					(hoveredId !== null && !isNeighbor) || (q.length > 0 && !isMatched);
 				const color = resolveCssColor(
 					computed,
-					nodeColor(node, colorMode),
+					nodeColor(node, colorMode, spaceColors),
 					"var(--semantic-color-text-link)",
 				);
 
@@ -531,7 +918,6 @@ export function GraphCanvas({
 				ctx.save();
 				ctx.globalAlpha = baseAlpha;
 
-				// Constellation glow aura for hubs, pinned notes, hovered, or center note
 				const shouldGlow =
 					!node.ghost &&
 					!dimmed &&
@@ -561,7 +947,6 @@ export function GraphCanvas({
 					ctx.restore();
 				}
 
-				// Node circle
 				ctx.beginPath();
 				ctx.arc(node.x, node.y, node.radius, 0, Math.PI * 2);
 				if (node.ghost) {
@@ -581,16 +966,16 @@ export function GraphCanvas({
 				ctx.restore();
 			}
 
-			// Draw labels on top so they stay legible
+			// Draw labels in priority order with collision nudging and Place hover badges
 			if (showLabels) {
 				const fontSize = Math.max(
 					9.5,
 					Math.min(13, 11.5 / Math.sqrt(cam.zoom)),
 				);
-				ctx.font = `500 ${fontSize}px system-ui, -apple-system, sans-serif`;
-				ctx.textAlign = "center";
-				ctx.textBaseline = "top";
+				const subFontSize = Math.max(8.5, fontSize * 0.84);
+				const placedBoxes: Rect[] = [];
 
+				const candidates: { node: SimNode; priority: number }[] = [];
 				for (const node of nodes) {
 					const isHovered = node.id === hoveredId;
 					const isNeighbor = hoveredId !== null && neighbors.has(node.id);
@@ -606,13 +991,196 @@ export function GraphCanvas({
 						(hoveredId !== null && !isNeighbor) || (q.length > 0 && !isMatched);
 					if (dimmed && !isHovered) continue;
 
-					ctx.save();
-					ctx.globalAlpha =
-						isHovered || isMatched ? 1 : node.ghost ? 0.65 : 0.88;
-					ctx.fillStyle = node.ghost ? mutedColor : textColor;
+					const priority = isHovered
+						? 0
+						: isMatched
+							? 1
+							: isNeighbor && !node.ghost
+								? 2
+								: isNeighbor
+									? 3
+									: 4;
+					candidates.push({ node, priority });
+				}
+				candidates.sort(
+					(a, b) => a.priority - b.priority || b.node.degree - a.node.degree,
+				);
+
+				for (const { node, priority } of candidates) {
+					const isHovered = node.id === hoveredId;
+					const isNeighbor = hoveredId !== null && neighbors.has(node.id);
+					const isMatched = q.length > 0 && matchedIds.has(node.id);
 					const label =
 						node.label.length > 28 ? `${node.label.slice(0, 27)}…` : node.label;
-					ctx.fillText(label, node.x, node.y + node.radius + 4 / cam.zoom);
+					const labelFont = `${isHovered ? 600 : 500} ${fontSize}px system-ui, -apple-system, sans-serif`;
+					ctx.font = labelFont;
+					const labelW = ctx.measureText(label).width;
+
+					if (isHovered) {
+						const gap = 5 / cam.zoom;
+						const labelY = node.y + node.radius + gap;
+						const badgeText = node.ghost
+							? "Unresolved · click to create"
+							: node.spaceName;
+						const accent = resolveCssColor(
+							computed,
+							node.ghost
+								? "var(--semantic-color-text-secondary)"
+								: colorForSpace(node.space, spaceColors),
+							"var(--semantic-color-text-link)",
+						);
+
+						ctx.save();
+						ctx.font = labelFont;
+						ctx.textAlign = "center";
+						ctx.textBaseline = "top";
+						ctx.globalAlpha = 1;
+						ctx.fillStyle = node.ghost ? mutedColor : textColor;
+						ctx.fillText(label, node.x, labelY);
+
+						// Place badge pill beneath hovered node label
+						const badgeFont = `600 ${subFontSize}px system-ui, -apple-system, sans-serif`;
+						ctx.font = badgeFont;
+						const textW = ctx.measureText(badgeText).width;
+						const dotR = node.ghost ? 0 : subFontSize * 0.28;
+						const dotGap = node.ghost ? 0 : 4.5 / cam.zoom;
+						const padX = 7 / cam.zoom;
+						const padY = 3 / cam.zoom;
+						const pillW =
+							textW + padX * 2 + (node.ghost ? 0 : dotR * 2 + dotGap);
+						const pillH = subFontSize + padY * 2;
+						const pillX = node.x - pillW / 2;
+						const pillY = labelY + fontSize + 3.5 / cam.zoom;
+
+						drawRoundedRect(ctx, pillX, pillY, pillW, pillH, pillH / 2);
+						ctx.globalAlpha = 0.94;
+						ctx.fillStyle = surfaceColor;
+						ctx.fill();
+						ctx.globalAlpha = node.ghost ? 0.1 : 0.16;
+						ctx.fillStyle = accent;
+						ctx.fill();
+						ctx.globalAlpha = node.ghost ? 0.35 : 0.55;
+						ctx.lineWidth = 1 / cam.zoom;
+						ctx.strokeStyle = accent;
+						ctx.stroke();
+
+						ctx.globalAlpha = 1;
+						let tx = pillX + padX;
+						if (!node.ghost) {
+							ctx.beginPath();
+							ctx.arc(tx + dotR, pillY + pillH / 2, dotR, 0, Math.PI * 2);
+							ctx.fillStyle = accent;
+							ctx.fill();
+							tx += dotR * 2 + dotGap;
+						}
+						ctx.font = badgeFont;
+						ctx.textAlign = "left";
+						ctx.textBaseline = "middle";
+						ctx.fillStyle = node.ghost ? mutedColor : textColor;
+						ctx.fillText(badgeText, tx, pillY + pillH / 2);
+						ctx.restore();
+
+						const x1 = Math.min(node.x - labelW / 2, pillX) - 2 / cam.zoom;
+						const x2 =
+							Math.max(node.x + labelW / 2, pillX + pillW) + 2 / cam.zoom;
+						placedBoxes.push({
+							x1,
+							y1: labelY - 1 / cam.zoom,
+							x2,
+							y2: pillY + pillH + 2 / cam.zoom,
+						});
+						continue;
+					}
+
+					const showCrossSpaceSub =
+						Boolean(hoveredNode) &&
+						isNeighbor &&
+						!node.ghost &&
+						hoveredNode !== undefined &&
+						!hoveredNode.ghost &&
+						node.space !== hoveredNode.space;
+					let subW = 0;
+					if (showCrossSpaceSub) {
+						ctx.font = `500 ${subFontSize}px system-ui, -apple-system, sans-serif`;
+						subW = ctx.measureText(node.spaceName).width;
+					}
+					const boxW = Math.max(labelW, subW) + 4 / cam.zoom;
+					const boxH =
+						fontSize +
+						(showCrossSpaceSub ? subFontSize + 2 / cam.zoom : 0) +
+						2 / cam.zoom;
+
+					const gap = 4 / cam.zoom;
+					const step = fontSize + 4 / cam.zoom;
+					const baseX = node.x;
+					const baseY = node.y + node.radius + gap;
+					const aboveY = node.y - node.radius - gap - boxH;
+					const offsets: { x: number; y: number }[] = [
+						{ x: baseX, y: baseY },
+						{ x: baseX, y: aboveY },
+						{ x: baseX, y: baseY + step },
+						{ x: baseX, y: aboveY - step },
+						{ x: baseX, y: baseY + step * 2 },
+						{ x: baseX, y: aboveY - step * 2 },
+					];
+					if (hoveredNode && isNeighbor) {
+						const vx = node.x - hoveredNode.x;
+						const vy = node.y - hoveredNode.y;
+						const vl = Math.hypot(vx, vy) || 1;
+						const push = Math.max(18, step * 1.4);
+						offsets.push(
+							{ x: baseX + (vx / vl) * push, y: baseY + (vy / vl) * push },
+							{
+								x: baseX + (vx / vl) * push * 1.6,
+								y: baseY + (vy / vl) * push * 1.6,
+							},
+						);
+					}
+
+					let chosenRect: Rect | null = null;
+					let bestX = baseX;
+					let bestY = baseY;
+					let bestScore = Infinity;
+
+					for (const cand of offsets) {
+						const r: Rect = {
+							x1: cand.x - boxW / 2,
+							y1: cand.y,
+							x2: cand.x + boxW / 2,
+							y2: cand.y + boxH,
+						};
+						const score = totalOverlap(r, placedBoxes);
+						if (score < bestScore) {
+							bestScore = score;
+							chosenRect = r;
+							bestX = cand.x;
+							bestY = cand.y;
+							if (score === 0) break;
+						}
+					}
+
+					if (!chosenRect) continue;
+					if (bestScore > 0 && priority >= 4) continue;
+
+					placedBoxes.push(chosenRect);
+					ctx.save();
+					ctx.globalAlpha = isMatched ? 1 : node.ghost ? 0.65 : 0.88;
+					ctx.textAlign = "center";
+					ctx.textBaseline = "top";
+					ctx.font = labelFont;
+					ctx.fillStyle = node.ghost ? mutedColor : textColor;
+					ctx.fillText(label, bestX, bestY);
+
+					if (showCrossSpaceSub) {
+						ctx.globalAlpha = 0.72;
+						ctx.font = `500 ${subFontSize}px system-ui, -apple-system, sans-serif`;
+						ctx.fillStyle = mutedColor;
+						ctx.fillText(
+							node.spaceName,
+							bestX,
+							bestY + fontSize + 1 / cam.zoom,
+						);
+					}
 					ctx.restore();
 				}
 			}
@@ -633,12 +1201,14 @@ export function GraphCanvas({
 		showArrows,
 		showLabels,
 		space,
+		spaceColors,
+		vaultCtx,
 	]);
 
 	// Redraw when visual options change
 	useEffect(() => {
 		drawRequestedRef.current = true;
-	}, [colorMode, highlightQuery, showArrows, showLabels]);
+	}, [colorMode, groupByPlace, highlightQuery, showArrows, showLabels]);
 
 	const screenToWorld = (clientX: number, clientY: number) => {
 		const canvas = canvasRef.current;
@@ -660,6 +1230,20 @@ export function GraphCanvas({
 			const dy = worldY - node.y;
 			const r = node.radius + hitPad;
 			if (dx * dx + dy * dy <= r * r) return node;
+		}
+		return null;
+	};
+
+	const hitTestTerritory = (worldX: number, worldY: number): string | null => {
+		for (const hit of territoryHitsRef.current) {
+			if (
+				worldX >= hit.x1 &&
+				worldX <= hit.x2 &&
+				worldY >= hit.y1 &&
+				worldY <= hit.y2
+			) {
+				return hit.space;
+			}
 		}
 		return null;
 	};
@@ -712,11 +1296,13 @@ export function GraphCanvas({
 		}
 		const hit = hitTestNode(world.x, world.y);
 		const nextHover = hit?.id ?? null;
+		const hitTerritory = nextHover ? null : hitTestTerritory(world.x, world.y);
+		if (canvasRef.current) {
+			canvasRef.current.style.cursor =
+				nextHover || hitTerritory !== null ? "pointer" : "grab";
+		}
 		if (nextHover !== hoveredIdRef.current) {
 			hoveredIdRef.current = nextHover;
-			if (canvasRef.current) {
-				canvasRef.current.style.cursor = nextHover ? "pointer" : "grab";
-			}
 			drawRequestedRef.current = true;
 		}
 	};
@@ -739,6 +1325,12 @@ export function GraphCanvas({
 						onOpenNote(node.id);
 					}
 				}
+			}
+		} else if (dist < 6 && vaultCtx) {
+			const world = screenToWorld(e.clientX, e.clientY);
+			const hitSpace = hitTestTerritory(world.x, world.y);
+			if (hitSpace !== null) {
+				vaultCtx.setSpaceFilter(hitSpace);
 			}
 		}
 		panningRef.current = null;
@@ -774,7 +1366,7 @@ export function GraphCanvas({
 		if (!data || compact) return [];
 		const map = new Map<
 			string,
-			{ label: string; color: string; count: number }
+			{ space: string; label: string; color: string; count: number }
 		>();
 		for (const node of data.nodes) {
 			if (node.ghost) continue;
@@ -794,10 +1386,17 @@ export function GraphCanvas({
 							: "untagged";
 			const prev = map.get(key);
 			if (prev) prev.count += 1;
-			else map.set(key, { label, color: nodeColor(node, colorMode), count: 1 });
+			else {
+				map.set(key, {
+					space: node.space,
+					label,
+					color: nodeColor(node, colorMode, spaceColors),
+					count: 1,
+				});
+			}
 		}
 		return [...map.values()].sort((a, b) => b.count - a.count).slice(0, 7);
-	}, [colorMode, compact, data]);
+	}, [colorMode, compact, data, spaceColors]);
 
 	const isEmpty = !loading && data && data.nodes.length === 0;
 
@@ -921,6 +1520,16 @@ export function GraphCanvas({
 								</div>
 							</div>
 
+							{!centerNoteId ? (
+								<label className={styles["controlCheck"]}>
+									<input
+										checked={groupByPlace}
+										onChange={(e) => setGroupByPlace(e.target.checked)}
+										type="checkbox"
+									/>
+									<span>Group by place</span>
+								</label>
+							) : null}
 							<label className={styles["controlCheck"]}>
 								<input
 									checked={includeGhosts}
@@ -1007,15 +1616,41 @@ export function GraphCanvas({
 					</div>
 					{legendItems.length > 0 ? (
 						<div className={styles["graphLegend"]}>
-							{legendItems.map((item) => (
-								<span className={styles["legendItem"]} key={item.label}>
-									<span
-										className={styles["legendDot"]}
-										style={{ background: item.color }}
-									/>
-									<span>{item.label}</span>
-								</span>
-							))}
+							{legendItems.map((item) => {
+								const clickable = colorMode === "space" && Boolean(vaultCtx);
+								const active =
+									clickable && vaultCtx?.spaceFilter === item.space;
+								if (clickable) {
+									return (
+										<button
+											className={styles["legendItemBtn"]}
+											data-active={active ? "true" : undefined}
+											key={item.space || item.label}
+											onClick={() =>
+												vaultCtx?.setSpaceFilter(
+													active ? undefined : item.space,
+												)
+											}
+											type="button"
+										>
+											<span
+												className={styles["legendDot"]}
+												style={{ background: item.color }}
+											/>
+											<span>{item.label}</span>
+										</button>
+									);
+								}
+								return (
+									<span className={styles["legendItem"]} key={item.label}>
+										<span
+											className={styles["legendDot"]}
+											style={{ background: item.color }}
+										/>
+										<span>{item.label}</span>
+									</span>
+								);
+							})}
 						</div>
 					) : null}
 				</div>

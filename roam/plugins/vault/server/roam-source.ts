@@ -37,6 +37,7 @@ export interface DiscoveredWorkspace {
 	readonly name: string;
 	readonly kind: SpaceInfo["kind"];
 	readonly leaf: boolean;
+	readonly parentSpace?: string;
 }
 
 export interface DiscoveredSnapshot {
@@ -123,8 +124,8 @@ async function discoverWorkspaces(
 			},
 		];
 
-		const queue: { id: WorkspaceId; depth: number }[] = [
-			{ id: piId, depth: 0 },
+		const queue: { id: WorkspaceId; space: string; depth: number }[] = [
+			{ id: piId, space: "", depth: 0 },
 		];
 
 		while (queue.length > 0 && workspaces.length < MAX_WORKSPACES) {
@@ -163,10 +164,15 @@ async function discoverWorkspaces(
 						name: child.name || child.workspace,
 						kind: workspaceKindToSpaceKind(child.kind),
 						leaf: child.leaf,
+						...(current.space ? { parentSpace: current.space } : {}),
 					});
 				}
 				if (!child.leaf && workspaces.length < MAX_WORKSPACES) {
-					queue.push({ id: child.workspace, depth: current.depth + 1 });
+					queue.push({
+						id: child.workspace,
+						space: child.workspace,
+						depth: current.depth + 1,
+					});
 				}
 			}
 		}

@@ -10,6 +10,7 @@ import {
 	useState,
 } from "react";
 import type { NoteDetail, OverviewResult, VaultApi } from "../contract.ts";
+import { buildSpaceColorMap } from "./colors.ts";
 import type { VaultRoute } from "./route.ts";
 
 export const VAULT_READ = ["revision"] as const;
@@ -37,6 +38,7 @@ export interface VaultContextValue {
 	readonly typeFilter: string | undefined;
 	readonly setTypeFilter: (type: string | undefined) => void;
 	readonly overview: OverviewResult | null;
+	readonly spaceColors: ReadonlyMap<string, string>;
 	readonly loadingOverview: boolean;
 	readonly overviewError: string | null;
 	readonly refreshOverview: () => void;
@@ -142,6 +144,10 @@ export function VaultProvider({
 	]);
 
 	const defaultWriteSpace = spaceFilter ?? initialSpace ?? "";
+	const spaceColors = useMemo(
+		() => buildSpaceColorMap((overview?.spaces ?? []).map((s) => s.id)),
+		[overview?.spaces],
+	);
 
 	const openNote = useCallback(
 		(noteId: string, anchor?: string) => {
@@ -237,6 +243,7 @@ export function VaultProvider({
 			typeFilter,
 			setTypeFilter,
 			overview,
+			spaceColors,
 			loadingOverview,
 			overviewError,
 			refreshOverview,
@@ -264,6 +271,7 @@ export function VaultProvider({
 			openOrCreateLink,
 			openTodayDaily,
 			overview,
+			spaceColors,
 			overviewError,
 			pendingAnchor,
 			refreshOverview,

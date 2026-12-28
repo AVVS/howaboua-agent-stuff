@@ -45,6 +45,7 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 	const {
 		api,
 		revision,
+		spaceColors,
 		go,
 		openNote,
 		pendingAnchor,
@@ -281,12 +282,12 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 						<span
 							className={styles["spaceTag"]}
 							style={{
-								borderColor: colorForSpace(note.space),
+								borderColor: colorForSpace(note.space, spaceColors),
 							}}
 						>
 							<span
 								className={styles["spaceDot"]}
-								style={{ background: colorForSpace(note.space) }}
+								style={{ background: colorForSpace(note.space, spaceColors) }}
 							/>
 							{note.spaceName}
 						</span>

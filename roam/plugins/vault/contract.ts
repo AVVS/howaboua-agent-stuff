@@ -103,6 +103,7 @@ export const SpaceInfo = obj({
 	name: str(),
 	kind: oneOf("global", "project", "session", "other"),
 	noteCount: int({ min: 0 }),
+	parentId: opt(str()),
 });
 export type SpaceInfo = Static<typeof SpaceInfo>;
 

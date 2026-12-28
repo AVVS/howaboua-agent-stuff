@@ -31,7 +31,7 @@ import {
 } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { VaultApp } from "../plugin.ts";
-import { colorForSpace, colorForType } from "./colors.ts";
+import { buildSpaceColorMap, colorForSpace, colorForType } from "./colors.ts";
 import { VAULT_READ } from "./context.tsx";
 import { GraphCanvas } from "./graph-view.tsx";
 import {
@@ -174,6 +174,11 @@ function VaultPaneInner({
 			cancelled = true;
 		};
 	}, [activeNoteId, apiHeld, overlap, revision]);
+
+	const spaceColors = useMemo(
+		() => buildSpaceColorMap((overview?.spaces ?? []).map((s) => s.id)),
+		[overview?.spaces],
+	);
 
 	const filteredNotes = useMemo(() => {
 		const notes = overview?.notes ?? [];
@@ -510,7 +515,7 @@ function VaultPaneInner({
 										style={{
 											background: n.noteType
 												? colorForType(n.noteType)
-												: colorForSpace(n.space),
+												: colorForSpace(n.space, spaceColors),
 										}}
 									/>
 									<div className={styles["sideRowText"]}>

@@ -626,6 +626,7 @@ export function serveVaultService(
 							name: ws?.name ?? (id || "Global"),
 							kind: ws?.kind ?? (id ? "other" : "global"),
 							noteCount,
+							...(ws?.parentSpace ? { parentId: ws.parentSpace } : {}),
 						};
 					})
 					.sort((a, b) => {

@@ -119,7 +119,7 @@ export function QuickSwitcherModal({
 }
 
 function QuickSwitcherInner({ onClose }: { readonly onClose: () => void }) {
-	const { api, openNote, openOrCreateLink } = useVault();
+	const { api, spaceColors, openNote, openOrCreateLink } = useVault();
 	const { overlap } = useAction(api);
 	const [query, setQuery] = useState("");
 	const [hits, setHits] = useState<SearchHit[]>([]);
@@ -218,7 +218,9 @@ function QuickSwitcherInner({ onClose }: { readonly onClose: () => void }) {
 								<span className={styles["switcherMeta"]}>
 									<span
 										className={styles["spaceDot"]}
-										style={{ background: colorForSpace(hit.note.space) }}
+										style={{
+											background: colorForSpace(hit.note.space, spaceColors),
+										}}
 									/>
 									{hit.note.spaceName} · {hit.note.path}
 								</span>
