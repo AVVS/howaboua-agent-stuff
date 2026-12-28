@@ -15,6 +15,7 @@ import {
 	nullable,
 	obj,
 	oneOf,
+	opt,
 	str,
 	viewer,
 } from "@earendil-works/pi-roam/v1";
@@ -151,7 +152,17 @@ export const PccSettingsKind = pccPlugin.thing("settings", {
 			atLeast: editor,
 		},
 	},
-	input: obj({}),
+	input: obj({
+		viewImageFallback: opt(bool()),
+		imageDescriptionModel: opt(str()),
+		autoReasoning: opt(bool()),
+		timeReminderMinutes: opt(int()),
+		modelScope: opt(ModelScopeSchema),
+		modelOverrides: opt(ModelOverridesSchema),
+		cells: opt(bool()),
+		notebook: opt(bool()),
+		allowShell: opt(bool()),
+	}),
 	seed: { name: "PCC", input: {} },
 });
 

@@ -6,12 +6,16 @@
 import {
 	agentKind,
 	agentTool,
+	bool,
 	type Context,
 	contribute,
 	defineFacet,
 	described,
+	int,
 	keyedEntries,
 	type JsonValue,
+	map,
+	nullable,
 	obj,
 	oneOf,
 	str,
@@ -40,6 +44,7 @@ import {
 import {
 	againAll,
 	againWhen,
+	answered,
 	defineTool,
 	type HarnessPart,
 	HarnessPlugins,
@@ -66,7 +71,7 @@ import {
 	PccSettingsKind,
 	TimeReminderEntry,
 	ToolCatalogue,
-	type ToolExposure,
+	ToolExposure,
 } from "./contract.ts";
 import { patchEnvironment } from "./patch-environment.ts";
 import { executePatch } from "./shared/patch/executor.ts";
@@ -75,6 +80,8 @@ import { createViewMediaTool } from "./media/media.ts";
 import {
 	isAutoReasoningSupported,
 	isModelInScope,
+	MODEL_SCOPE_MODES,
+	modelOverrideKey,
 	type ModelScopeMode,
 } from "./model-scope.ts";
 import {
@@ -126,6 +133,22 @@ function patchDetails({ changes, exact }: PatchOutcome) {
 
 const reasoningParameters = obj({
 	level: oneOf(...AUTO_REASONING_TARGET_LEVELS),
+});
+
+const STATUS_TOOL = agentTool(PccSettingsKind.name, "status");
+const StatusOutput = obj({
+	cells: bool(),
+	notebook: bool(),
+	allowShell: bool(),
+	modelScope: oneOf(...MODEL_SCOPE_MODES),
+	modelOverrides: map(bool()),
+	autoReasoning: bool(),
+	timeReminderMinutes: int(),
+	viewImageFallback: bool(),
+	imageDescriptionModel: str(),
+	toolExposure: ToolExposure,
+	currentModelInScope: bool(),
+	currentModelKey: nullable(str()),
 });
 
 const OUT_OF_SCOPE_PATCH_MESSAGE =
@@ -692,7 +715,37 @@ export default defineFacet((host, self) => {
 				persistentMode.again,
 			);
 
-			const tools: HarnessTool[] = [];
+			const tools: HarnessTool[] = [
+				defineTool({
+					name: STATUS_TOOL,
+					description:
+						"Inspect active PCC settings (cells, notebook, shell, model scope/overrides, auto reasoning, time reminder, image fallback, tool exposure) and whether the current model is in scope.",
+					parameters: obj({}),
+					structuredOutputSchema: StatusOutput,
+					replay: "safe",
+					execute: async (_args, api, context) => {
+						const agent = await api.agent(context);
+						const ref = agent.model;
+						const model = ref
+							? api.models.getModel(ref.provider, ref.modelId)
+							: undefined;
+						return answered({
+							cells,
+							notebook: activeConfig.notebook,
+							allowShell: activeConfig.allowShell,
+							modelScope: activeConfig.modelScope,
+							modelOverrides: { ...activeConfig.modelOverrides },
+							autoReasoning: activeConfig.autoReasoning,
+							timeReminderMinutes: activeConfig.timeReminderMinutes,
+							viewImageFallback: activeConfig.viewImageFallback,
+							imageDescriptionModel: activeConfig.imageDescriptionModel,
+							toolExposure: { ...activeConfig.toolExposure },
+							currentModelInScope: inScope(agent, model?.api),
+							currentModelKey: modelOverrideKey(ref, getProviderType),
+						});
+					},
+				}),
+			];
 			tools.push(
 				defineTool({
 					name: agentTool(PccSettingsKind.name, "apply_patch"),

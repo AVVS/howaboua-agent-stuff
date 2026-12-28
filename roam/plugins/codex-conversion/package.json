@@ -26,6 +26,7 @@
     "*.ts",
     "*.tsx",
     "catalog",
+    "docs",
     "media",
     "notebook",
     "runtime",

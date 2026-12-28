@@ -42,7 +42,11 @@ import {
 } from "../shared/media/files.ts";
 import { inspectRecording } from "../shared/media/recording.ts";
 import { mediaEnvironment } from "./environment.ts";
-import { isModelInScope, type ModelScopeMode } from "../model-scope.ts";
+import {
+	isModelInScope,
+	modelOverrideKey,
+	type ModelScopeMode,
+} from "../model-scope.ts";
 
 const mediaParameters = obj({
 	path: str(),
@@ -58,8 +62,11 @@ const mediaParameters = obj({
 	modalities: opt(arr(oneOf("frames", "audio"))),
 });
 
-const OUT_OF_SCOPE_MEDIA_MESSAGE =
-	"You can’t use view_media on this model. The user can allow it under PCC model scope.";
+function outOfScopeMediaMessage(modelKey: string | null): string {
+	return modelKey
+		? `You can’t use view_media on this model (${modelKey}). Request an override via pi__things__workspace__request({ kind: "howaboua.pcc.settings", prefill: { input: { modelOverrides: { ${JSON.stringify(modelKey)}: true } } } }) for human approval.`
+		: 'You can’t use view_media on this model. Request an override via pi__things__workspace__request({ kind: "howaboua.pcc.settings" }) for human approval.';
+}
 
 export interface MediaToolOptions {
 	readonly presentations: () => ToolPresentations;
@@ -142,7 +149,11 @@ export function createViewMediaTool(options: MediaToolOptions): HarnessTool {
 					config.modelOverrides,
 				)
 			) {
-				throw new Error(OUT_OF_SCOPE_MEDIA_MESSAGE);
+				throw new Error(
+					outOfScopeMediaMessage(
+						modelOverrideKey(agent.model, options.getProviderType),
+					),
+				);
 			}
 			if (!api.env)
 				throw new Error("view_media requires an execution environment");
@@ -181,7 +192,7 @@ export function createViewMediaTool(options: MediaToolOptions): HarnessTool {
 				media.kind === "image" && model && !model.input.includes("image");
 			if (needsDescription && !config.viewImageFallback)
 				throw new Error(
-					"You can’t view images. Tell the user to turn on Image description fallback in PCC settings or switch models.",
+					'You can’t view images on this model. Request an override via pi__things__workspace__request({ kind: "howaboua.pcc.settings", prefill: { input: { viewImageFallback: true } } }) for human approval, or switch to a vision-capable model.',
 				);
 			const vision =
 				needsDescription && slash > 0
@@ -192,7 +203,7 @@ export function createViewMediaTool(options: MediaToolOptions): HarnessTool {
 					: undefined;
 			if (needsDescription && !isImageDescriptionModel(vision))
 				throw new Error(
-					"You can’t view images. Tell the user to choose an Image description model that supports images in PCC settings.",
+					'You can’t view images because no vision-capable imageDescriptionModel is configured. Request an override via pi__things__workspace__request({ kind: "howaboua.pcc.settings", prefill: { input: { viewImageFallback: true } } }) so a person can pick a vision-capable imageDescriptionModel, or switch to a vision-capable model.',
 				);
 			const limits = imageLimits(vision ?? model);
 			const prepare = async (

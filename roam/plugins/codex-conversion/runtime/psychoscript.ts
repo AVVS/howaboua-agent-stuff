@@ -67,6 +67,7 @@ import { bindingStatus } from "./binding-status.ts";
 import {
 	isAutoReasoningSupported,
 	isModelInScope,
+	modelOverrideKey,
 	type ModelScopeMode,
 } from "../model-scope.ts";
 import { PsychoscriptStore } from "./psychoscript-store.ts";
@@ -114,8 +115,11 @@ export interface PsychoscriptController {
 	tools(): HarnessTool[];
 }
 
-const OUT_OF_SCOPE_MESSAGE =
-	"You can’t run code on this model. The user can allow it under PCC model scope.";
+function outOfScopeMessage(modelKey: string | null): string {
+	return modelKey
+		? `You can’t run code on this model (${modelKey}). Request an override via pi__things__workspace__request({ kind: "howaboua.pcc.settings", prefill: { input: { modelOverrides: { ${JSON.stringify(modelKey)}: true } } } }) for human approval.`
+		: 'You can’t run code on this model. Request an override via pi__things__workspace__request({ kind: "howaboua.pcc.settings" }) for human approval.';
+}
 
 type ProviderLookup = {
 	getProviderType: (id: string) => string | undefined;
@@ -152,7 +156,9 @@ async function assertInScope(
 			config.modelOverrides,
 		)
 	) {
-		throw new Error(OUT_OF_SCOPE_MESSAGE);
+		throw new Error(
+			outOfScopeMessage(modelOverrideKey(agent.model, getProviderType)),
+		);
 	}
 	const id = model?.id ?? agent.model?.modelId ?? "";
 

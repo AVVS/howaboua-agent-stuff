@@ -7,6 +7,7 @@
 - Another agent can send `/persistent <task>` to use Persistent for one turn, even in a reply. Your chat's Persistent setting stays as you left it.
 - Other Roam plugins can read and switch Persistent mode when PCC offers it. Thanks @PurpleMyst.
 - Cells now warn the agent when a tool returned only part of its text.
+- Agents can inspect active PCC settings (`status`) and guide you to a prefilled Make request when image fallback or model scope blocks a call.
 
 **CHANGES**
 
