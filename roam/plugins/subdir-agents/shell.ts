@@ -4,10 +4,10 @@ import { searchResultPaths } from "./shared/search-results.ts";
 import { resolveWritten, shellDiscovery } from "./shared/shell-commands.ts";
 
 export function bashTargets(cmd: string, cwd: string, output: string) {
-	const { targets, searchBase } = shellDiscovery(cmd, cwd);
-	if (searchBase)
-		for (const path of searchResultPaths(output))
-			targets.add(resolveWritten(searchBase, path)!);
+	const { targets, search } = shellDiscovery(cmd, cwd);
+	if (search)
+		for (const path of searchResultPaths(output, search))
+			targets.add(resolveWritten(search.base, path)!);
 	return targets;
 }
 

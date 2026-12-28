@@ -18,7 +18,7 @@ import {
 } from "./subdir/details.js";
 import { resolvePath } from "./subdir/paths.js";
 import { searchResultPaths } from "../shared/search-results.ts";
-import { shellDiscovery } from "../shared/shell-commands.ts";
+import { shellDiscovery, type SearchOutput } from "../shared/shell-commands.ts";
 import {
 	codeModeDiscoveryEvents,
 	type DiscoveryEvent,
@@ -91,12 +91,14 @@ export function registerSubdirContextAutoload(pi: ExtensionAPI): void {
 				? event.input["command"]
 				: event.input["cmd"];
 		if (typeof command !== "string") return [];
-		const { targets, searchBase } = shellDiscovery(command, eventCwd);
+		const { targets, search } = shellDiscovery(command, eventCwd);
 		const paths = Array.from(targets, (target) =>
 			resolvePath(target, eventCwd),
 		).filter(fs.existsSync);
-		if (searchBase)
-			paths.push(...pathsFromToolText(event.content, searchBase, knownFiles));
+		if (search)
+			paths.push(
+				...pathsFromToolText(event.content, search.base, knownFiles, search),
+			);
 		return paths;
 	}
 
@@ -104,11 +106,12 @@ export function registerSubdirContextAutoload(pi: ExtensionAPI): void {
 		content: Array<{ type: string; text?: string }>,
 		base: string,
 		knownFiles?: Set<string>,
+		search?: SearchOutput,
 	): string[] {
 		const results: string[] = [];
 		for (const item of content) {
 			if (item.type !== "text" || !item.text) continue;
-			for (const candidate of searchResultPaths(item.text)) {
+			for (const candidate of searchResultPaths(item.text, search)) {
 				const resolved = resolvePath(candidate, base);
 				try {
 					if (!fs.statSync(resolved).isFile()) continue;

@@ -15,11 +15,11 @@ export async function searchFolders(
 	env: ExecutionEnv,
 	context: Context,
 ) {
-	const { searchBase } = shellDiscovery(cmd, base);
-	if (!searchBase) return [];
+	const { search } = shellDiscovery(cmd, base);
+	if (!search) return [];
 	const folders = await Promise.all(
-		searchResultPaths(output).map(async (path) => {
-			const file = resolveWritten(searchBase, path)!;
+		searchResultPaths(output, search).map(async (path) => {
+			const file = resolveWritten(search.base, path)!;
 			const info = await env.fileInfo(file, context);
 			return info.ok && info.value.kind !== "directory"
 				? file.slice(0, Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")))

@@ -1,5 +1,11 @@
 import { shellCommands, type Word } from "./shell-words.ts";
 
+export type SearchOutput = {
+	base: string;
+	listing: boolean;
+	prefix: string | undefined;
+};
+
 const discovery = new Set([
 	"cat",
 	"ls",
@@ -116,6 +122,10 @@ function writtenPath({ text, literal }: Word) {
 function operands(name: string, words: Word[], git: boolean) {
 	const search = name === "rg" || name === "grep";
 	let contentSearch = search;
+	let listing = false;
+	let filenames = git;
+	let recursive = name === "rg";
+	let noFilename = false;
 	let pattern = search || name === "sed" || name === "fd";
 	let options = true;
 	const paths: string[] = [];
@@ -136,8 +146,16 @@ function operands(name: string, words: Word[], git: boolean) {
 				contentSearch = false;
 				continue;
 			}
-			if (isFlag(name, word, git) || (search && /^-[ABCm]\d+$/.test(word)))
+			if (isFlag(name, word, git) || (search && /^-[ABCm]\d+$/.test(word))) {
+				if (search && word === "--files-with-matches") listing = true;
+				if (search && /^-[a-zA-Z0]+$/.test(word) && !/^-[gtT]/.test(word)) {
+					listing ||= word.includes("l");
+					filenames ||= word.includes("H");
+					noFilename ||= word.includes("h");
+					recursive ||= /[rR]/.test(word);
+				}
 				continue;
+			}
 			const option = word.startsWith("--") ? word.split("=", 1)[0]! : word;
 			if (
 				(search || name === "sed") &&
@@ -155,23 +173,39 @@ function operands(name: string, words: Word[], git: boolean) {
 		}
 		if (pattern) pattern = false;
 		else {
+			if (!listing && (!words[i]!.literal || word === "-"))
+				contentSearch = false;
 			const path = writtenPath(words[i]!);
 			if (path && path !== "-") paths.push(path);
 		}
 	}
-	if (!pattern) return { paths, contentSearch };
+	if (pattern) return;
+	// A single operand might be a file (no filename printed) or a tree.
+	// Only a tree can have results below that operand.
+	const prefix =
+		!listing && !filenames && paths.length === 1 ? paths[0] : undefined;
+	const infer =
+		contentSearch &&
+		(listing || (!noFilename && (filenames || recursive || paths.length > 1)));
+	return { paths, infer, listing, prefix };
 }
 
-// These keep or cut whole lines, so a result still starts with its path.
-const lineFilters = new Set([
-	"head",
-	"tail",
-	"sort",
-	"uniq",
-	"grep",
-	"rg",
-	"cut",
-]);
+// Only accept filters that preserve the start of each result line.
+function lineFilter(name: string, words: Word[]) {
+	if (!words.every((word) => word.literal)) return false;
+	const args = words.map((word) => word.text);
+	if (name === "head" || name === "tail")
+		return !args.length || /^-(?:n ?)?\d+$/.test(args.join(" "));
+	if (name === "sort" || name === "uniq")
+		return args.every((arg) => /^-[urfn]+$/.test(arg));
+	if (name === "grep" || name === "rg")
+		return (
+			args.length > 0 &&
+			!args.at(-1)!.startsWith("-") &&
+			args.slice(0, -1).every((arg) => /^-[ivFw]+$/.test(arg))
+		);
+	return false;
+}
 
 const shellKeywords = new Set([
 	"do",
@@ -204,9 +238,8 @@ export function shellDiscovery(cmd: string, base: string) {
 	const targets = new Set<string>();
 	// One folder per open subshell: leaving it restores the folder outside.
 	const folders: (string | undefined)[] = [base];
-	let searchBase: string | undefined;
+	let search: SearchOutput | undefined;
 	let outputSourceCount = 0;
-	let searching = false;
 	function add(path: string | undefined) {
 		if (path !== undefined) targets.add(path);
 	}
@@ -230,8 +263,18 @@ export function shellDiscovery(cmd: string, base: string) {
 			add(folders[depth]);
 			continue;
 		}
-		if (piped && searching && lineFilters.has(name)) continue;
-		searching = false;
+		if (piped && search) {
+			if (lineFilter(name, words)) continue;
+			if (
+				name === "cut" &&
+				!search.listing &&
+				/^-d ?: -f ?1$/.test(words.map((word) => word.text).join(" ")) &&
+				words.every((word) => word.literal)
+			) {
+				search.listing = true;
+				continue;
+			}
+		}
 		outputSourceCount++;
 		let dir = cwd;
 		const git = name === "git";
@@ -249,13 +292,12 @@ export function shellDiscovery(cmd: string, base: string) {
 		if (!found.paths.length) add(dir);
 		for (const path of found.paths) add(resolveWritten(dir, path));
 		// A host that inspects search results needs an unambiguous output source.
-		if (found.contentSearch && !piped) {
-			searchBase = dir;
-			searching = true;
+		if (found.infer && !piped && dir) {
+			search = { base: dir, listing: found.listing, prefix: found.prefix };
 		}
 	}
 	return {
 		targets,
-		searchBase: outputSourceCount === 1 ? searchBase : undefined,
+		search: outputSourceCount === 1 ? search : undefined,
 	};
 }
