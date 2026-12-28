@@ -7,7 +7,7 @@ import {
 	SessionId,
 	str,
 } from "@earendil-works/pi-roam/v1";
-import type { Routine, Run } from "../contract.ts";
+import type { Outcome, Routine, Run } from "../contract.ts";
 import { routinesPlugin } from "../plugin.ts";
 import { nextRun, parseSchedule } from "../schedule.ts";
 
@@ -34,10 +34,11 @@ export const Rows = routinesPlugin.table("routines", {
 	key: ["id"],
 	indexes: { by_due: ["paused", "nextAt"], by_session: ["session", "name"] },
 });
+export type PendingFeed = { request: string; outcome: Outcome };
 export type Rest = Omit<
 	Routine,
 	"id" | "session" | "name" | "paused" | "nextAt"
->;
+> & { pendingFeed?: PendingFeed | undefined };
 export type Row = {
 	id: string;
 	session: SessionId;
@@ -56,14 +57,10 @@ export const shown = ({
 	paused,
 	nextAt,
 	rest,
-}: Row): Routine => ({
-	id,
-	session,
-	name,
-	paused,
-	nextAt,
-	...restOf(rest),
-});
+}: Row): Routine => {
+	const { pendingFeed: _, ...saved } = restOf(rest);
+	return { id, session, name, paused, nextAt, ...saved };
+};
 
 export const restOf = (text: string) => JSON.parse(text) as Rest;
 

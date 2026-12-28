@@ -116,6 +116,7 @@ export function serveStore(
 							runtime.value,
 							ctx,
 							getFeedBridge,
+							restOf(row.rest).pendingFeed,
 						).then((run) => ran(row, run, ctx))
 					: self.tx(async (tx) => {
 							// Older versions could resume a suggestion. Take it off the clock unless just approved.
@@ -155,7 +156,8 @@ export function serveStore(
 				const next = over ? NEVER : following(rest, row.anchor, at);
 				const retry = epochOf(at + RETRY_MS);
 				// Saved again meanwhile: that already set what comes next.
-				const same = row.nextAt === before.nextAt;
+				const same =
+					row.anchor === before.anchor && row.nextAt === before.nextAt;
 				tx.update(
 					rows,
 					{ id: row.id },
@@ -173,6 +175,9 @@ export function serveStore(
 							: {}),
 						rest: JSON.stringify({
 							...rest,
+							...(row.anchor === before.anchor
+								? { pendingFeed: outcome.pendingFeed }
+								: {}),
 							...(memory === undefined || !same ? {} : { memory }),
 							runs: rest.runs + 1,
 							quiet: ending === "quiet" ? rest.quiet + 1 : 0,
@@ -272,7 +277,10 @@ export function serveStore(
 							"Only active routines can be paused or resumed",
 						);
 					const now = epochNow();
-					const next = following(restOf(row.rest), row.anchor, now);
+					const rest = restOf(row.rest);
+					const next = rest.pendingFeed
+						? now
+						: following(rest, row.anchor, now);
 					const change = paused
 						? { paused }
 						: { paused, failures: 0, nextAt: next };

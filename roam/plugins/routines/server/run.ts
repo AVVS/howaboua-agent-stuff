@@ -6,6 +6,7 @@ import { type Outcome, type Routine, Runner } from "../contract.ts";
 import type { FeedBridgeService } from "../feed.ts";
 import type { RoamContext } from "../plugin.ts";
 import { failed } from "../tool-copy.ts";
+import type { PendingFeed } from "./rows.ts";
 
 const MAX_REPORTS = 3;
 
@@ -17,7 +18,8 @@ export function runRoutine(
 	runtime: ServerRuntime,
 	ctx: RoamContext,
 	getFeedBridge?: () => FeedBridgeService | undefined,
-): Promise<Outcome | "gone"> {
+	pendingFeed?: PendingFeed,
+): Promise<(Outcome & { pendingFeed?: PendingFeed | undefined }) | "gone"> {
 	return runtime.host.root(async (root) => {
 		const { session, name } = routine;
 		const things = await root.get(Things, {});
@@ -28,18 +30,26 @@ export function runRoutine(
 		);
 		if (!state) return "gone";
 		if (state.archived)
-			return { ending: "quiet", text: "Skipped: the session is archived" };
-		const request = `routine:${routine.id}:${slot}`;
-		const outcome = await attempt(routine, request, root);
+			return {
+				ending: "quiet",
+				text: "Skipped: the session is archived",
+				pendingFeed,
+			};
+		const request = pendingFeed?.request ?? `routine:${routine.id}:${slot}`;
+		const outcome =
+			pendingFeed?.outcome ?? (await attempt(routine, request, root));
+		let result: Outcome & { pendingFeed?: PendingFeed } = outcome;
 		const feedText =
 			outcome.feedText ??
 			(routine.feed && outcome.ending === "post" && outcome.postTo !== "chat"
 				? outcome.text
 				: undefined);
 		if (feedText) {
-			const bridge = getFeedBridge?.();
-			if (bridge) {
-				try {
+			try {
+				const bridge = getFeedBridge?.();
+				if (!bridge && (pendingFeed || outcome.postTo === "feed"))
+					throw new Error("Feed is unavailable");
+				if (bridge) {
 					const slug =
 						name
 							.toLowerCase()
@@ -68,17 +78,22 @@ export function runRoutine(
 						},
 						root,
 					);
-				} catch (error) {
-					root.abortSignal?.throwIfAborted();
-					reportError(`routines: feed publish failed for ${name}`, error, root);
 				}
+			} catch (error) {
+				root.abortSignal?.throwIfAborted();
+				reportError(`routines: feed publish failed for ${name}`, error, root);
+				result = {
+					ending: "failed",
+					text: "Could not publish to Feed",
+					pendingFeed: { request, outcome },
+				};
 			}
 		}
-		if (outcome.ending === "failed" && failures > 0) {
+		if (result.ending === "failed" && failures > 0) {
 			const control = await root.get(SessionControl, { session });
 			await control.send(
 				{
-					text: failed(name, outcome.text),
+					text: failed(name, result.text),
 					author: author(name),
 					requestId: `${request}:failed`,
 					whenBusy: "followUp",
@@ -86,7 +101,7 @@ export function runRoutine(
 				root,
 			);
 		}
-		return outcome;
+		return result;
 	}, ctx);
 }
 
