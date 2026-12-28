@@ -788,34 +788,6 @@
 	gap: 4px;
 }
 
-.segmented {
-	display: inline-flex;
-	padding: 2px;
-	border-radius: var(--semantic-dimension-radius-medium);
-	background: var(--semantic-color-background-canvas);
-	border: 1px solid var(--semantic-color-border-secondary);
-	margin-inline-end: 4px;
-}
-
-.segBtn {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	padding: 3px 8px;
-	border: none;
-	border-radius: var(--semantic-dimension-radius-small);
-	background: transparent;
-	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-ui-tertiary);
-	cursor: pointer;
-}
-
-.segBtn[data-active="true"] {
-	background: var(--semantic-color-background-surface);
-	color: var(--semantic-color-text-primary);
-	font-weight: 600;
-}
-
 .segmentedSmall {
 	display: inline-flex;
 	gap: 2px;
@@ -1735,11 +1707,22 @@
 	color: var(--semantic-color-text-on-primary-fill);
 }
 
-.hostedEditorPane {
+.liveEditorPane {
+	display: flex;
+	flex-direction: column;
 	flex: 1;
 	min-block-size: 0;
-	overflow: auto;
+	overflow: hidden;
+	padding: 16px 28px;
 	background: var(--semantic-color-background-canvas);
+}
+
+.liveEditor {
+	flex: 1;
+	min-block-size: 0;
+	max-inline-size: 760px;
+	inline-size: 100%;
+	margin-inline: auto;
 }
 
 .propVal {

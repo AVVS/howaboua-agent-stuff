@@ -1,23 +1,36 @@
-// Lean Roam-native note reader with wikilinks, embeds, Knowledge Inspector, and embedded CRDT DocumentView editor.
+// Roam-native note view: Vault wikilink/embed reader + Knowledge Inspector + direct live CRDT TextEditor.
 import type { ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { DocumentView } from "@earendil-works/pi-roam/v1/markdown-documents";
 import {
+	DocumentKind,
+	DocumentText,
+} from "@earendil-works/pi-roam/v1/markdown-documents";
+import {
+	CheckIcon,
+	type CollabText,
 	DockToRightIcon,
 	EditIcon,
 	ErrorLine,
-	HostedView,
 	KeepIcon,
 	KeepOffIcon,
 	LanIcon,
 	LinkIcon,
 	OpenInNewIcon,
 	RefreshIcon,
+	TextEditor,
 	useAction,
+	useCollabText,
+	useHeld,
 	useLinks,
 	useMessages,
-	VisibilityIcon,
 } from "@earendil-works/pi-roam/v1/web";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import type {
 	DiagnosticItem,
 	NoteDetail,
@@ -35,9 +48,22 @@ import {
 } from "./markdown-view.tsx";
 import styles from "./vault.module.css";
 
-type ViewMode = "read" | "edit";
+type OpenText = Extract<CollabText, { readonly kind: "open" }>;
 
-const NOOP_PIECE = () => {};
+const DOC_READ = [] as const;
+const NOOP_UNSUB = () => {};
+
+function useLiveText(session: OpenText["session"] | undefined): string | null {
+	const subscribe = useCallback(
+		(onChange: () => void) => (session ? session.follow(onChange) : NOOP_UNSUB),
+		[session],
+	);
+	const getSnapshot = useCallback(
+		() => (session ? session.text.toString() : null),
+		[session],
+	);
+	return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
 
 export function NoteView({ noteId }: { readonly noteId: string }) {
 	const { t } = useMessages(messages);
@@ -59,7 +85,8 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 	const [note, setNote] = useState<NoteDetail | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
-	const [mode, setMode] = useState<ViewMode>("read");
+	const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+	const [flushing, setFlushing] = useState(false);
 	const [reloadSeq, setReloadSeq] = useState(0);
 	const [inspectorOpen, setInspectorOpen] = useState(true);
 	const [localDepth, setLocalDepth] = useState<1 | 2>(1);
@@ -127,15 +154,6 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 			}
 		}
 	}, []);
-
-	useEffect(() => {
-		if (!pendingAnchor || !note || mode !== "read") return;
-		const raf = requestAnimationFrame(() => {
-			scrollToAnchor(pendingAnchor);
-			consumePendingAnchor();
-		});
-		return () => cancelAnimationFrame(raf);
-	}, [consumePendingAnchor, mode, note, pendingAnchor, scrollToAnchor]);
 
 	// Fetch Blood Oxide diagnostics and unlinked mentions for the active note.
 	useEffect(() => {
@@ -219,9 +237,40 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 		[api, note, noteId, overlap],
 	);
 
+	const docParams = useMemo(
+		() =>
+			note?.workspaceId && note?.thingId
+				? {
+						workspace: note.workspaceId as WorkspaceId,
+						thing: note.thingId as ThingId,
+					}
+				: undefined,
+		[note],
+	);
+	const docHold = useHeld(DocumentKind.contract, docParams, DOC_READ);
+	const docRead = docHold.kind === "ready" ? docHold.held.can.read : undefined;
+	const docWrite =
+		docHold.kind === "ready" ? docHold.held.can.write : undefined;
+	const collabText = useCollabText(DocumentText, docRead, docWrite);
+	const liveText = useLiveText(
+		collabText.kind === "open" ? collabText.session : undefined,
+	);
+	const activeMarkdown = liveText ?? note?.content ?? "";
+	const canEdit = collabText.kind === "open" && collabText.writable;
+	const isEditing = editingNoteId === noteId && canEdit;
+
+	useEffect(() => {
+		if (!pendingAnchor || !note || isEditing) return;
+		const raf = requestAnimationFrame(() => {
+			scrollToAnchor(pendingAnchor);
+			consumePendingAnchor();
+		});
+		return () => cancelAnimationFrame(raf);
+	}, [consumePendingAnchor, isEditing, note, pendingAnchor, scrollToAnchor]);
+
 	const headings = useMemo(
-		() => extractHeadings(note?.content ?? ""),
-		[note?.content],
+		() => extractHeadings(activeMarkdown),
+		[activeMarkdown],
 	);
 
 	const propEntries = useMemo(
@@ -231,14 +280,14 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 
 	const docTarget = useMemo(
 		() =>
-			note?.workspaceId && note?.thingId
+			docParams
 				? {
 						kind: "thing" as const,
-						workspace: note.workspaceId as WorkspaceId,
-						thing: note.thingId as ThingId,
+						workspace: docParams.workspace,
+						thing: docParams.thing,
 					}
 				: null,
-		[note],
+		[docParams],
 	);
 
 	const openNative = () => {
@@ -254,11 +303,20 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 		}
 	};
 
-	const switchMode = (next: ViewMode) => {
-		if (next === mode) return;
-		setMode(next);
-		if (next === "read") {
+	const handleDoneEditing = async () => {
+		if (collabText.kind !== "open") {
+			setEditingNoteId(null);
+			return;
+		}
+		setFlushing(true);
+		try {
+			await collabText.session.flush();
+			setEditingNoteId(null);
 			reloadNote();
+		} catch (err) {
+			setError(err instanceof Error ? err.message : "Could not finish editing");
+		} finally {
+			setFlushing(false);
 		}
 	};
 
@@ -296,29 +354,30 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 					</div>
 
 					<div className={styles["toolbarRight"]}>
-						{docTarget ? (
-							<div className={styles["segmented"]}>
+						{canEdit ? (
+							isEditing ? (
 								<button
-									aria-pressed={mode === "read"}
-									className={styles["segBtn"]}
-									data-active={mode === "read" ? "true" : undefined}
-									onClick={() => switchMode("read")}
-									title={t("read")}
+									aria-label={t("done")}
+									className={styles["iconBtn"]}
+									data-active="true"
+									disabled={flushing}
+									onClick={() => void handleDoneEditing()}
+									title={t("done")}
 									type="button"
 								>
-									<VisibilityIcon />
+									<CheckIcon />
 								</button>
+							) : (
 								<button
-									aria-pressed={mode === "edit"}
-									className={styles["segBtn"]}
-									data-active={mode === "edit" ? "true" : undefined}
-									onClick={() => switchMode("edit")}
-									title={t("editInRoam")}
+									aria-label={t("edit")}
+									className={styles["iconBtn"]}
+									onClick={() => setEditingNoteId(noteId)}
+									title={t("edit")}
 									type="button"
 								>
 									<EditIcon />
 								</button>
-							</div>
+							)
 						) : null}
 
 						<button
@@ -373,13 +432,15 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 				) : null}
 
 				<div className={styles["noteBodyStage"]}>
-					{mode === "edit" && docTarget ? (
-						<div className={styles["hostedEditorPane"]}>
-							<HostedView
-								onPiece={NOOP_PIECE}
-								piece={[]}
-								target={docTarget}
-								view={DocumentView}
+					{isEditing && collabText.kind === "open" ? (
+						<div className={styles["liveEditorPane"]}>
+							<TextEditor
+								{...(styles["liveEditor"]
+									? { className: styles["liveEditor"] }
+									: {})}
+								label={note.title}
+								language="markdown"
+								text={collabText}
 							/>
 						</div>
 					) : (
@@ -410,7 +471,7 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 								</div>
 
 								<MarkdownView
-									content={note.content}
+									content={activeMarkdown}
 									onOpenLink={(raw, id, subpath, fromId) => {
 										if (!raw && subpath) {
 											if (fromId && fromId !== note.id) {
@@ -669,8 +730,13 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 										className={styles["outlineLink"]}
 										key={`${h.slug}-${h.line}`}
 										onClick={() => {
-											if (mode === "edit") switchMode("read");
-											requestAnimationFrame(() => scrollToAnchor(h.slug));
+											if (isEditing) {
+												void handleDoneEditing().then(() =>
+													requestAnimationFrame(() => scrollToAnchor(h.slug)),
+												);
+											} else {
+												requestAnimationFrame(() => scrollToAnchor(h.slug));
+											}
 										}}
 										style={{ paddingInlineStart: `${(h.level - 1) * 10}px` }}
 										type="button"
