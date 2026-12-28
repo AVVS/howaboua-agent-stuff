@@ -3,10 +3,15 @@
 import { Buffer } from "node:buffer";
 import {
 	agentTool,
+	arr,
+	bool,
 	mayMake,
 	contribute,
 	defineFacet,
 	type JsonValue,
+	obj,
+	oneOf,
+	str,
 	unknown,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -14,6 +19,7 @@ import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
 import { chord, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import {
 	againAll,
+	answered,
 	makeAsAgents,
 	getThingWith,
 	againWhen,
@@ -24,8 +30,16 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { saveGeneratedImages } from "./images/artifacts.ts";
 import { thingMention } from "@earendil-works/pi-roam/v1/worker/mentions";
-import { ImageKind, ImageId, ImagegenSettingsKind } from "./contract.ts";
-import { imageProvider } from "./images/provider.ts";
+import {
+	ImageKind,
+	ImageId,
+	ImagegenAccess,
+	ImagegenApiModel,
+	ImagegenComplexity,
+	ImagegenQuality,
+	ImagegenSettingsKind,
+} from "./contract.ts";
+import { imageProvider, imageProviderReadiness } from "./images/provider.ts";
 import { readLocalImage } from "./images/local.ts";
 import { fetchCodexTool } from "./shared/codex-http/http.ts";
 import { buildImageRequest, type ImagegenArgs } from "./shared/request.ts";
@@ -37,8 +51,20 @@ import {
 } from "./shared/response.ts";
 import { imagegenPreview, imagePreviewHints } from "./shared/preview.ts";
 import { imagegenUsage } from "./shared/usage.ts";
-import { IMAGE_MODEL } from "./shared/image-options.ts";
+import { IMAGE_MODEL, OUTPUT_FORMATS } from "./shared/image-options.ts";
 import { imageToolContract, usageDescription } from "./images/tool-contract.ts";
+
+const STATUS_TOOL = agentTool(ImagegenSettingsKind.name, "status");
+const StatusOutput = obj({
+	enabled: bool(),
+	access: ImagegenAccess,
+	supportedFormats: arr(oneOf(...OUTPUT_FORMATS)),
+	model: ImagegenApiModel,
+	quality: ImagegenQuality,
+	complexity: ImagegenComplexity,
+	codexModel: str(),
+	readiness: obj({ codex: bool(), openai: bool() }),
+});
 
 function hasAnyRequestField(args: Record<string, unknown>): boolean {
 	for (const [key, value] of Object.entries(args)) {
@@ -74,7 +100,39 @@ export default defineFacet((host, self) => {
 				againWhen([use.complexity], (v) => v),
 				againWhen([use.codexModel], (v) => v),
 			);
-			if (!use.enabled.value) return { again };
+			const statusTool = defineTool({
+				name: STATUS_TOOL,
+				description:
+					"Inspect active Imagegen settings, supported output formats, and Codex/OpenAI provider readiness.",
+				parameters: obj({}),
+				structuredOutputSchema: StatusOutput,
+				replay: "safe",
+				execute: async (_args, api, context) => {
+					const agent = await api.agent(context).catch(() => undefined);
+					const currentAccess = use.access.value;
+					return answered({
+						enabled: use.enabled.value,
+						access: currentAccess,
+						supportedFormats:
+							currentAccess === "openai" ? [...OUTPUT_FORMATS] : ["png"],
+						model: use.model.value,
+						quality: use.quality.value,
+						complexity: use.complexity.value,
+						codexModel: use.codexModel.value.trim() || IMAGE_MODEL,
+						readiness: imageProviderReadiness(
+							heldProviders,
+							agent?.model?.provider,
+						),
+					});
+				},
+			});
+			if (!use.enabled.value) {
+				return {
+					description: "Imagegen (disabled here; inspect status)",
+					tools: [statusTool],
+					again,
+				};
+			}
 
 			const access = use.access.value;
 			const tool = defineTool({
@@ -156,6 +214,17 @@ export default defineFacet((host, self) => {
 							"Image creation is not permitted in this session. No request sent.",
 						);
 					const openai = currentAccess === "openai";
+					if (
+						!openai &&
+						(args.gif ||
+							args.size !== undefined ||
+							(args.output_format !== undefined &&
+								args.output_format !== "png"))
+					) {
+						throw new Error(
+							'These output controls require OpenAI API access. With Codex, put size and aspect ratio in the prompt, or request an override via pi__things__workspace__request({ kind: "howaboua.imagegen.settings", prefill: { input: { access: "openai" } } }) for human approval.',
+						);
+					}
 					const agent = await api.agent(context);
 					const callingProviderId = agent.model?.provider;
 					const currentModel = agent.model
@@ -315,7 +384,7 @@ export default defineFacet((host, self) => {
 			return {
 				description:
 					"Create or edit images via Codex OAuth or OpenAI Images API",
-				tools: [tool],
+				tools: [statusTool, tool],
 				again,
 			};
 		});

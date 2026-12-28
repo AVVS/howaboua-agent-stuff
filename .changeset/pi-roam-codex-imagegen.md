@@ -2,6 +2,10 @@
 "@howaboua/pi-roam-codex-imagegen": patch
 ---
 
+**FEATURES**
+
+- Agents can inspect active Imagegen settings, supported formats and provider readiness (`status`), and propose route or setting changes via a prefilled Make request.
+
 **FIXES**
 
 - Sign-in errors explain how to connect a compatible account or switch to the OpenAI API.
