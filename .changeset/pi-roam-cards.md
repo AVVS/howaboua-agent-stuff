@@ -2,16 +2,15 @@
 "@howaboua/pi-roam-cards": patch
 ---
 
-**BREAKING**
-
-- This update neither restores nor deletes old card drafts because the browser didn’t record who saved them. Fill in your fields and ticks again to save a separate draft for your account.
-
 **FEATURES**
 
-- Cards can show recent images from the chat. Ask for a side-by-side comparison or a gallery you can pick from.
-- Cards can include recent mentions and attached files from the chat.
-- Ask for a shared checklist, choice or number so everyone in the chat sees changes as they happen. Other card inputs stay private by default.
-- With Feed installed, interactive cards validate and render inside Feed posts, with button actions posting replies on the thread.
+- Cards can include recent images, mentions and files from the chat.
+- Everyone in the chat can share a checklist, choice or number. Other inputs stay private to each account.
+- With Feed installed, cards can appear in posts and their buttons can send replies to the thread.
+
+**CHANGES**
+
+- Card drafts are now private to your account. Older drafts stay in the browser but won’t reopen, so you’ll need to fill those cards in again.
 
 **FIXES**
 

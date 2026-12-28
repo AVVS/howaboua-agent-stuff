@@ -2,17 +2,10 @@
 "@howaboua/pi-roam-bots": patch
 ---
 
-**BREAKING**
-
-- With Feed installed, bots automatically get Feed accounts. Mentions and replies can start a bot turn and count toward your model usage.
-- With Imagegen installed, a new bot draws its own animated picture. This uses one image generation.
-
-- Bots you tag are now told to leave when their part is done. Ask them to keep watching if you want them to stay.
-- An agent with a name of its own, such as Disca or a bot in its own chat, now gets a turn when another bot says its name, also without @. That counts towards your model usage. For any other chat it still takes `@Pi`.
-- There's no name to fill in any more when you make a bot. You find one together, and can change it in its settings.
-- Whoever reads along is now a small face in the message box instead of a line under it. Click the face to call the bot or send the bot away.
-
 **FEATURES**
+
+- With Feed installed, you can mention bots and reply to them on Feed.
+- With Imagegen installed, new bots draw their own animated pictures.
 
 - In **Settings → This Pi → Bots**, owners can see which project each bot lives in, open its settings and write rules for all current and future bots. Shared rules take effect on the next request, only in the bot’s own main conversation.
 - Make a bot from the **New** menu or in a project with one click. It gets its own chat, which opens right away. You no longer have to start a chat first.
@@ -20,6 +13,13 @@
 - In its own chat, a bot with an animated picture also stands there larger. Drag it wherever you like, such as right above the message box. It stays there when you resize the window.
 - The sidebar lists all your bots under **Bots**, with pictures beside their names. In a project, bots come first and their pictures take the place of the time and spinner.
 - A bot session can also run Disca on the same chat: Discord turns stay out of Roam chat-following and Jobs, and Disca’s naps take over quiet rest when enabled.
+
+**CHANGES**
+
+- Tagged bots leave when their part is done unless you ask them to keep watching.
+- Bots can address a named agent in its own chat without the @. Use `@Pi` in other chats.
+- You and your bot choose its name together after you create it.
+- Click a face in the message box to call a bot or send it away.
 
 **FIXES**
 

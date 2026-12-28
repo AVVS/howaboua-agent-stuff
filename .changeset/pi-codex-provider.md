@@ -2,9 +2,9 @@
 "@howaboua/pi-codex-provider": patch
 ---
 
-**BREAKING**
+**CHANGES**
 
-- Daybreak Blue and Daybreak Red are gone from the model picker. Sessions already on them keep working. For Daybreak, turn on **Daybreak** in `/openai-codex` and keep your usual model.
+- The **Daybreak** toggle in `/openai-codex` replaces Daybreak Blue and Daybreak Red in the model picker. Existing sessions on those models keep working.
 
 **FIXES**
 

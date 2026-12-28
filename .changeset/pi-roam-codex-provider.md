@@ -2,18 +2,18 @@
 "@howaboua/pi-roam-codex-provider": patch
 ---
 
-**BREAKING**
-
-- Persistent moved out of the thinking level menu. Use the infinity button next to the model picker to turn it on or off without changing your thinking level.
-- Daybreak Blue and Daybreak Red are gone from your ChatGPT account’s models. Chats and defaults that use them need another model. For Daybreak, turn on **Daybreak** in the account’s settings and keep your usual model.
-
 **FEATURES**
 
 - Another agent can send `/persistent <task>` to use Persistent for one turn, even in a reply. Your chat's Persistent setting stays as you left it.
 - Other Roam plugins can read and switch Persistent mode when the Codex provider offers it. Thanks @PurpleMyst.
-- With ChatGPT, `/fast` toggles Fast mode for this session and its subagents. Use `/fast ultrafast` for the fastest tier on supported models, or click the bolt to turn it off. Faster tiers use more quota.
+- With ChatGPT, `/fast` switches Fast mode for this session and its subagents. `/fast ultrafast` selects the fastest tier on supported models.
 - **Latest models only** is off by default for ChatGPT and API key accounts. Turn it on to hide older versions from the picker and subagents. Chats, subagents and defaults using a hidden model need a new selection before they can run.
 - Choose **Codex Fast mode** per model for a project or a single session. Your ChatGPT account’s settings still apply unless you override them. Thanks @PurpleMyst.
+
+**CHANGES**
+
+- The infinity button beside the model picker replaces Persistent in the thinking level menu.
+- The **Daybreak** toggle in account settings replaces Daybreak Blue and Daybreak Red. Choose a regular model for chats and defaults that used either name.
 
 **FIXES**
 
