@@ -59,18 +59,20 @@ async function formatSeed(
 		`## Post [${post.id}] by ${post.author.name} (@${post.author.handle})`,
 	);
 	const { quotedPost, repostedPost } = post;
+	const visibleRepost =
+		repostedPost && (await recipient.canReadWorkspace(repostedPost.workspace))
+			? repostedPost
+			: null;
 	lines.push(
 		formatPostContent({
 			...post,
 			quotedPost:
-				quotedPost && (await recipient.canReadWorkspace(quotedPost.workspace))
+				(!post.repostOf || visibleRepost) &&
+				quotedPost &&
+				(await recipient.canReadWorkspace(quotedPost.workspace))
 					? quotedPost
 					: null,
-			repostedPost:
-				repostedPost &&
-				(await recipient.canReadWorkspace(repostedPost.workspace))
-					? repostedPost
-					: null,
+			repostedPost: visibleRepost,
 		}),
 	);
 	await appendContext("## Replies", replies.slice(0, 20));

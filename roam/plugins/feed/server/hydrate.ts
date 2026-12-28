@@ -159,23 +159,20 @@ export async function hydratePosts(
 	muted?: (ref: PostRow) => boolean,
 ): Promise<Post[]> {
 	if (rows.length === 0) return [];
-	const refIds = new Set<string>();
-	for (const r of rows) {
-		if (r.quoteOf) refIds.add(r.quoteOf);
-		if (r.repostOf) refIds.add(r.repostOf);
-	}
-
 	const hydrated = await env.tx(async (tx) => {
+		const refIds = new Set<string>();
 		const refRows = new Map<string, PostRow>();
 		const editedAtMap = new Map<string, EpochMs>();
-		for (const id of refIds) {
+		const loadRef = async (id: string) => {
+			if (refIds.has(id)) return;
+			refIds.add(id);
 			const [found, editRow] = await Promise.all([
 				tx.get(env.tables.posts, { id }),
 				tx.get(env.tables.edits, { postId: id }),
 			]);
 			if (found && !muted?.(found)) refRows.set(id, found);
 			if (editRow) editedAtMap.set(id, editRow.editedAt);
-		}
+		};
 
 		const replyTargets = new Map<string, PostRow>();
 		const descendantsByRoot = new Map<string, PostRow[]>();
@@ -191,8 +188,12 @@ export async function hydratePosts(
 		for (const row of rows) {
 			const postId = row.id;
 			const targetId = row.repostOf || postId;
+			if (row.repostOf) await loadRef(row.repostOf);
 			const original = row.repostOf ? refRows.get(row.repostOf) : row;
 			if (original) {
+				if (!row.deleted && !original.deleted && original.quoteOf) {
+					await loadRef(original.quoteOf);
+				}
 				replyTargets.set(original.id, original);
 				const rootId = original.rootId || original.id;
 				if (!descendantsByRoot.has(rootId)) {
@@ -289,22 +290,24 @@ export async function hydratePosts(
 			about: "",
 			face: "",
 		});
-		let quotedPost: PostSummary | null = null;
-		if (row.quoteOf) {
-			const ref = hydrated.refRows.get(row.quoteOf);
+		let quoteId = row.repostOf ? "" : row.quoteOf;
+		let repostedPost: PostSummary | null = null;
+		if (row.repostOf) {
+			const ref = hydrated.refRows.get(row.repostOf);
 			if (ref && (await access.canReadWorkspace(optWs(ref.workspace)))) {
-				quotedPost = rowToSummary(
+				quoteId = ref.deleted ? "" : ref.quoteOf;
+				repostedPost = rowToSummary(
 					ref,
 					await access.workspaceName(optWs(ref.workspace)),
 					hydrated.editedAtMap.get(ref.id),
 				);
 			}
 		}
-		let repostedPost: PostSummary | null = null;
-		if (row.repostOf) {
-			const ref = hydrated.refRows.get(row.repostOf);
+		let quotedPost: PostSummary | null = null;
+		if (!row.deleted && quoteId) {
+			const ref = hydrated.refRows.get(quoteId);
 			if (ref && (await access.canReadWorkspace(optWs(ref.workspace)))) {
-				repostedPost = rowToSummary(
+				quotedPost = rowToSummary(
 					ref,
 					await access.workspaceName(optWs(ref.workspace)),
 					hydrated.editedAtMap.get(ref.id),
