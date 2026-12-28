@@ -66,12 +66,3 @@ export function comparePostOrder(
 	if (b.createdAt !== a.createdAt) return b.createdAt - a.createdAt;
 	return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
 }
-
-export function isBeforeCursor(
-	item: { createdAt: number; id: string },
-	cursor: { createdAt: number; id: string },
-): boolean {
-	if (item.createdAt < cursor.createdAt) return true;
-	if (item.createdAt > cursor.createdAt) return false;
-	return item.id < cursor.id;
-}

@@ -580,6 +580,7 @@ export function Composer({
 											: t("composerPlaceholder"))
 							}
 							compact={!isExpanded}
+							disabled={submitAction.pending}
 							knownHandles={knownHandles}
 							maxLength={MAX_POST_TEXT}
 							onChange={(event) => {

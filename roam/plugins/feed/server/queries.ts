@@ -26,12 +26,7 @@ import { AccessChecker, type FeedCaller } from "./access.ts";
 import { actorMutes, allKnownActors, resolveMutes } from "./actors.ts";
 import { hydratePosts, threadDescendants } from "./hydrate.ts";
 import { readMediaFile } from "./media.ts";
-import {
-	comparePostOrder,
-	decodeCursor,
-	encodeCursor,
-	isBeforeCursor,
-} from "./parse.ts";
+import { decodeCursor, encodeCursor } from "./parse.ts";
 import {
 	BookmarksTable,
 	FollowsTable,
@@ -439,24 +434,22 @@ export async function queryNotifications(
 ) {
 	const limit = Math.min(args.limit ?? DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT);
 	const cursor = decodeCursor(args.before);
+	let q = query(NotificationsTable)
+		.where((r) => eq(r.recipientId, personId))
+		.orderBy((r) => r.createdAt, "desc")
+		.orderBy((r) => r.id, "desc");
+	if (cursor) {
+		const at = epochOf(cursor.createdAt);
+		q = q.where((r) =>
+			or(lt(r.createdAt, at), and(eq(r.createdAt, at), lt(r.id, cursor.id))),
+		);
+	}
 	const items = await env.tx(
-		async (tx) =>
-			(
-				await tx.page(
-					env.tables.notifs,
-					query(NotificationsTable)
-						.where((r) => eq(r.recipientId, personId))
-						.orderBy((r) => r.createdAt, "desc"),
-					SCAN_CAP,
-				)
-			).items,
+		async (tx) => (await tx.page(env.tables.notifs, q, limit + 1)).items,
 		ctx,
 	);
-	const filtered = items
-		.filter((r) => !cursor || isBeforeCursor(r, cursor))
-		.sort(comparePostOrder);
-	const hasMore = filtered.length > limit;
-	const page = hasMore ? filtered.slice(0, limit) : filtered;
+	const hasMore = items.length > limit;
+	const page = hasMore ? items.slice(0, limit) : items;
 	const last = page[page.length - 1];
 	return {
 		items: page.map((r) => ({
@@ -695,14 +688,14 @@ export async function queryMediaRecord(
 		)) as PostRow | undefined;
 		if (hinted && !hinted.deleted) {
 			const alt = mediaAltInPost(hinted, id);
-			if (alt) postAlt = alt;
+			if (alt !== undefined) postAlt = alt;
 		}
 	}
 	const data = await readMediaFile(env.runtime().dataDir, id);
 	return {
 		id: meta.id,
 		mime: meta.mime,
-		alt: postAlt || meta.alt,
+		alt: postAlt ?? meta.alt,
 		size: meta.size,
 		data,
 	};

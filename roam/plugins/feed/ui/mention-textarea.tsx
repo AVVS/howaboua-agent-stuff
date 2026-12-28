@@ -89,6 +89,7 @@ function segmentComposerMentions(
 export function MentionTextarea({
 	ariaLabel,
 	compact,
+	disabled = false,
 	knownHandles,
 	maxLength,
 	onChange,
@@ -102,6 +103,7 @@ export function MentionTextarea({
 }: {
 	readonly ariaLabel: string;
 	readonly compact: boolean;
+	readonly disabled?: boolean;
 	readonly knownHandles: ReadonlySet<string>;
 	readonly maxLength: number;
 	readonly onChange: ChangeEventHandler<HTMLTextAreaElement>;
@@ -147,6 +149,7 @@ export function MentionTextarea({
 				className={styles["textarea"]}
 				data-compact={compact || undefined}
 				data-has-text={hasText || undefined}
+				disabled={disabled}
 				maxLength={maxLength}
 				onChange={onChange}
 				onClick={onClick}

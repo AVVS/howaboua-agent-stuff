@@ -202,6 +202,11 @@ export async function flushDueScheduledPosts(
 			continue;
 		}
 		try {
+			const stillDue = await env.tx(
+				(tx) => tx.get(env.tables.scheduled, { id: row.id }),
+				ctx,
+			);
+			if (!stillDue) continue;
 			await composePost(
 				env,
 				caller,
