@@ -8,9 +8,11 @@ import {
 	obj,
 	oneOf,
 	opt,
+	PI_WORKSPACE,
 	str,
+	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { chord } from "@earendil-works/pi-roam/v1/worker";
+import { chord, type ExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
 	type CodeModeTool,
@@ -142,13 +144,16 @@ function validateCard(
 
 async function resolveMedia(
 	mediaPaths: readonly string[] | undefined,
+	env: ExecutionEnv | undefined,
 	context: Parameters<typeof chord>[1],
 ): Promise<MediaRef[] | undefined> {
 	if (!mediaPaths || mediaPaths.length === 0) return undefined;
+	if (!env)
+		throw new Error("Feed attachments require an execution environment.");
 	const slice = mediaPaths.slice(0, MAX_MEDIA_PER_POST);
 	const refs: MediaRef[] = [];
 	for (const filePath of slice) {
-		const loaded = await readLocalMedia(filePath);
+		const loaded = await readLocalMedia(filePath, env, context);
 		const ref = await chord(
 			async (ctx) =>
 				(await ctx.get(FeedWorkerApi, {})).uploadMedia(loaded, ctx),
@@ -194,13 +199,21 @@ const FeedParameters = obj({
 export function buildFeedTool(
 	disabled: ReadonlySet<string>,
 	validator: () => FeedCardValidatorService | undefined,
+	parent: () => WorkspaceId | null,
 ): CodeModeTool {
+	function project() {
+		const workspace = parent();
+		if (!workspace || workspace === PI_WORKSPACE)
+			throw new Error("This chat isn’t in a project.");
+		return workspace;
+	}
+
 	return defineTool({
 		name: FEED_TOOL,
 		description: DESCRIPTION,
 		parameters: FeedParameters,
 		structuredOutputSchema: str(),
-		async execute(args, _api, context) {
+		async execute(args, api, context) {
 			if (!args.action) {
 				return answered(formatDiscovery(disabled));
 			}
@@ -219,6 +232,7 @@ export function buildFeedTool(
 							(await ctx.get(FeedWorkerApi, {})).read(
 								{
 									tab: args.tab ?? "all",
+									...(args.tab === "project" ? { workspace: project() } : {}),
 									...(args.tag !== undefined ? { tag: args.tag } : {}),
 									...(args.actor !== undefined ? { actorId: args.actor } : {}),
 									...(args.include_replies !== undefined
@@ -330,24 +344,36 @@ export function buildFeedTool(
 					return answered(parts.join("\n\n") || "No actors.");
 				}
 
-				case "post": {
+				case "post":
+				case "reply":
+				case "quote": {
+					const action = args.action;
+					const postId =
+						action === "post"
+							? undefined
+							: need(action, "post_id", args.post_id);
+					const workspace = args.scope === "project" ? project() : null;
 					validateCard(args.card, validator);
-					const media = await resolveMedia(args.media_paths, context);
-					const created = await chord(
-						async (ctx) =>
-							(await ctx.get(FeedWorkerApi, {})).post(
-								{
-									text: args.text ?? "",
-									...(media ? { media } : {}),
-									...(args.poll !== undefined ? { poll: args.poll } : {}),
-									...(args.card !== undefined ? { card: args.card } : {}),
-									...(args.links !== undefined ? { links: args.links } : {}),
-									...(args.scope !== undefined ? { scope: args.scope } : {}),
-								},
-								ctx,
-							),
-						context,
-					);
+					const media = await resolveMedia(args.media_paths, api.env, context);
+					const input = {
+						text: args.text ?? "",
+						workspace,
+						...(media ? { media } : {}),
+						...(args.poll !== undefined ? { poll: args.poll } : {}),
+						...(args.card !== undefined ? { card: args.card } : {}),
+						...(args.links !== undefined ? { links: args.links } : {}),
+					};
+					const created = await chord(async (ctx) => {
+						const feed = await ctx.get(FeedWorkerApi, {});
+						if (postId === undefined) return feed.post(input, ctx);
+						return action === "reply"
+							? feed.reply({ ...input, postId }, ctx)
+							: feed.quote({ ...input, postId }, ctx);
+					}, context);
+					if (action === "reply")
+						return answered(`Replied [${created.id}] to [${postId}].`);
+					if (action === "quote")
+						return answered(`Quoted [${postId}] in [${created.id}].`);
 					return answered(`Posted [${created.id}].`);
 				}
 
@@ -362,52 +388,6 @@ export function buildFeedTool(
 						context,
 					);
 					return answered(`Edited [${updated.id}].`);
-				}
-
-				case "reply": {
-					const postId = need("reply", "post_id", args.post_id);
-					validateCard(args.card, validator);
-					const media = await resolveMedia(args.media_paths, context);
-					const created = await chord(
-						async (ctx) =>
-							(await ctx.get(FeedWorkerApi, {})).reply(
-								{
-									postId,
-									text: args.text ?? "",
-									...(media ? { media } : {}),
-									...(args.poll !== undefined ? { poll: args.poll } : {}),
-									...(args.card !== undefined ? { card: args.card } : {}),
-									...(args.links !== undefined ? { links: args.links } : {}),
-									...(args.scope !== undefined ? { scope: args.scope } : {}),
-								},
-								ctx,
-							),
-						context,
-					);
-					return answered(`Replied [${created.id}] to [${postId}].`);
-				}
-
-				case "quote": {
-					const postId = need("quote", "post_id", args.post_id);
-					validateCard(args.card, validator);
-					const media = await resolveMedia(args.media_paths, context);
-					const created = await chord(
-						async (ctx) =>
-							(await ctx.get(FeedWorkerApi, {})).quote(
-								{
-									postId,
-									text: args.text ?? "",
-									...(media ? { media } : {}),
-									...(args.poll !== undefined ? { poll: args.poll } : {}),
-									...(args.card !== undefined ? { card: args.card } : {}),
-									...(args.links !== undefined ? { links: args.links } : {}),
-									...(args.scope !== undefined ? { scope: args.scope } : {}),
-								},
-								ctx,
-							),
-						context,
-					);
-					return answered(`Quoted [${postId}] in [${created.id}].`);
 				}
 
 				case "repost": {

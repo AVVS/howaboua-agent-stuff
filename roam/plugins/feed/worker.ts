@@ -41,7 +41,7 @@ export default defineFacet((host, self) => {
 		}),
 	]);
 
-	thingHarness(self, FeedKind, (things) => {
+	thingHarness(self, FeedKind, (things, { here }) => {
 		const own = things.at(-1);
 		const use = own && usable(own);
 		if (!use) return {};
@@ -49,7 +49,15 @@ export default defineFacet((host, self) => {
 		const anyEnabled = FEED_SWITCHES.some((sw) => !disabled.has(sw));
 		return {
 			description: DESCRIPTION,
-			tools: anyEnabled ? [buildFeedTool(disabled, () => cardValidator)] : [],
+			tools: anyEnabled
+				? [
+						buildFeedTool(
+							disabled,
+							() => cardValidator,
+							() => here.info.value.parent,
+						),
+					]
+				: [],
 			again: againWhen([use.disabled], JSON.stringify),
 		};
 	});
