@@ -8,7 +8,8 @@ import type {
 	OpenHarness,
 	SessionObjects,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import type { AgentSettings } from "./contract.ts";
+import type { AgentSettings, DiscaPages } from "./contract.ts";
+import type { DiscaConfig } from "./discord/config.ts";
 import {
 	databasePath,
 	type DiscordLife,
@@ -31,6 +32,8 @@ type Situation = {
 	settings: AgentSettings;
 	home: SessionId | null;
 	saved: { bot: boolean; bridge: boolean };
+	pages(): DiscaPages;
+	wakeWords?: DiscaConfig["wakeWords"];
 	credentials(context: Context): Promise<HostOptions["credentials"]>;
 };
 
@@ -69,7 +72,7 @@ export function createResidency(options: Options) {
 	}
 
 	async function start(
-		{ open, main, settings, credentials }: Situation,
+		{ open, main, settings, pages, wakeWords, credentials }: Situation,
 		wanted: string,
 	) {
 		await open.ready(live);
@@ -85,6 +88,7 @@ export function createResidency(options: Options) {
 			harness: open.durable,
 			conversation,
 			context: live,
+			...(wakeWords ? { wakeWords } : {}),
 			opsReport: (since, context) =>
 				opsReport(
 					open.durable,
@@ -100,7 +104,14 @@ export function createResidency(options: Options) {
 			report: status.note,
 			housekeeping: options.housekeeping,
 			naps: settings.naps
-				? options.night(open.durable, conversation, folder, settings, live)
+				? options.night(
+						open.durable,
+						conversation,
+						folder,
+						settings,
+						pages,
+						live,
+					)
 				: undefined,
 		});
 		life = next;

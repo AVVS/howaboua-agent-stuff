@@ -50,6 +50,11 @@ export const messages = discaPlugin.messages({
 		ownerIdLabel: "Owner’s Discord user ID",
 		ownerIdNote:
 			"In Discord, turn on Settings → Advanced → Developer Mode, right-click the person and choose Copy ID.",
+		hardRules: "Hard rules",
+		hardRulesNote:
+			"Owner-locked standing rules read live every turn. The agent cannot edit these.",
+		shareWarning:
+			"Anyone who can open this session can read all Discord channels and direct messages this agent receives and edit its Roam Pages.",
 	},
 });
 
@@ -183,6 +188,28 @@ export const settingsMessages = discaPlugin.messages(
 				"Full path on Roam’s own machine. Tokens go into Roam’s vault. The file stays as it is. Stop the old bot before you connect this one.",
 			import: "Import",
 			imported: (count: number) => `${count} settings read`,
+			hardRules: "Hard rules",
+			hardRulesNote:
+				"Owner-locked standing rules read live every turn. Only an admin can change these; they override Working Rules and chat instructions.",
+			pagesHeading: "Roam Pages",
+			pagesNote:
+				"The agent reads and curates these Pages itself. Hard Rules stay locked above.",
+			page_identity: "Identity",
+			page_workingRules: "Working Rules",
+			page_members: "Members",
+			page_curious: "Curious",
+			page_emoji: "Emoji",
+			page_wakeWords: "Wake Words",
+			importPagesHeading: "Move local files to Roam Pages",
+			importPagesFolder: "Home folder",
+			importPagesAction: "Import local files to Roam Pages",
+			importPagesStart: "Create starter Roam Pages",
+			importPagesNote:
+				"Copies DISCA-RULES.md, DISCA.md, TODO.md and vault/ into Roam Pages without deleting any local files. Existing Pages and Hard Rules are never overwritten.",
+			importPagesDone: (imported: number, skipped: number) =>
+				skipped
+					? `${imported} imported, ${skipped} skipped`
+					: `${imported} imported`,
 			save: "Save changes",
 			number: "Use whole numbers.",
 		},

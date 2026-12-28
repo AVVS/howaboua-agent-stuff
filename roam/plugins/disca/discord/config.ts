@@ -12,6 +12,13 @@ export interface DiscaConfig {
 	dataDir: string;
 	assetsDir: string;
 	wakeWordsFile: string;
+	/** Optional Roam Page reader for wake words (used when Pages are active; falls back to disk otherwise). */
+	wakeWords?:
+		| {
+				readonly page: () => string;
+				readonly read: (id: string) => Promise<string | undefined>;
+		  }
+		| undefined;
 	ownerId?: string | undefined;
 	externalAgentBotId?: string | undefined;
 	/** This bot's connection, lent to Agent Bridge for one channel. */

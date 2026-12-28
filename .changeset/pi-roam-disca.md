@@ -7,7 +7,9 @@
 - With Feed installed, Disca can respond to mentions, replies and quotes.
 
 - Call Disca with Live Voice. It uses its own files during the call.
-- Edits to `DISCA-RULES.md` take effect on the next turn without waiting for a fresh context window.
+- Disca now keeps its identity, working rules, members, curious notes, emoji guide and wake words as Roam Pages, with owner-locked **Hard rules** in Settings that take effect on the next turn. Existing setups keep reading local files until you import them non-destructively from Settings.
+- In Roam, Disca can inspect its non-secret settings and adjust safe options (such as time zone, naps, dreams, thread limits and wake cadence) through `disca_setup`.
+- Sharing a Disca chat or project now warns that anyone with access can read its Discord messages and pages.
 - Disca can share a chat with a bot and keep its Discord conversations, naps and dreams. With Comms installed, you get one set of notes and rollover reminders.
 - Discord tools load their full arguments on demand to cut per-turn prompt overhead.
 

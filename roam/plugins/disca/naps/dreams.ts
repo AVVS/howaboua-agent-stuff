@@ -6,50 +6,80 @@ import {
 	type Conversation,
 	type Harness,
 } from "@earendil-works/pi-roam/v1/worker";
-import type { AgentSettings } from "../contract.ts";
+import type { AgentSettings, DiscaPages } from "../contract.ts";
+import { hasPages } from "../pages.ts";
 import { discaPlugin } from "../plugin.ts";
 import { sideAgent } from "../turns/side-agent.ts";
 
-const FOLDER = "vault/dreams";
+const DREAM_FOLDERS = [".disca/dreams", "vault/dreams"] as const;
 const MAX_LISTED = 8;
 const DreamInput = discaPlugin.entry<never>("dream");
 const DreamAnchor = discaPlugin.entry<{ spell: string }>("dream-anchor");
 
 /** The newest dreams waiting in the agent's folder. */
 export async function listDreams(home: string): Promise<string[]> {
-	const entries = await readdir(join(home, FOLDER), {
-		withFileTypes: true,
-	}).catch(() => []);
-	const dated = await Promise.all(
-		entries
-			.filter(
-				(entry) =>
-					!entry.name.startsWith(".") &&
-					entry.name !== "index.md" &&
-					(entry.isFile() || entry.isDirectory()),
-			)
-			.map(async (entry) => {
-				const info = await stat(join(home, FOLDER, entry.name)).catch(
-					() => undefined,
-				);
-				return (
-					info && {
-						path: `${FOLDER}/${entry.name}${entry.isDirectory() ? "/" : ""}`,
-						at: info.mtimeMs,
-					}
-				);
-			}),
-	);
-	return dated
-		.filter((item) => item !== undefined)
+	const items: { path: string; at: number }[] = [];
+	for (const folder of DREAM_FOLDERS) {
+		const entries = await readdir(join(home, folder), {
+			withFileTypes: true,
+		}).catch(() => []);
+		const dated = await Promise.all(
+			entries
+				.filter(
+					(entry) =>
+						!entry.name.startsWith(".") &&
+						entry.name !== "index.md" &&
+						(entry.isFile() || entry.isDirectory()),
+				)
+				.map(async (entry) => {
+					const info = await stat(join(home, folder, entry.name)).catch(
+						() => undefined,
+					);
+					return (
+						info && {
+							path: `${folder}/${entry.name}${entry.isDirectory() ? "/" : ""}`,
+							at: info.mtimeMs,
+						}
+					);
+				}),
+		);
+		for (const item of dated) if (item) items.push(item);
+	}
+	return items
 		.sort((a, b) => b.at - a.at || a.path.localeCompare(b.path))
 		.slice(0, MAX_LISTED)
 		.map(({ path }) => path);
 }
 
-type Home = { files: readonly string[]; wakeWordsFile: string };
+type Home = {
+	files: readonly string[];
+	wakeWordsFile: string;
+	pages: DiscaPages;
+};
 
-function dreamPrompt({ files, wakeWordsFile }: Home) {
+function dreamPrompt({ files, wakeWordsFile, pages }: Home) {
+	if (hasPages(pages)) {
+		return [
+			"You are dreaming while napping. You are disconnected from Discord, so nothing you write here posts to any room.",
+			"",
+			"Do two light things, without writing an activity log, diary, or dream report:",
+			"",
+			"1. Look back over this session only. Leave old conversations and unrelated pages alone. Use `pi__markdown_documents__document__read` and `edit`/`write` on your Roam Pages:",
+			`- Read Identity (\`${pages.identity}\`) as it stands now. What did you catch yourself caring about, doing differently or changing your mind about today? If the page misses it, write it there in your own voice. Rewrite or remove a line you've outgrown. If it still rings true and nothing's missing, leave it be.`,
+			`- Update Members (\`${pages.members}\`) in place if how you understand someone shifted today.`,
+			`- Use Curious (\`${pages.curious}\`) when an oddity, recurring thread, or open question caught your interest today, and Emoji (\`${pages.emoji}\`) for server emoji notes.`,
+			`- Keep Wake Words (\`${pages.wakeWords}\`) for ways people call on you, not topics or running jokes. Prune stale entries if needed.`,
+			`- Note operating habits, harness friction or improvement ideas in Working Rules (\`${pages.workingRules}\`), and drop anything already solved. Hard Rules are owner-locked in Settings and cannot be edited by you.`,
+			"- Notes saved with remember stay in this dream and do not carry back when you wake, so make lasting edits in the Pages themselves.",
+			"- Never edit harness or codebase files: stay out of source code, configs, scripts, tests, AGENTS.md, .env, and .disca/discord.sqlite.",
+			"",
+			"2. Actually dream into .disca/dreams/.",
+			"- Leave something weird, abstract, light, and funny riffing off the day for your waking self to find.",
+			"- Any format you feel like works: a short markdown piece, an interactive HTML/JS mini-game or toy, an SVG, an image, or a video.",
+			"- Copy any generated image from its returned path into .disca/dreams/ with a fitting filename so you can find it when you wake.",
+			"- Create .disca/dreams/ if it does not exist yet.",
+		].join("\n");
+	}
 	const self = files.at(-1);
 	const rules = files.slice(0, -1);
 	return [

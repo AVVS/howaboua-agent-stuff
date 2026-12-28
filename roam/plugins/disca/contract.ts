@@ -21,6 +21,7 @@ import {
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { AgentTools } from "@earendil-works/pi-roam/v1/harness";
+import { DocumentId } from "@earendil-works/pi-roam/v1/markdown-documents";
 import type { ModelId, ProviderId } from "@earendil-works/pi-roam/v1/providers";
 import { upgradeSettings } from "./defaults.ts";
 import { CHANNEL_POLICIES } from "./discord/config.ts";
@@ -104,6 +105,64 @@ export const AgentSettings = obj({
 });
 export type AgentSettings = Static<typeof AgentSettings>;
 
+/** How many characters owner-locked Hard Rules may hold. */
+export const DISCA_RULES_MAX = 16_000;
+export const DiscaRules = str({ max: DISCA_RULES_MAX });
+
+export const DISCA_PAGES = [
+	"identity",
+	"workingRules",
+	"members",
+	"curious",
+	"emoji",
+	"wakeWords",
+] as const;
+export type DiscaPage = (typeof DISCA_PAGES)[number];
+
+export const DiscaPages = obj({
+	identity: DocumentId,
+	workingRules: DocumentId,
+	members: DocumentId,
+	curious: DocumentId,
+	emoji: DocumentId,
+	wakeWords: DocumentId,
+});
+export type DiscaPages = Static<typeof DiscaPages>;
+
+export const EMPTY_DISCA_PAGES: DiscaPages = {
+	identity: "" as DocumentId,
+	workingRules: "" as DocumentId,
+	members: "" as DocumentId,
+	curious: "" as DocumentId,
+	emoji: "" as DocumentId,
+	wakeWords: "" as DocumentId,
+};
+
+/** Safe operational knobs an agent may tune in Roam; never secrets, owner, rooms, people or limits. */
+export const TuneSettings = obj({
+	timeZone: opt(str({ min: 1, max: 60 })),
+	naps: opt(bool()),
+	dreams: opt(bool()),
+	contextTokens: opt(ContextTokens),
+	threads: opt(
+		obj({
+			separate: opt(bool()),
+			contextTokens: opt(ContextTokens),
+			quietMinutes: opt(int({ min: 1, max: 1440 })),
+		}),
+	),
+	discord: opt(
+		obj({
+			statusText: opt(str({ max: MAX_STATUS_LENGTH })),
+			statusType: opt(oneOf(...DISCORD_STATUS_TYPES)),
+			wakeMin: opt(int({ min: 1, max: 100 })),
+			wakeMax: opt(int({ min: 1, max: 100 })),
+			aliases: opt(arr(str({ min: 1, max: 80 }), { max: 50 })),
+		}),
+	),
+});
+export type TuneSettings = Static<typeof TuneSettings>;
+
 /** Which secrets are saved. Their values never leave the vault through these settings. */
 export const SavedSecrets = obj({ bot: bool(), bridge: bool() });
 export const SecretName = oneOf("bot", "bridge");
@@ -175,7 +234,7 @@ const DiscaKindV1 = discaPlugin.thing("settings", {
 	input: obj({}),
 });
 /** Version 2 asks Discord who made the bot and which rooms it sees. */
-export const DiscaKind = DiscaKindV1.evolve((e) =>
+const DiscaKindV2 = DiscaKindV1.evolve((e) =>
 	e
 		.addMethod("lookAround", obj({}), Surroundings)
 		.addMethod("allowReading", obj({}), nul())
@@ -188,6 +247,54 @@ export const DiscaKind = DiscaKindV1.evolve((e) =>
 				"moveIn",
 				"lookAround",
 				"allowReading",
+			],
+		}),
+);
+/** Version 3 adds owner-locked Hard Rules, Roam Pages, disk import, and safe agent tuning. */
+export const DiscaKind = DiscaKindV2.evolve((e) =>
+	e
+		.addState("hardRules", DiscaRules)
+		.addState("pages", DiscaPages)
+		.addMethod("setHardRules", obj({ rules: DiscaRules }), nul())
+		.addMethod(
+			"ensurePages",
+			obj({ session: SessionId, name: opt(str({ min: 1, max: 32 })) }),
+			DiscaPages,
+		)
+		.addMethod(
+			"importDiskPages",
+			obj({ session: SessionId, folder: str({ min: 1, max: 4096 }) }),
+			obj({ imported: arr(str()), skipped: arr(str()) }),
+		)
+		.addMethod("tune", TuneSettings, nul())
+		.changeTick("use", {
+			gives: [
+				"settings",
+				"saved",
+				"home",
+				"credentials",
+				"hardRules",
+				"pages",
+				"ensurePages",
+				"tune",
+			],
+		})
+		.changeTick("read", {
+			gives: ["settings", "saved", "home", "hardRules", "pages"],
+		})
+		.changeTick("configure", {
+			gives: [
+				"read",
+				"save",
+				"setSecret",
+				"importEnv",
+				"moveIn",
+				"lookAround",
+				"allowReading",
+				"setHardRules",
+				"ensurePages",
+				"importDiskPages",
+				"tune",
 			],
 		}),
 );

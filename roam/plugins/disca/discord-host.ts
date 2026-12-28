@@ -46,6 +46,7 @@ export type HostOptions = {
 	/** Private housekeeping, whether naps are on or not. */
 	housekeeping: Pick<ReturnType<typeof createNaps>, "settle" | "start">;
 	opsReport: DiscordOpsReporter;
+	wakeWords?: DiscaConfig["wakeWords"];
 	restart(): Promise<void>;
 	report(message: string): void;
 };
@@ -59,6 +60,7 @@ function discordConfig({
 	settings,
 	credentials,
 	home,
+	wakeWords,
 }: HostOptions): DiscaConfig {
 	const { discord, name } = settings;
 	const dataDir = statePath(home);
@@ -71,6 +73,7 @@ function discordConfig({
 		configPath: join(home, ".env"),
 		assetsDir: join(dataDir, "live-assets"),
 		wakeWordsFile: discord.wakeWordsFile,
+		...(wakeWords ? { wakeWords } : {}),
 		token: credentials.bot,
 		ownerId: discord.ownerId || undefined,
 		defaultDmUserId: discord.dmUserId || discord.ownerId,

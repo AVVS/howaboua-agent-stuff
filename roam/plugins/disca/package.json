@@ -23,6 +23,7 @@
     "*.ts",
     "*.tsx",
     "discord",
+    "docs",
     "memory",
     "naps",
     "ops",

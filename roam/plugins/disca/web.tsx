@@ -4,16 +4,18 @@ import {
 	Translations,
 } from "@earendil-works/pi-roam/v1";
 import {
-	SmartToyIcon,
 	KeyIcon,
 	requestForm,
+	SmartToyIcon,
 	thingPage,
 } from "@earendil-works/pi-roam/v1/web";
+import { ShareParts } from "@earendil-works/pi-roam/v1/web/things";
 import { ConnectRequest, DiscaKind } from "./contract.ts";
 import { messages, settingsMessages } from "./messages.ts";
 import { discaPlugin } from "./plugin.ts";
 import { ConnectDescription, ConnectForm } from "./ui/connect-form.tsx";
 import { DiscaSettings } from "./ui/settings.tsx";
+import { DiscaShareNote } from "./ui/share-note.tsx";
 
 export default defineFacet((host, self) => {
 	thingPage(self, DiscaKind, {
@@ -29,6 +31,20 @@ export default defineFacet((host, self) => {
 		description: ConnectDescription,
 		keepDraft: true,
 	});
+	self.contribute(ShareParts, [
+		{
+			slot: "share",
+			part: discaPlugin.id("share"),
+			order: 20,
+			component: DiscaShareNote,
+		},
+		{
+			slot: "invite",
+			part: discaPlugin.id("share-invite"),
+			order: 20,
+			component: DiscaShareNote,
+		},
+	]);
 	self.contribute(Translations, messages.translations);
 	// One object contributes to a registry once.
 	contribute(host, discaPlugin.id("settings-texts"), (part) => {

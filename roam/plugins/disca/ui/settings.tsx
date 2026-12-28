@@ -19,8 +19,10 @@ import { useState } from "react";
 import type { AgentSettings, DiscaKind, DiscordSettings } from "../contract.ts";
 import { DISCORD_STATUS_TYPES } from "../discord/presence.ts";
 import { settingsMessages } from "../messages.ts";
+import { hasPages } from "../pages.ts";
 import { ContextSettings } from "./context-settings.tsx";
 import { LiveStatus } from "./live-status.tsx";
+import { HardRulesSection, PagesSection } from "./pages-settings.tsx";
 import { Rooms } from "./rooms.tsx";
 import { useSurroundings } from "./surroundings.ts";
 
@@ -53,8 +55,11 @@ export function DiscaSettings({
 	const stored = useWatch(read?.settings);
 	const saved = useWatch(read?.saved);
 	const home = useWatch(read?.home);
+	const hardRules = useWatch(read?.hardRules);
+	const pages = useWatch(read?.pages);
 	const action = useAction(configure);
 	const [draft, setDraft] = useState<AgentSettings>();
+	const [hardRulesDraft, setHardRulesDraft] = useState<string>();
 	// Typed text is kept apart until it is saved, so half a number or an empty line survives typing.
 	const [text, setText] = useState<Record<string, string>>({});
 	const [secrets, setSecrets] = useState({ bot: "", bridge: "" });
@@ -68,10 +73,18 @@ export function DiscaSettings({
 			? String(bots)
 			: undefined,
 	);
-	if (!stored || !saved || home === undefined) return null;
+	if (
+		!stored ||
+		!saved ||
+		home === undefined ||
+		hardRules === undefined ||
+		!pages
+	)
+		return null;
 	const locked = readOnly || !configure;
 	const now = draft ?? stored;
 	const { discord } = now;
+	const pagesActive = hasPages(pages);
 	const set = (change: Partial<AgentSettings>) =>
 		setDraft({ ...now, ...change });
 	const setDiscord = (change: Partial<DiscordSettings>) =>
@@ -157,11 +170,16 @@ export function DiscaSettings({
 					next.discord[key as Numbers] = Number(value);
 				}
 			}
-			for (const name of ["bot", "bridge"] as const)
-				if (secrets[name].trim())
-					await configure.setSecret({ name, value: secrets[name] }, ctx);
-			await configure.save({ settings: next }, ctx);
+			if (hardRulesDraft !== undefined)
+				await configure.setHardRules({ rules: hardRulesDraft }, ctx);
+			if (draft) {
+				for (const name of ["bot", "bridge"] as const)
+					if (secrets[name].trim())
+						await configure.setSecret({ name, value: secrets[name] }, ctx);
+				await configure.save({ settings: next }, ctx);
+			}
 			setDraft(undefined);
+			setHardRulesDraft(undefined);
 			setText({});
 			if (secrets.bot.trim()) setBots((last) => last + 1);
 			setSecrets({ bot: "", bridge: "" });
@@ -232,7 +250,20 @@ export function DiscaSettings({
 				</RowList>
 				<RowNote>{t("afterNapNote")}</RowNote>
 			</Stack>
-			{list("files", t("files"), t("filesNote"))}
+			<HardRulesSection
+				rules={hardRulesDraft ?? hardRules}
+				locked={locked}
+				onChange={setHardRulesDraft}
+			/>
+			<PagesSection
+				pages={pages}
+				workspace={workspace}
+				home={home}
+				name={now.name}
+				locked={locked}
+				configure={configure}
+			/>
+			{pagesActive ? null : list("files", t("files"), t("filesNote"))}
 			<ContextSettings
 				settings={now}
 				set={locked ? undefined : set}
@@ -348,14 +379,16 @@ export function DiscaSettings({
 				t(shared ? "gatewayUsersNote" : "allowedUsersNote"),
 			)}
 			{list("aliases", t("aliases"))}
-			<Stack align="stretch" gap="xxSmall">
-				<RowList>
-					{field(t("wakeWordsFile"), discord.wakeWordsFile, (wakeWordsFile) =>
-						setDiscord({ wakeWordsFile }),
-					)}
-				</RowList>
-				<RowNote>{t("wakeWordsNote")}</RowNote>
-			</Stack>
+			{pagesActive ? null : (
+				<Stack align="stretch" gap="xxSmall">
+					<RowList>
+						{field(t("wakeWordsFile"), discord.wakeWordsFile, (wakeWordsFile) =>
+							setDiscord({ wakeWordsFile }),
+						)}
+					</RowList>
+					<RowNote>{t("wakeWordsNote")}</RowNote>
+				</Stack>
+			)}
 
 			<Stack align="stretch" gap="xxSmall">
 				<RowHeading>{t("limitsHeading")}</RowHeading>
@@ -370,7 +403,7 @@ export function DiscaSettings({
 
 			{bad ? <ErrorLine text={t("number")} /> : null}
 			{action.error === undefined ? null : <ErrorLine text={action.error} />}
-			{draft && !locked ? (
+			{(draft || hardRulesDraft !== undefined) && !locked ? (
 				<RowList>
 					<ActionRow
 						Icon={CheckIcon}

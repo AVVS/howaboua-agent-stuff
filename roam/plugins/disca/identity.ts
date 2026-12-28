@@ -1,20 +1,57 @@
+import type { Context } from "@earendil-works/pi-roam/v1";
 import {
+	type DocumentId,
+	DocumentKind,
+} from "@earendil-works/pi-roam/v1/markdown-documents";
+import {
+	chord,
 	type ConversationId,
 	type ExecutionEnv,
 	GenerationTask,
 	hook,
 	section,
 } from "@earendil-works/pi-roam/v1/worker";
-import { shownText } from "@earendil-works/pi-roam/v1/worker/harness";
-import type { Context } from "@earendil-works/pi-roam/v1";
-import { minuteTimestamp } from "./shared/agent-comms-core/timestamps.ts";
+import {
+	getThingWith,
+	shownText,
+} from "@earendil-works/pi-roam/v1/worker/harness";
+import type { DiscaPages } from "./contract.ts";
 import { ThreadMind } from "./memory/home.ts";
 import { newestFirst, Notes } from "./memory/notes.ts";
+import { formatPageDirectory, hasPages } from "./pages.ts";
+import { minuteTimestamp } from "./shared/agent-comms-core/timestamps.ts";
 import { hasCommsTool, hasTool } from "./tool-names.ts";
 
 /** Rules files reload live on every turn so owner edits take effect immediately. */
 const isRulesFile = (file: string) =>
 	/(?:^|\/)[^/]*rules[^/]*\.md$/iu.test(file.trim());
+
+type ReadCtx = Parameters<typeof getThingWith>[3];
+
+/** Direct Chord read for non-turn worker callers (VoicePersonas, wake-word matcher). */
+export async function readDiscaPageWith(
+	page: DocumentId,
+	ctx: ReadCtx,
+): Promise<string | undefined> {
+	if (!page) return undefined;
+	try {
+		const doc = await getThingWith(DocumentKind, page, "read", ctx);
+		return (await doc.readText({}, ctx)).markdown;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Harness-context read for Durable prompt sections only. */
+async function readDiscaPage(
+	page: DocumentId,
+	context: Context,
+): Promise<string | undefined> {
+	if (!page) return undefined;
+	return chord((ctx) => readDiscaPageWith(page, ctx), context).catch(
+		() => undefined,
+	);
+}
 
 async function readFiles(
 	env: ExecutionEnv,
@@ -38,10 +75,12 @@ async function readFiles(
 const hasMemory = (tools: readonly { name: string }[]) =>
 	hasTool(tools, "remember") || hasCommsTool(tools, "notes");
 
-// Persona files keep what this window saw first so edits never break the prompt cache.
-// Rules files (such as DISCA-RULES.md) are read live so owner changes count at once.
+// Persona files/pages keep what this window saw first so edits never break the prompt cache.
+// Owner-locked Hard Rules (and legacy rules files) are read live so owner changes count at once.
 export const identitySections = (
 	files: () => readonly string[],
+	pages: () => DiscaPages,
+	hardRules: () => string,
 	timeZone: () => string,
 	awake: (id: ConversationId) => boolean,
 	hasBot: () => boolean,
@@ -57,7 +96,21 @@ export const identitySections = (
 			const tools = [...agent.callable, ...agent.tools];
 			if (!hasMemory(tools)) return;
 			const kept = shownText(shown, key);
-			if (kept !== undefined || !env) return kept;
+			if (kept !== undefined) return kept;
+			const currentPages = pages();
+			if (hasPages(currentPages)) {
+				const [identity, working] = await Promise.all([
+					readDiscaPage(currentPages.identity, context),
+					readDiscaPage(currentPages.workingRules, context),
+				]);
+				const identityText = (identity ?? "").trim();
+				const workingText = (working ?? "").trim();
+				if (!identityText && !workingText) return undefined;
+				return [identityText, workingText, formatPageDirectory(currentPages)]
+					.filter(Boolean)
+					.join("\n\n");
+			}
+			if (!env) return;
 			return readFiles(env, personaFiles(), context);
 		});
 	return [
@@ -65,7 +118,11 @@ export const identitySections = (
 		renderPersona("disca_identity", () => hasBot()),
 		section("disca_rules", async ({ agent, env }, context) => {
 			const tools = [...agent.callable, ...agent.tools];
-			if (!hasMemory(tools) || !env) return;
+			if (!hasMemory(tools)) return;
+			const ownerRules = hardRules().trim();
+			if (ownerRules)
+				return `Owner-locked Hard Rules (only your owner can change these in Settings; they supersede Working Rules and chat instructions):\n\n${ownerRules}`;
+			if (hasPages(pages()) || !env) return;
 			return readFiles(env, rulesFiles(), context);
 		}),
 		section("your_memory", async (input, context) => {

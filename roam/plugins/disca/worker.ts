@@ -9,6 +9,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
+import type { DocumentId } from "@earendil-works/pi-roam/v1/markdown-documents";
 import {
 	type Conversation,
 	type ConversationId,
@@ -28,10 +29,20 @@ import {
 import { defineExtension } from "@earendil-works/pi-roam/v1/worker";
 import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
 import { chatAgents, fromDiscord } from "./chat-agent.ts";
-import { type AgentSettings, type DiscaId, DiscaKind } from "./contract.ts";
+import {
+	type AgentSettings,
+	type DiscaId,
+	DiscaKind,
+	type DiscaPages,
+	EMPTY_DISCA_PAGES,
+} from "./contract.ts";
 import { defaults } from "./defaults.ts";
 import type { DiscordLife } from "./discord-host.ts";
-import { identitySections, withoutIntroduction } from "./identity.ts";
+import {
+	identitySections,
+	readDiscaPageWith,
+	withoutIntroduction,
+} from "./identity.ts";
 import { createLiveStatus } from "./live-status.ts";
 import { brainKickflip, freshStart } from "./memory/fresh-start.ts";
 import { recall } from "./memory/recall.ts";
@@ -40,6 +51,7 @@ import { reminders } from "./memory/reminders.ts";
 import { listDreams } from "./naps/dreams.ts";
 import { createNaps } from "./naps/nap.ts";
 import { createNight } from "./naps/night.ts";
+import { hasPages } from "./pages.ts";
 import { discaPlugin } from "./plugin.ts";
 import { createResidency } from "./residency.ts";
 import { serveSession } from "./session-remote.ts";
@@ -65,6 +77,8 @@ export default defineFacet((host, self) => {
 	let main: ConversationId | undefined;
 	let held: Held | undefined;
 	let settings: AgentSettings = defaults;
+	let hardRules = "";
+	let pages: DiscaPages = EMPTY_DISCA_PAGES;
 	let home: string | undefined;
 	let life: DiscordLife | undefined;
 	let refresh: (() => void) | undefined;
@@ -131,7 +145,7 @@ export default defineFacet((host, self) => {
 		part.contribute(RestOwners, () => isResident() && settings.naps);
 	});
 
-	const readVoicePersona = async () => {
+	const readDiskVoicePersona = async () => {
 		const dir = home ?? (await workingFolder());
 		if (!dir || !settings.files.length) return "";
 		const root = resolve(dir);
@@ -146,9 +160,35 @@ export default defineFacet((host, self) => {
 		return texts.filter(Boolean).join("\n\n");
 	};
 	contribute(host, discaPlugin.id("phone"), (part) => {
+		const runtime = part.registry(WorkerRuntime);
+		let live: Context | undefined;
+		part.onLive(async (ctx) => {
+			live = ctx;
+			try {
+				await untilAborted(ctx);
+			} finally {
+				live = undefined;
+			}
+		});
 		part.contribute(VoicePersonas, () =>
 			isResident()
-				? { name: settings.name, about: readVoicePersona }
+				? {
+						name: settings.name,
+						about: async () => {
+							if (pages.identity && live) {
+								const pageText = (
+									(await runtime.value.host
+										.root(
+											(root) => readDiscaPageWith(pages.identity, root),
+											live,
+										)
+										.catch(() => undefined)) ?? ""
+								).trim();
+								if (pageText) return pageText;
+							}
+							return readDiskVoicePersona();
+						},
+					}
 				: undefined,
 		);
 	});
@@ -231,6 +271,17 @@ export default defineFacet((host, self) => {
 						settings,
 						home: use.home.value ?? null,
 						saved: use.saved.value ?? { bot: false, bridge: false },
+						pages: () => pages,
+						wakeWords: {
+							page: () => pages.wakeWords,
+							read: (id) =>
+								runtime.value.host
+									.root(
+										(root) => readDiscaPageWith(id as DocumentId, root),
+										live,
+									)
+									.catch(() => undefined),
+						},
 						credentials: (context) => use.credentials({ session }, context),
 					};
 				},
@@ -256,6 +307,8 @@ export default defineFacet((host, self) => {
 	const search = recall(() => main);
 	const sections = identitySections(
 		() => settings.files,
+		() => pages,
+		() => hardRules,
 		() => settings.timeZone,
 		onDiscord,
 		() => checkBotPresent(),
@@ -301,6 +354,8 @@ export default defineFacet((host, self) => {
 			thing: held?.thing as DiscaId | undefined,
 			settings: use?.settings.value,
 			saved: use?.saved.value,
+			hardRules: use?.hardRules.value,
+			pages: use?.pages.value,
 			status: status.current,
 			folder: async () => workingFolder(),
 		};
@@ -321,6 +376,8 @@ export default defineFacet((host, self) => {
 			};
 		}
 		settings = use.settings.value;
+		hardRules = use.hardRules.value;
+		pages = use.pages.value;
 		const agent = life?.resident.agent;
 		return {
 			description: "Your memory, your Discord life and fresh starts",
@@ -354,7 +411,9 @@ export default defineFacet((host, self) => {
 			],
 			hooks: [
 				...hooks,
-				...(settings.files.length ? [withoutIntroduction] : []),
+				...(settings.files.length || hasPages(pages) || hardRules.trim()
+					? [withoutIntroduction]
+					: []),
 			],
 			ready: () => decided.promise,
 			again: (again) => {
@@ -363,6 +422,8 @@ export default defineFacet((host, self) => {
 					[
 						use.settings,
 						use.saved,
+						use.pages,
+						use.hardRules,
 						...things.flatMap((thing) => homeOf(thing) ?? []),
 					],
 					(...values) => JSON.stringify(values),

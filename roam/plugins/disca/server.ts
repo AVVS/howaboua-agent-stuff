@@ -19,6 +19,7 @@ import {
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import {
+	callerKey,
 	ServerRuntime,
 	serveRequestTypes,
 	Things,
@@ -32,7 +33,10 @@ import {
 	ConnectRequest,
 	DiscaId,
 	DiscaKind,
+	DiscaPages,
+	DiscaRules,
 	DiscaSession,
+	EMPTY_DISCA_PAGES,
 } from "./contract.ts";
 import { defaults, upgradeSettings } from "./defaults.ts";
 import { discaPlugin } from "./plugin.ts";
@@ -48,31 +52,57 @@ import {
 } from "./setup/bot-account.ts";
 import { problems } from "./setup/check.ts";
 import { readBotEnv } from "./setup/env.ts";
+import {
+	applyTune,
+	ensureDiscaPages,
+	importDiskPagesFromFolder,
+} from "./setup/pages.ts";
 
 const MAX_ENV_BYTES = 64 * 1024;
 const RETRY_MS = 15_000;
 const DISCORD_MS = 20_000;
 
+export const EMPTY_STORED = {
+	settings: defaults,
+	home: null as SessionId | null,
+	bot: "",
+	bridge: "",
+	hardRules: "",
+	pages: EMPTY_DISCA_PAGES,
+};
+
+export function migrateStored(old: unknown) {
+	const before = old as {
+		settings?: Partial<AgentSettings>;
+		home?: SessionId | null;
+		bot?: string;
+		bridge?: string;
+		hardRules?: string;
+		pages?: Partial<DiscaPages>;
+	};
+	return {
+		home: before.home ?? null,
+		bot: before.bot ?? "",
+		bridge: before.bridge ?? "",
+		hardRules: before.hardRules ?? "",
+		pages: { ...EMPTY_DISCA_PAGES, ...before.pages },
+		settings: upgradeSettings(before.settings ?? {}),
+	};
+}
+
 const Stored = discaPlugin.thingValue(DiscaKind, "agent", {
-	version: 2,
-	// Version 1 had no context limits, threads or side model.
-	migrate: (old) => {
-		const before = old as { settings: Partial<AgentSettings> };
-		return {
-			home: null,
-			bot: "",
-			bridge: "",
-			...before,
-			settings: upgradeSettings(before.settings),
-		};
-	},
+	version: 3,
+	// Version 1 had no context limits, threads or side model. Version 2 had no hardRules or Roam Pages.
+	migrate: migrateStored,
 	schema: obj({
 		settings: AgentSettings,
 		home: nullable(SessionId),
 		bot: str(),
 		bridge: str(),
+		hardRules: DiscaRules,
+		pages: DiscaPages,
 	}),
-	empty: { settings: defaults, home: null, bot: "", bridge: "" },
+	empty: EMPTY_STORED,
 });
 
 const AwakeState = obj({
@@ -333,11 +363,7 @@ export default defineFacet((host, self) => {
 	thingServer(host, DiscaKind, {
 		values: [Stored],
 		making: async ({ thing }, ctx) => {
-			await Stored.start(
-				thing,
-				{ settings: defaults, home: null, bot: "", bridge: "" },
-				ctx,
-			);
+			await Stored.start(thing, EMPTY_STORED, ctx);
 		},
 		deleted: async (thing, ctx) => {
 			await (
@@ -348,6 +374,7 @@ export default defineFacet((host, self) => {
 			const stored = Stored.at(self, thing);
 			const secrets = self.get(Secrets, {});
 			const awake = self.get(AwakeSessions, {});
+			const things = self.get(Things, {});
 			type Ctx = Parameters<typeof stored.update>[1];
 			const publish = async (ctx: Ctx) => {
 				const { settings, home } = stored.value.value;
@@ -407,6 +434,30 @@ export default defineFacet((host, self) => {
 				if (!token) throw invalid("args", "Paste the bot token first.");
 				return token;
 			};
+			const assertPagesSession = async (
+				session: SessionId,
+				principal: NonNullable<Ctx["principal"]>,
+				ctx: Ctx,
+			) => {
+				const currentHome = stored.value.value.home;
+				if (currentHome !== null) {
+					if (currentHome !== session)
+						throw forbidden("disca: this session is not where the agent lives");
+					return;
+				}
+				const answer = await things.answerOf(
+					{
+						workspace: session as unknown as WorkspaceId,
+						thing,
+						callerKey: callerKey(principal),
+					},
+					ctx,
+				);
+				if (answer?.depth !== 0)
+					throw forbidden(
+						"disca: this settings thing does not live in this session",
+					);
+			};
 			return {
 				lookAround: async (_, ctx) => {
 					const token = await botToken(ctx);
@@ -425,6 +476,88 @@ export default defineFacet((host, self) => {
 						bridge: !!value.bridge,
 					})),
 				home: () => self.derive([stored.value], ([value]) => value.home),
+				hardRules: () =>
+					self.derive([stored.value], ([value]) => value.hardRules),
+				pages: () => self.derive([stored.value], ([value]) => value.pages),
+				setHardRules: async ({ rules }, ctx) => {
+					await stored.update((draft) => ({ ...draft, hardRules: rules }), ctx);
+					return null;
+				},
+				ensurePages: async ({ session, name }, ctx) => {
+					const principal = ctx.principal;
+					if (principal?.kind === "worker") {
+						if (principal.session !== session)
+							throw forbidden("disca: session mismatch");
+					} else if (principal?.kind !== "person") {
+						throw forbidden(
+							"disca: only the home session or an admin may ensure pages",
+						);
+					}
+					await assertPagesSession(session, principal, ctx);
+					const by =
+						principal.kind === "person"
+							? ({ kind: "person", person: principal.person } as const)
+							: ({ kind: "plugin", plugin: discaPlugin.name } as const);
+					const { settings, pages } = stored.value.value;
+					const next = await ensureDiscaPages(
+						things,
+						thing,
+						session,
+						name ?? settings.name,
+						pages,
+						by,
+						ctx,
+					);
+					await stored.update((draft) => ({ ...draft, pages: next }), ctx);
+					return next;
+				},
+				importDiskPages: async ({ session, folder }, ctx) => {
+					const principal = ctx.principal;
+					if (principal?.kind !== "person")
+						throw forbidden("disca: only an admin may import local files");
+					await assertPagesSession(session, principal, ctx);
+					const { settings, pages, hardRules } = stored.value.value;
+					const result = await importDiskPagesFromFolder(
+						things,
+						thing,
+						session,
+						folder,
+						settings.name,
+						{ pages, hardRules },
+						{ kind: "person", person: principal.person },
+						ctx,
+					);
+					await stored.update(
+						(draft) => ({
+							...draft,
+							pages: result.pages,
+							hardRules: result.hardRules,
+							settings: {
+								...draft.settings,
+								files: result.pages.identity ? [] : draft.settings.files,
+							},
+						}),
+						ctx,
+					);
+					return { imported: result.imported, skipped: result.skipped };
+				},
+				tune: async (patch, ctx) => {
+					const principal = ctx.principal;
+					if (principal?.kind === "worker") {
+						if (stored.value.value.home !== principal.session)
+							throw forbidden(
+								"disca: this session is not where the agent lives",
+							);
+					} else if (principal?.kind !== "person") {
+						throw forbidden(
+							"disca: only the home session or an admin may tune",
+						);
+					}
+					const next = applyTune(stored.value.value.settings, patch);
+					await stored.update((draft) => ({ ...draft, settings: next }), ctx);
+					await publish(ctx);
+					return null;
+				},
 				save: async ({ settings }, ctx) => {
 					check(settings);
 					await stored.update((draft) => ({ ...draft, settings }), ctx);

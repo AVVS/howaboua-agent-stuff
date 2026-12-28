@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { type Context, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import type { Conversation, Harness } from "@earendil-works/pi-roam/v1/worker";
-import type { AgentSettings } from "../contract.ts";
+import type { AgentSettings, DiscaPages } from "../contract.ts";
 import type { Naps } from "../discord-host.ts";
 import type { LiveStatus } from "../live-status.ts";
 import { dream } from "./dreams.ts";
@@ -22,6 +22,7 @@ export function createNight(
 		conversation: Conversation,
 		folder: string,
 		settings: AgentSettings,
+		pages: () => DiscaPages,
 		live: Context,
 	): Naps => ({
 		wake: (wake) => naps.wake(conversation.id, wake),
@@ -42,6 +43,7 @@ export function createNight(
 				const home = {
 					files: settings.files,
 					wakeWordsFile: settings.discord.wakeWordsFile,
+					pages: pages(),
 				};
 				const night = dream(
 					harness,
