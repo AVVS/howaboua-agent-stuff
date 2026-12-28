@@ -1,6 +1,10 @@
 // Shared optional Layer 1 composable `AnswerFoot` coordinator isolated per web `host`.
 import { contribute } from "@earendil-works/pi-roam/v1";
-import { Components, componentOf } from "@earendil-works/pi-roam/v1/web";
+import {
+	Components,
+	PageConnection,
+	componentOf,
+} from "@earendil-works/pi-roam/v1/web";
 import {
 	AnswerFoot,
 	type AnswerFootProps,
@@ -162,8 +166,10 @@ export function registerAnswerFootItem(
 	host: FacetHost,
 	item: AnswerFootItem,
 ): void {
-	const coordinator = coordinatorFor(host);
 	contribute(host, `${item.id}-answer-foot`, (owner) => {
+		// Chord creates a facet wrapper per plugin, but the page's registry
+		// watchable is shared by every plugin on this host across reloads.
+		const coordinator = coordinatorFor(owner.registry(PageConnection));
 		const replacement = [
 			componentOf(AnswerFoot, coordinator.composed, { replaces: true }),
 		];
