@@ -5,8 +5,12 @@ import {
 	contribute,
 	defineFacet,
 	deny,
+	obj,
+	oneOf,
+	opt,
 	reportError,
 	sleep,
+	str,
 	untilAborted,
 } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
@@ -17,23 +21,52 @@ import {
 	type Tx,
 } from "@earendil-works/pi-roam/v1/worker";
 import {
+	answered,
+	defineTool,
 	HarnessPlugins,
 	type OpenHarness,
 	SessionHarness,
 	SessionSettings,
 	shownText,
+	thingTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { mentionExpander } from "@earendil-works/pi-roam/v1/worker/mentions";
-import { type ChatAgent, ChatAgents } from "./agent.ts";
 import { listen } from "./chat/listen.ts";
 import { page } from "./chat/pages.ts";
 import { post } from "./chat/post.ts";
-import { ChatWorker, GuestMention } from "./contract.ts";
+import { ChatWorker, GuestKind, GuestMention } from "./contract.ts";
 import { hubIn, turnHub } from "./hub.ts";
 import { guestsPlugin } from "./plugin.ts";
-import { around, tagged } from "./tool-copy.ts";
+import {
+	type ChatAgent,
+	composeChatAgents,
+	GuestChatAgents,
+} from "./shared/roam-resident/resident.ts";
+import {
+	around,
+	formatGuestStatus,
+	SETUP_GUIDE,
+	SETUP_NAMESPACE_DESCRIPTION,
+	SETUP_TOOL_DESCRIPTION,
+	tagged,
+} from "./tool-copy.ts";
 
 const OPENS_WITHIN_S = 15;
+
+const setupTool = defineTool({
+	name: "setup",
+	scope: "main",
+	description: SETUP_TOOL_DESCRIPTION,
+	parameters: obj({ action: opt(oneOf("guide", "status")) }),
+	structuredOutputSchema: str(),
+	async execute({ action }, _api, context) {
+		if (action === "status") {
+			const status = await turnHub.status(context);
+			return answered(formatGuestStatus(status));
+		}
+		return answered(SETUP_GUIDE);
+	},
+});
 
 export default defineFacet((host, self) => {
 	let open: OpenHarness | undefined;
@@ -44,6 +77,11 @@ export default defineFacet((host, self) => {
 	const failed = (error: unknown) => reportError("guests", error);
 	const conversation = async (context: Context) =>
 		main === undefined ? undefined : open?.durable.conversation(main, context);
+
+	thingTools(self, GuestKind, {
+		description: SETUP_NAMESPACE_DESCRIPTION,
+		tools: () => [setupTool],
+	});
 
 	mentionExpander(self, GuestMention, {
 		ids: ({ guest }) => [["guest", guest]],
@@ -70,17 +108,9 @@ export default defineFacet((host, self) => {
 		}),
 	]);
 
-	host.serve(ChatAgents, {
-		compose: (table) => () => {
-			for (const { value } of table) {
-				const present = value();
-				if (present) return present;
-			}
-			return undefined;
-		},
-	});
+	host.serve(GuestChatAgents, { compose: composeChatAgents });
 	contribute(host, guestsPlugin.id("listening"), (part) => {
-		const agents = part.registry(ChatAgents);
+		const agents = part.registry(GuestChatAgents);
 		agent = () => agents.value();
 		part.on(part.registry(SessionHarness), ({ value }) => {
 			open = value;

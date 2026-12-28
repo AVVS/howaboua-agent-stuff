@@ -34,6 +34,7 @@ import {
 	started,
 } from "../tool-copy.ts";
 import { describe, isLive, personMay, stepDown } from "./access.ts";
+import { runDocsTool } from "./docs.ts";
 import { answer, questions } from "./questions.ts";
 import { Refusal } from "./refusal.ts";
 import { type Guest, waiting } from "./state.ts";
@@ -455,6 +456,7 @@ const TOOLS: Record<string, (visit: Visit, args: Args) => Promise<string>> = {
 	roam_say: say,
 	roam_chats: chats,
 	roam_start: start,
+	roam_docs: runDocsTool,
 	roam_feed: feedDispatch,
 	roam_feed_read: feedRead,
 	roam_feed_post: feedPost,

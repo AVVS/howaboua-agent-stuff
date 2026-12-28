@@ -121,6 +121,34 @@ const TOOLS: Tool[] = [
 			"request_id",
 		],
 	},
+	{
+		name: "roam_docs",
+		description:
+			"Roam Markdown documents you have access to. action: list (default; workspace?, query?), read (document, workspace?), write (document, markdown, workspace?), edit (document, old_text, new_text?, workspace?), make (name, markdown?, workspace?)",
+		properties: {
+			action: {
+				type: "string",
+				enum: ["list", "read", "write", "edit", "make"],
+			},
+			workspace: chat,
+			document: chat,
+			name: { type: "string", minLength: 1, maxLength: 200 },
+			markdown: { type: "string", minLength: 1, maxLength: 100_000 },
+			old_text: { type: "string", minLength: 1, maxLength: 50_000 },
+			new_text: { type: "string", minLength: 1, maxLength: 50_000 },
+			query: { type: "string", maxLength: 200 },
+		},
+		optional: [
+			"action",
+			"workspace",
+			"document",
+			"name",
+			"markdown",
+			"old_text",
+			"new_text",
+			"query",
+		],
+	},
 ];
 
 const guestRule = (guests: readonly string[]): Property => ({

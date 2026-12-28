@@ -7,20 +7,22 @@ import {
 } from "@earendil-works/pi-roam/v1/harness";
 import type { PersonId, ThingId } from "@earendil-works/pi-roam/v1";
 import { ChatEntry } from "@earendil-works/pi-roam/v1/sessions";
-import {
-	AssistantEntry,
-	type EntryRecord,
-} from "@earendil-works/pi-roam/v1/worker";
+import type { EntryRecord } from "@earendil-works/pi-roam/v1/worker";
 import {
 	GuestMention,
 	GuestPost,
 	type Line,
 	type Posted,
 } from "../contract.ts";
-import type { ChatAgent } from "../agent.ts";
-import { AGENT } from "../tool-copy.ts";
+import {
+	AGENT,
+	type ContentPart,
+	finalAnswer,
+	isAside,
+	textOf,
+} from "../shared/roam-chat-participation/text.ts";
+import type { ChatAgent } from "../shared/roam-resident/resident.ts";
 
-type Part = { readonly type: string; readonly text?: string };
 type Mention = { readonly type: string; readonly subject: unknown };
 
 export type Spoken = Line & {
@@ -31,38 +33,10 @@ export type Spoken = Line & {
 	agent: boolean;
 };
 
-function textOf(content: unknown) {
-	if (typeof content === "string") return content.trim();
-	if (!Array.isArray(content)) return "";
-	return (content as readonly Part[])
-		.flatMap((part) =>
-			part.type === "text"
-				? [part.text ?? ""]
-				: part.type === "image"
-					? ["[image]"]
-					: [],
-		)
-		.join("\n")
-		.trim();
-}
-
 const tagged = (mentions: readonly Mention[]) =>
 	mentions.flatMap(({ type, subject }) =>
 		type === GuestMention.name ? [(subject as { guest: ThingId }).guest] : [],
 	);
-
-/** The answer that ended a turn. */
-function finalAnswer(entry: EntryRecord) {
-	if (!AssistantEntry.is(entry)) return;
-	const message = entry.model?.[0];
-	if (message?.role !== "assistant" || message.stopReason === "toolUse") return;
-	if (message.stopReason !== "stop" && message.stopReason !== "length") return;
-	return textOf(message.content);
-}
-
-/** Said without calling the agent, so what it does next has another reason. */
-const isAside = (entry: EntryRecord) =>
-	!!(drawnInput(entry)?.data as { aside?: boolean } | null | undefined)?.aside;
 
 function spokenBy(
 	entry: EntryRecord,
@@ -101,7 +75,7 @@ function spokenBy(
 	const text = post
 		? post.text
 		: Array.isArray(content)
-			? textOf(saidParts(content as readonly Part[], entry))
+			? textOf(saidParts(content as readonly ContentPart[], entry))
 			: "";
 	if (!text) return;
 	return {

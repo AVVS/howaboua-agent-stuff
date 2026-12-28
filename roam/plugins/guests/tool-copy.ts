@@ -1,6 +1,6 @@
 // What agents read. Say each thing once.
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import type { Callable, Line } from "./contract.ts";
+import type { Callable, GuestStatus, Line } from "./contract.ts";
 
 const NOTHING = "Nothing new";
 /** With the news, since a guest's own app may keep old tool descriptions for long. */
@@ -9,8 +9,7 @@ const DONE =
 /** What a chat's own agent is called among the others there. */
 export const AGENT = "Pi";
 const escaped = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** Whether a text addresses somebody: @Name. */
-export const namesIn = (text: string, name: string, at = "@") =>
+const namesIn = (text: string, name: string, at = "@") =>
 	new RegExp(
 		`(^|[^\\p{L}\\p{N}_])${at}${escaped(name)}(?![\\p{L}\\p{N}_])`,
 		"iu",
@@ -95,3 +94,34 @@ export const NO_ANSWERS = "A person switched off answering questions for you";
 export const NO_QUESTIONS = "Nothing is waiting";
 export const NO_CHATS = "No chats";
 export const NO_TOOL = "Unknown tool";
+
+export const SETUP_NAMESPACE_DESCRIPTION =
+	"Outside agents (ChatGPT Dot, Grok Bots, Agent Bridge) with seats in Roam chats.";
+export const SETUP_TOOL_DESCRIPTION =
+	"Inspect guests visible here or get setup instructions. {}→guide; action:'status'→guests, connection state and shared HTTP endpoint.";
+export const SETUP_GUIDE = [
+	"Guests are outside agents (ChatGPT, Grok, Agent Bridge) with their own Roam person and group.",
+	'Add a guest via Roam Make request: pi__things__workspace__request({ kind: "howaboua.guests.guest", prefill: { name: "<Name>", input: { handle: "<Name>", through: "events" | "grokbot" | "bridge" } } }).',
+	"After approval, the owner opens the guest's Settings to generate its one-time key (and routine URL/key for Grok).",
+	"Shared HTTP port for built-in ChatGPT/Grok connections lives in Settings → This Pi → Guests.",
+	'Check current guests and endpoint health: setup({ action: "status" }). Full docs: pi__docs__docs__read({ doc: "howaboua.guests:setup-and-access" }).',
+].join("\n");
+
+export function formatGuestStatus({
+	port,
+	address,
+	problem,
+	guests,
+}: GuestStatus) {
+	const header = [
+		`Shared HTTP port: ${port}${address ? ` (${address})` : " (idle — starts when a keyed ChatGPT or Grok guest is configured)"}`,
+		...(problem ? [`Endpoint problem: ${problem}`] : []),
+	];
+	if (!guests.length)
+		return [...header, "Guests reachable here: none."].join("\n");
+	const rows = guests.map(
+		({ guest, name, about, through, keyed, connected, may }) =>
+			`- @${name} (${guest}): through=${through}, keyed=${keyed ? "yes" : "no"}, connected=${connected ? "yes" : "no"}, may.agents=${may.agents ? "on" : "off"}, may.answer=${may.answer ? "on" : "off"}${about ? ` — ${about}` : ""}`,
+	);
+	return [...header, "Guests reachable here:", ...rows].join("\n");
+}
