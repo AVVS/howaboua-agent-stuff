@@ -131,13 +131,19 @@ export class WakeDispatcher {
 					continue;
 				for (const key of keys) this.lastWake.set(key, now);
 			}
-			const matching = providers.filter((p) => p.kind === target.kind);
+			const matching = providers
+				.filter((p) => p.kind === target.kind)
+				.toSorted(
+					(a, b) =>
+						(a.priority ?? 50) - (b.priority ?? 50) ||
+						(a.source ?? "").localeCompare(b.source ?? ""),
+				);
 			if (matching.length === 0) continue;
 			const fullEvent: FeedWakeEvent = { ...event, reason: target.reason };
 			const job = (async () => {
 				for (const provider of matching) {
 					const outcome = await provider.wake(target.actorId, fullEvent, ctx);
-					if (outcome !== "skipped") return;
+					if (outcome !== "unclaimed") return;
 				}
 			})().catch((error: unknown) => {
 				if (!this.closed && !ctx.abortSignal?.aborted) {

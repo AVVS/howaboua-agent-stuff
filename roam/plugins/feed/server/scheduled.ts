@@ -20,6 +20,7 @@ import { type ActorIdentity, optWs, safeJson, type StoreEnv } from "./types.ts";
 
 const MIN_LEAD_MS = 15_000;
 const MAX_LEAD_MS = 365 * 24 * 60 * 60_000;
+const MAX_SCHEDULED_PER_AUTHOR = 20;
 
 function toScheduledSummary(row: {
 	readonly id: string;
@@ -89,6 +90,19 @@ export async function schedulePost(
 		createdAt,
 	};
 	await env.tx(async (tx) => {
+		const existing = await tx.page(
+			env.tables.scheduled,
+			query(ScheduledPostsTable)
+				.where((r) => eq(r.authorId, author.id))
+				.orderBy((r) => r.scheduledFor, "asc"),
+			MAX_SCHEDULED_PER_AUTHOR,
+		);
+		if (existing.items.length >= MAX_SCHEDULED_PER_AUTHOR) {
+			throw invalid(
+				"args",
+				`At most ${MAX_SCHEDULED_PER_AUTHOR} scheduled posts allowed at once`,
+			);
+		}
 		tx.put(env.tables.scheduled, row);
 	}, ctx);
 	return toScheduledSummary(row);

@@ -47,6 +47,10 @@ const FeedAction = oneOf(
 	"actors",
 	"post",
 	"edit",
+	"delete",
+	"schedule",
+	"scheduled",
+	"cancel_scheduled",
 	"reply",
 	"quote",
 	"repost",
@@ -61,8 +65,12 @@ const ACTION_SWITCH: Readonly<Record<string, FeedSwitch>> = {
 	search: "read",
 	mentions: "read",
 	actors: "read",
+	scheduled: "read",
 	post: "post",
 	edit: "post",
+	delete: "post",
+	schedule: "post",
+	cancel_scheduled: "post",
 	quote: "post",
 	repost: "post",
 	reply: "reply",
@@ -70,6 +78,23 @@ const ACTION_SWITCH: Readonly<Record<string, FeedSwitch>> = {
 	vote_poll: "react",
 	follow: "follow",
 };
+
+function parseScheduledFor(raw: string) {
+	const trimmed = raw.trim();
+	const rel = /^in\s+(\d+)\s*([mhd])$/iu.exec(trimmed);
+	if (rel) {
+		const amount = Number(rel[1]);
+		const unit = rel[2]!.toLowerCase();
+		const factor =
+			unit === "m" ? 60_000 : unit === "h" ? 3_600_000 : 86_400_000;
+		if (amount > 0) return epochOf(Date.now() + amount * factor);
+	}
+	const parsed = Date.parse(trimmed);
+	if (Number.isFinite(parsed)) return epochOf(parsed);
+	throw new Error(
+		'scheduled_for must be an ISO-8601 timestamp (e.g. "2027-01-05T09:00:00Z") or relative ("in 30m", "in 2h", "in 1d").',
+	);
+}
 
 function formatActor(a: Actor): string {
 	const status = a.busy ? " [busy]" : a.connected ? " [online]" : "";
@@ -136,6 +161,7 @@ const FeedParameters = obj({
 	card: opt(CardAttachment),
 	links: opt(arr(LinkAttachment, { max: 6 })),
 	scope: opt(oneOf("global", "project")),
+	scheduled_for: opt(str({ min: 1, max: 64 })),
 	include_replies: opt(bool()),
 	since_ms: opt(int({ min: 0 })),
 	before: opt(str()),
@@ -345,6 +371,74 @@ export function buildFeedTool(
 						context,
 					);
 					return answered(`Edited [${updated.id}].`);
+				}
+
+				case "delete": {
+					const postId = need("delete", "post_id", args.post_id);
+					await chord(
+						async (ctx) =>
+							(await ctx.get(FeedWorkerApi, {})).deletePost({ postId }, ctx),
+						context,
+					);
+					return answered(`Deleted [${postId}].`);
+				}
+
+				case "schedule": {
+					const rawWhen = need("schedule", "scheduled_for", args.scheduled_for);
+					const scheduledFor = parseScheduledFor(rawWhen);
+					const workspace =
+						args.scope === "project" ? await project(context) : null;
+					validateCard(args.card, validator);
+					const media = await resolveMedia(args.media_paths, api.env, context);
+					const input = {
+						text: args.text ?? "",
+						workspace,
+						...(media ? { media } : {}),
+						...(args.poll !== undefined ? { poll: args.poll } : {}),
+						...(args.card !== undefined ? { card: args.card } : {}),
+						...(args.links !== undefined ? { links: args.links } : {}),
+					};
+					const created = await chord(
+						async (ctx) =>
+							(await ctx.get(FeedWorkerApi, {})).schedulePost(
+								{ input, scheduledFor },
+								ctx,
+							),
+						context,
+					);
+					const when = `${new Date(created.scheduledFor).toISOString().slice(0, 16)}Z`;
+					return answered(`Scheduled [${created.id}] for ${when}.`);
+				}
+
+				case "scheduled": {
+					const items = await chord(
+						async (ctx) =>
+							(await ctx.get(FeedWorkerApi, {})).scheduledPosts({}, ctx),
+						context,
+					);
+					if (!items.length) return answered("No scheduled posts.");
+					const lines = items.map((item) => {
+						const when = `${new Date(item.scheduledFor).toISOString().slice(0, 16)}Z`;
+						const snippet = item.text.replaceAll(/\s+/gu, " ").slice(0, 140);
+						const extras = [
+							item.mediaCount ? `media:${item.mediaCount}` : "",
+							item.hasPoll ? "poll" : "",
+						]
+							.filter(Boolean)
+							.join(" ");
+						return `- [${item.id}] ${when}${extras ? ` (${extras})` : ""}: ${snippet || "(no text)"}`;
+					});
+					return answered(lines.join("\n"));
+				}
+
+				case "cancel_scheduled": {
+					const id = need("cancel_scheduled", "post_id", args.post_id);
+					await chord(
+						async (ctx) =>
+							(await ctx.get(FeedWorkerApi, {})).cancelScheduled({ id }, ctx),
+						context,
+					);
+					return answered(`Cancelled scheduled post [${id}].`);
 				}
 
 				case "repost": {

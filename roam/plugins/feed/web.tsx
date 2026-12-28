@@ -7,6 +7,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { homePart } from "@earendil-works/pi-roam/v1/web/home";
+import { ShareParts } from "@earendil-works/pi-roam/v1/web/things";
 import { FeedKind } from "./contract.ts";
 import { messages } from "./messages.ts";
 import {
@@ -16,6 +17,7 @@ import {
 	FeedWorkspaceView,
 } from "./plugin.ts";
 import { FeedActorFace, FeedCardRenderer } from "./registries.ts";
+import { mentionFeedPosts } from "./ui/mentions.tsx";
 import {
 	FeedHomeTile,
 	FeedRailButton,
@@ -23,10 +25,26 @@ import {
 	ProjectFeedView,
 } from "./ui/roam-entries.tsx";
 import { feedRoute, SETTINGS_ROUTE } from "./ui/route.ts";
+import { FeedShareNote } from "./ui/share-note.tsx";
 import { CodingHostedFeedView, FeedAppView } from "./ui/shell.tsx";
 
 export default defineFacet((host, self) => {
 	self.contribute(Translations, messages.translations);
+	mentionFeedPosts(self);
+	self.contribute(ShareParts, [
+		{
+			slot: "share",
+			part: feedPlugin.id("share-note"),
+			order: 30,
+			component: FeedShareNote,
+		},
+		{
+			slot: "invite",
+			part: feedPlugin.id("invite-note"),
+			order: 30,
+			component: FeedShareNote,
+		},
+	]);
 
 	host.serve(FeedCardRenderer, {
 		compose: (table) => table.find(({ value }) => value)?.value,

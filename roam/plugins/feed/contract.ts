@@ -5,6 +5,7 @@ import {
 	bytes,
 	editor,
 	EpochMs,
+	type IdOf,
 	int,
 	map,
 	method,
@@ -23,6 +24,7 @@ import {
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { AgentTools } from "@earendil-works/pi-roam/v1/harness";
+import { defineMentionType } from "@earendil-works/pi-roam/v1/mentions";
 import { messages } from "./messages.ts";
 import { feedPlugin } from "./plugin.ts";
 
@@ -101,6 +103,15 @@ export const FeedKind = feedPlugin.thing("tools", {
 		},
 	},
 });
+
+export type FeedId = IdOf<typeof FeedKind>;
+export const FeedId = str<FeedId>();
+
+/** Mention a Feed post in any chat (`@` autocomplete + worker expansion). */
+export const FeedPostMention = defineMentionType(
+	feedPlugin.id("post"),
+	obj({ postId: str({ min: 1, max: 128 }) }),
+);
 
 export const ActorKind = oneOf(
 	"person",
@@ -542,7 +553,7 @@ export const FeedInbox = feedPlugin.remote("inbox", {
 });
 
 export const FeedWorkerApi = feedPlugin.remote("worker", {
-	version: 1,
+	version: 2,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ session: SessionId }),
@@ -597,6 +608,17 @@ export const FeedWorkerApi = feedPlugin.remote("worker", {
 			}),
 			Post,
 		),
+		deletePost: method(obj({ postId: str({ min: 1 }) }), nul()),
+		schedulePost: method(
+			obj({
+				input: ComposeInput,
+				scheduledFor: EpochMs,
+			}),
+			ScheduledPost,
+		),
+		scheduledPosts: method(obj({}), arr(ScheduledPost)),
+		cancelScheduled: method(obj({ id: str({ min: 1 }) }), nul()),
+		checkPost: method(obj({ postId: str({ min: 1 }) }), bool()),
 		reply: method(
 			obj({
 				postId: str({ min: 1 }),

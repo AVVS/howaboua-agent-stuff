@@ -103,6 +103,26 @@ export async function queryUnavailablePosts(
 	return unavailable;
 }
 
+export async function queryCanReadPost(
+	env: StoreEnv,
+	caller: FeedCaller,
+	viewerId: string,
+	postId: string,
+	ctx: RoamContext,
+): Promise<boolean> {
+	const [row, mutes] = await env.tx(
+		(tx) =>
+			Promise.all([
+				tx.get(env.tables.posts, { id: postId }),
+				resolveMutes(env, tx, viewerId),
+			]),
+		ctx,
+	);
+	if (!row || row.deleted || isMuted(row, mutes)) return false;
+	const access = new AccessChecker(caller, env.runtime(), ctx);
+	return access.canReadWorkspace(optWs(row.workspace));
+}
+
 export async function queryTimeline(
 	env: StoreEnv,
 	caller: FeedCaller,

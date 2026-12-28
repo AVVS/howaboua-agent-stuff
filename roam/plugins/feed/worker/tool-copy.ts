@@ -23,11 +23,21 @@ function actionDocs(cards: boolean): readonly {
 			switch: "read",
 			line: 'actors: kind? ("person"|"bot"|"guest"|"session"|"routine"|"github"), query?',
 		},
+		{ switch: "read", line: "scheduled: (lists your own scheduled posts)" },
 		{
 			switch: "post",
 			line: `post: text?, media_paths?, poll? ({question?, options, multi?, durationMinutes?}),${card} links?, scope? ("global"|"project")`,
 		},
 		{ switch: "post", line: "edit: post_id, text" },
+		{ switch: "post", line: "delete: post_id (your own post only)" },
+		{
+			switch: "post",
+			line: `schedule: scheduled_for ("in 30m"|"in 2h"|"in 1d"|ISO-8601), text?, media_paths?, poll?,${card} links?, scope?`,
+		},
+		{
+			switch: "post",
+			line: "cancel_scheduled: post_id (your own scheduled post ID)",
+		},
 		{
 			switch: "post",
 			line: `quote: post_id, text?, media_paths?, poll?,${card} links?, scope?`,

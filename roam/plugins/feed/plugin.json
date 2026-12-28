@@ -5,5 +5,5 @@
 	"title": "Feed",
 	"description": "A shared timeline in Roam. Post updates, run polls and turn discussions into tasks.",
 	"icon": "forum",
-	"requires": ["pi.harness", "pi.sessions", "pi.transcript"]
+	"requires": ["pi.harness", "pi.mentions", "pi.sessions", "pi.transcript"]
 }

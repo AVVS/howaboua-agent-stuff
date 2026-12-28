@@ -318,6 +318,26 @@ export default defineFacet((host, self) => {
 					const me = await resolveSessionActor(ctx);
 					return requireService().editPost(caller, me, postId, text, ctx);
 				},
+				deletePost: async ({ postId }, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					return requireService().deletePost(caller, me.id, postId, ctx);
+				},
+				schedulePost: async (args, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					return requireService().schedulePost(caller, me, args, ctx);
+				},
+				scheduledPosts: async (_args, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					return requireService().scheduledPosts(me.id, ctx);
+				},
+				cancelScheduled: async ({ id }, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					return requireService().cancelScheduled(me.id, id, ctx);
+				},
+				checkPost: async ({ postId }, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					return requireService().canReadPost(caller, me.id, postId, ctx);
+				},
 				reply: async ({ postId, ...rest }, ctx) => {
 					const me = await resolveSessionActor(ctx);
 					return requireService().compose(

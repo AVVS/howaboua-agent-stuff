@@ -151,5 +151,10 @@ export const messages = feedPlugin.messages({
 		openThread: "View thread",
 		openSource: "Open source chat",
 		charRemaining: (n: number) => `${n}`,
+		mentionFeedPosts: "Feed posts",
+		mentionFeedPost: "Feed post",
+		shareGlobalFeed: "Everyone on this Pi shares the Global Feed.",
+		shareProjectFeed:
+			"People with access to this place can also read and post in its project Feed.",
 	},
 });

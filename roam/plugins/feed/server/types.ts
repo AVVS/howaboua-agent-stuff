@@ -190,6 +190,12 @@ export interface FeedService {
 		ids: readonly string[],
 		ctx: RoamContext,
 	): Promise<string[]>;
+	canReadPost(
+		caller: FeedCaller,
+		viewerId: string,
+		postId: string,
+		ctx: RoamContext,
+	): Promise<boolean>;
 	thread(
 		caller: FeedCaller,
 		viewerId: string,

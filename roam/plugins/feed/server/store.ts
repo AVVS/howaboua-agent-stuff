@@ -46,6 +46,7 @@ import {
 import {
 	markNotificationsRead,
 	queryBookmarks,
+	queryCanReadPost,
 	queryMedia,
 	queryMentions,
 	queryMutes,
@@ -154,8 +155,13 @@ export function serveFeedService(
 			if (!force && now - externalCache.at < ACTOR_CACHE_MS) {
 				return externalCache.items;
 			}
+			const sorted = [...actorProviders()].sort(
+				(a, b) =>
+					(a.priority ?? 50) - (b.priority ?? 50) ||
+					(a.source ?? "").localeCompare(b.source ?? ""),
+			);
 			const lists = await Promise.all(
-				actorProviders().map((p) => p.list(ctx).catch(() => [])),
+				sorted.map((p) => p.list(ctx).catch(() => [])),
 			);
 			const byId = new Map<string, ExternalActor>();
 			for (const actor of lists.flat()) {
@@ -164,10 +170,16 @@ export function serveFeedService(
 					byId.set(actor.id, actor);
 					continue;
 				}
+				const capabilities = [
+					...new Set([
+						...(prev.capabilities ?? []),
+						...(actor.capabilities ?? []),
+					]),
+				];
 				const activeJob = prev.activeJob || actor.activeJob;
 				const busy = Boolean(prev.busy || actor.busy);
 				const connected = prev.connected ?? actor.connected;
-				const acceptsAuto = Boolean(prev.acceptsAuto || actor.acceptsAuto);
+				const acceptsAuto = prev.acceptsAuto ?? actor.acceptsAuto;
 				byId.set(actor.id, {
 					...actor,
 					...prev,
@@ -176,9 +188,10 @@ export function serveFeedService(
 					about: prev.about || actor.about,
 					face: prev.face || actor.face,
 					busy,
-					acceptsAuto,
+					...(acceptsAuto !== undefined ? { acceptsAuto } : {}),
 					...(activeJob ? { activeJob } : {}),
 					...(connected !== undefined ? { connected } : {}),
+					...(capabilities.length ? { capabilities } : {}),
 				});
 			}
 			const items = [...byId.values()];
@@ -287,6 +300,8 @@ export function serveFeedService(
 				queryTimeline(env, caller, viewerId, args, ctx),
 			unavailablePosts: (caller, viewerId, ids, ctx) =>
 				queryUnavailablePosts(env, caller, viewerId, ids, ctx),
+			canReadPost: (caller, viewerId, postId, ctx) =>
+				queryCanReadPost(env, caller, viewerId, postId, ctx),
 			thread: (caller, viewerId, postId, ctx) =>
 				queryThread(env, caller, viewerId, postId, ctx),
 			search: (caller, viewerId, args, ctx) =>
