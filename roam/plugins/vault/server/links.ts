@@ -1,11 +1,17 @@
 // Thin server-side adapter between live Roam notes and the Blood-compiled Oxide WASM engine.
-import type { EpochMs, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	type EpochMs,
+	invalid,
+	type ThingId,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
 import type { GraphData } from "../contract.ts";
 import type {
 	OxideGraphOut,
 	OxideStoredLinkInput,
 	OxideVaultNoteInput,
 } from "../oxide/bridge.ts";
+import { type VaultCaller, workspaceOfSession } from "./access.ts";
 
 export type NoteRow = {
 	readonly id: string;
@@ -122,26 +128,215 @@ export function mapOxideGraphOut(out: OxideGraphOut): GraphData {
 	};
 }
 
+export type ResolvedSpaceScope =
+	| { readonly kind: "all" }
+	| {
+			readonly kind: "filtered";
+			readonly primary: string;
+			readonly spaces: ReadonlySet<string>;
+			/** True for `"self"` and `"session"`: excludes outside notes unless caller passes `includeConnected: true`. */
+			readonly strict: boolean;
+	  };
+
+interface WorkspaceNode {
+	readonly space: string;
+	readonly name: string;
+	readonly kind: string;
+	readonly parentSpace?: string;
+}
+
+/** Collects `rootSpace` and all descendant workspaces. Global (`""`) never expands into projects. */
+function collectWorkspaceSubtree(
+	rootSpace: string,
+	workspaces: readonly Pick<WorkspaceNode, "space" | "parentSpace">[],
+): Set<string> {
+	const result = new Set<string>([rootSpace]);
+	if (!rootSpace) return result;
+	const childrenByParent = new Map<string, string[]>();
+	for (const ws of workspaces) {
+		if (!ws.parentSpace) continue;
+		let list = childrenByParent.get(ws.parentSpace);
+		if (!list) {
+			list = [];
+			childrenByParent.set(ws.parentSpace, list);
+		}
+		list.push(ws.space);
+	}
+	const queue = [rootSpace];
+	while (queue.length > 0) {
+		const cur = queue.shift()!;
+		for (const child of childrenByParent.get(cur) ?? []) {
+			if (result.has(child)) continue;
+			result.add(child);
+			queue.push(child);
+		}
+	}
+	return result;
+}
+
+function hasAncestorInSet(
+	ws: WorkspaceNode,
+	matchSet: ReadonlySet<string>,
+	bySpace: ReadonlyMap<string, WorkspaceNode>,
+): boolean {
+	let parent = ws.parentSpace;
+	const seen = new Set<string>([ws.space]);
+	while (parent && !seen.has(parent)) {
+		if (matchSet.has(parent)) return true;
+		seen.add(parent);
+		parent = bySpace.get(parent)?.parentSpace;
+	}
+	return false;
+}
+
 /**
- * Given a readable set of notes and links, select the slice for a space.
- * If `space` is undefined, all readable notes are in focus (the overarching vault).
- * If `space` is provided and `includeConnected` is true, returns notes in `space`
+ * Resolves a caller's `space` argument:
+ * - `undefined` / `"all"` -> all readable spaces
+ * - `""` / `"global"` -> Global root only
+ * - `"session"` -> caller's exact session workspace (strict)
+ * - `"self"` / `"here"` -> caller's nearest project ancestor (or parent) + full descendant subtree (`"self"` is strict)
+ * - exact workspace ID or case-insensitive Place name -> that Place's subtree
+ */
+export function resolveSpaceFilter(
+	raw: string | undefined,
+	caller: VaultCaller,
+	workspaces: readonly WorkspaceNode[],
+): ResolvedSpaceScope {
+	if (raw === undefined) return { kind: "all" };
+	const trimmed = raw.trim();
+	const lower = trimmed.toLowerCase();
+	if (lower === "all") return { kind: "all" };
+	if (!trimmed || lower === "global") {
+		return {
+			kind: "filtered",
+			primary: "",
+			spaces: new Set([""]),
+			strict: false,
+		};
+	}
+
+	const bySpace = new Map(workspaces.map((ws) => [ws.space, ws]));
+
+	if (lower === "session") {
+		if (caller.kind === "session") {
+			const sid = workspaceOfSession(caller.session);
+			return {
+				kind: "filtered",
+				primary: sid,
+				spaces: new Set([sid]),
+				strict: true,
+			};
+		}
+		return {
+			kind: "filtered",
+			primary: "",
+			spaces: new Set([""]),
+			strict: false,
+		};
+	}
+
+	if (lower === "self" || lower === "here") {
+		const strict = lower === "self";
+		if (caller.kind === "session") {
+			const sid = workspaceOfSession(caller.session);
+			let cursor = bySpace.get(sid);
+			let projectRoot: string | undefined;
+			const seen = new Set<string>();
+			while (cursor && !seen.has(cursor.space)) {
+				seen.add(cursor.space);
+				if (cursor.kind === "project") {
+					projectRoot = cursor.space;
+					break;
+				}
+				cursor = cursor.parentSpace
+					? bySpace.get(cursor.parentSpace)
+					: undefined;
+			}
+			const rootSpace = projectRoot ?? bySpace.get(sid)?.parentSpace ?? sid;
+			const spaces = collectWorkspaceSubtree(rootSpace, workspaces);
+			spaces.add(sid);
+			return { kind: "filtered", primary: rootSpace, spaces, strict };
+		}
+		return {
+			kind: "filtered",
+			primary: "",
+			spaces: new Set([""]),
+			strict: false,
+		};
+	}
+
+	if (bySpace.has(trimmed)) {
+		return {
+			kind: "filtered",
+			primary: trimmed,
+			spaces: collectWorkspaceSubtree(trimmed, workspaces),
+			strict: false,
+		};
+	}
+
+	const matches = workspaces.filter(
+		(ws) => ws.name.trim().toLowerCase() === lower,
+	);
+	if (matches.length === 1) {
+		const hit = matches[0]!;
+		return {
+			kind: "filtered",
+			primary: hit.space,
+			spaces: collectWorkspaceSubtree(hit.space, workspaces),
+			strict: false,
+		};
+	}
+	if (matches.length > 1) {
+		const matchIds = new Set(matches.map((m) => m.space));
+		const roots = matches.filter(
+			(m) => !hasAncestorInSet(m, matchIds, bySpace),
+		);
+		if (roots.length === 1) {
+			const root = roots[0]!;
+			return {
+				kind: "filtered",
+				primary: root.space,
+				spaces: collectWorkspaceSubtree(root.space, workspaces),
+				strict: false,
+			};
+		}
+		const choices = roots
+			.map((r) => `${r.name} (${r.space || "global"})`)
+			.join(", ");
+		throw invalid(
+			"args",
+			`Multiple spaces named "${trimmed}": ${choices}. Pass a specific space ID.`,
+		);
+	}
+
+	return {
+		kind: "filtered",
+		primary: trimmed,
+		spaces: new Set([trimmed]),
+		strict: false,
+	};
+}
+
+/**
+ * Given a readable set of notes and links, select the slice for a set of focus spaces.
+ * If `focusSpaces` is undefined, all readable notes are in focus (the overarching vault).
+ * If `focusSpaces` is provided and `includeConnected` is true, returns notes in `focusSpaces`
  * (marked inFocus) plus any readable 1-hop linked neighbors across other spaces.
  */
 export function selectSpaceSlice(
 	readableNotes: readonly NoteRow[],
 	links: readonly LinkRow[],
-	space?: string,
+	focusSpaces?: ReadonlySet<string>,
 	includeConnected = true,
 ): { readonly notes: NoteRow[]; readonly focusIds: Set<string> } {
-	if (space === undefined) {
+	if (focusSpaces === undefined) {
 		const focusIds = new Set(readableNotes.map((n) => n.id));
 		return { notes: [...readableNotes], focusIds };
 	}
 
 	const byId = new Map(readableNotes.map((n) => [n.id, n]));
 	const focusIds = new Set(
-		readableNotes.filter((n) => n.space === space).map((n) => n.id),
+		readableNotes.filter((n) => focusSpaces.has(n.space)).map((n) => n.id),
 	);
 	if (!includeConnected) {
 		return {

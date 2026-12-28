@@ -1,6 +1,6 @@
 // Compact single-tool Vault surface with {} deferred discovery and switch gating.
 // Covers graph/knowledge intelligence only; normal reading, writing, editing, and deleting
-// live in Roam's native document and file tools.
+// live in Roam's native document tools.
 import {
 	agentTool,
 	bool,
@@ -65,7 +65,9 @@ function resolveSpaceArg(
 		const lower = trimmed.toLowerCase();
 		if (lower === "all") return undefined;
 		if (lower === "global") return "";
-		if (lower === "here") return hereWorkspace() ?? "";
+		if (lower === "self" || lower === "session" || lower === "here") {
+			return lower;
+		}
 		return trimmed;
 	}
 	if (mode === "read") {
@@ -161,7 +163,9 @@ export function buildVaultTool(
 						const overview = await api.overview(
 							{
 								...(space !== undefined ? { space } : {}),
-								includeConnected: args.include_connected ?? true,
+								...(args.include_connected !== undefined
+									? { includeConnected: args.include_connected }
+									: {}),
 							},
 							ctx,
 						);
@@ -200,7 +204,9 @@ export function buildVaultTool(
 							{
 								query: args.query ?? "",
 								...(space !== undefined ? { space } : {}),
-								includeConnected: args.include_connected ?? true,
+								...(args.include_connected !== undefined
+									? { includeConnected: args.include_connected }
+									: {}),
 								...(args.tag ? { tag: args.tag } : {}),
 								...(args.type ? { noteType: args.type } : {}),
 								...(args.limit !== undefined ? { limit: args.limit } : {}),
@@ -224,7 +230,9 @@ export function buildVaultTool(
 						const data = await api.graph(
 							{
 								...(space !== undefined ? { space } : {}),
-								includeConnected: args.include_connected ?? true,
+								...(args.include_connected !== undefined
+									? { includeConnected: args.include_connected }
+									: {}),
 								...(args.center_note_id
 									? { centerNoteId: args.center_note_id }
 									: {}),

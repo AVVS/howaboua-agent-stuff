@@ -39,13 +39,7 @@ import {
 	type RoamFacetHost,
 	vaultPlugin,
 } from "../plugin.ts";
-import {
-	AccessChecker,
-	normalizeSpace,
-	toRoamCaller,
-	type VaultCaller,
-	workspaceOfSession,
-} from "./access.ts";
+import { AccessChecker, toRoamCaller, type VaultCaller } from "./access.ts";
 import { normalizeDailyFolder, readDailyFolderForSpace } from "./kind.ts";
 import {
 	type DecodedNoteMeta,
@@ -53,6 +47,8 @@ import {
 	type LinkRow,
 	mapOxideGraphOut,
 	type NoteRow,
+	type ResolvedSpaceScope,
+	resolveSpaceFilter,
 	selectSpaceSlice,
 	toOxideNotes,
 	toStoredLinks,
@@ -70,12 +66,21 @@ import {
 const SNAPSHOT_TTL_MS = 5_000;
 const MAX_CACHED_CALLERS = 16;
 
-function resolveCallerSpace(caller: VaultCaller, raw?: string | null): string {
-	const trimmed = raw?.trim();
-	if (trimmed?.toLowerCase() === "session" && caller.kind === "session") {
-		return workspaceOfSession(caller.session);
+function restrictedScope(spaces: Iterable<string>): OxideSpaceScope {
+	return { restrictSpaces: true, allowedSpaces: [...spaces] };
+}
+
+async function ensureFilteredSpaceAccessible(
+	scope: ResolvedSpaceScope,
+	raw: string | undefined,
+	snap: CallerSnapshot,
+	access: AccessChecker,
+) {
+	if (scope.kind !== "filtered" || snap.workspaceMap.has(scope.primary)) return;
+	if (!(await access.canReadSpace(scope.primary))) {
+		throw invalid("args", "You do not have access to this space");
 	}
-	return normalizeSpace(raw);
+	throw invalid("args", `Space "${raw?.trim() ?? scope.primary}" not found`);
 }
 
 const WIKILINK_UNSAFE_RE = /[\]|#\r\n]/;
@@ -553,9 +558,11 @@ export function serveVaultService(
 				const normPath = normalizeNotePath(ref.path);
 				const normLower = normPath.toLowerCase();
 				if (ref.space !== undefined) {
-					const sp = resolveCallerSpace(caller, ref.space);
+					const scope = resolveSpaceFilter(ref.space, caller, snap.workspaces);
 					found = snap.notes.find(
-						(n) => n.space === sp && n.path.toLowerCase() === normLower,
+						(n) =>
+							(scope.kind === "all" || scope.spaces.has(n.space)) &&
+							n.path.toLowerCase() === normLower,
 					);
 				} else {
 					found = snap.notes.find((n) => n.path.toLowerCase() === normLower);
@@ -592,28 +599,23 @@ export function serveVaultService(
 					Boolean(opts.refresh),
 				);
 
-				const requestedSpace =
-					opts.space !== undefined
-						? resolveCallerSpace(caller, opts.space)
-						: undefined;
-				if (requestedSpace && !(await access.canReadSpace(requestedSpace))) {
-					throw invalid("args", "You do not have access to this space");
-				}
+				const scope = resolveSpaceFilter(opts.space, caller, snap.workspaces);
+				await ensureFilteredSpaceAccessible(scope, opts.space, snap, access);
 
+				const includeConnected =
+					opts.includeConnected ??
+					(scope.kind === "filtered" ? !scope.strict : true);
 				const { notes: slicedNotes } = selectSpaceSlice(
 					snap.notes,
 					snap.links,
-					requestedSpace,
-					opts.includeConnected ?? true,
+					scope.kind === "filtered" ? scope.spaces : undefined,
+					includeConnected,
 				);
 				const { outCount, backCount } = linkCounts(snap.links);
 
 				const spaceCounts = new Map<string, number>();
 				for (const ws of snap.workspaces) {
 					spaceCounts.set(ws.space, 0);
-				}
-				if (requestedSpace && !spaceCounts.has(requestedSpace)) {
-					spaceCounts.set(requestedSpace, 0);
 				}
 				for (const note of snap.notes) {
 					spaceCounts.set(note.space, (spaceCounts.get(note.space) ?? 0) + 1);
@@ -686,10 +688,9 @@ export function serveVaultService(
 			async saveNote(caller, input, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
 				const snap = await getSnapshot(caller, access, ctx);
-				const space = resolveCallerSpace(caller, input.space);
-				if (!(await access.canReadSpace(space))) {
-					throw invalid("args", "You do not have access to this space");
-				}
+				const scope = resolveSpaceFilter(input.space, caller, snap.workspaces);
+				await ensureFilteredSpaceAccessible(scope, input.space, snap, access);
+				const space = scope.kind === "filtered" ? scope.primary : "";
 				const byteLen = Buffer.byteLength(input.content, "utf8");
 				if (byteLen > MAX_NOTE_BYTES) {
 					throw invalid("args", `Note exceeds ${MAX_NOTE_BYTES} bytes`);
@@ -783,7 +784,10 @@ export function serveVaultService(
 
 			async openDaily(caller, opts, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const space = resolveCallerSpace(caller, opts.space);
+				const snap = await getSnapshot(caller, access, ctx);
+				const scope = resolveSpaceFilter(opts.space, caller, snap.workspaces);
+				await ensureFilteredSpaceAccessible(scope, opts.space, snap, access);
+				const space = scope.kind === "filtered" ? scope.primary : "";
 				const folder = opts.folder?.trim()
 					? normalizeDailyFolder(opts.folder)
 					: await readDailyFolderForSpace(runtimeReg.value, access, space, ctx);
@@ -838,20 +842,69 @@ export function serveVaultService(
 			async search(caller, opts, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
 				const snap = await getSnapshot(caller, access, ctx);
-				const requestedSpace =
-					opts.space !== undefined
-						? resolveCallerSpace(caller, opts.space)
-						: undefined;
-				const hits = oxideIndex.search({
-					query: opts.query,
-					hasSpaceFilter: requestedSpace !== undefined,
-					spaceFilter: requestedSpace ?? "",
-					includeConnected: opts.includeConnected ?? true,
-					tagFilter: opts.tag ?? "",
-					typeFilter: opts.noteType ?? "",
-					limit: opts.limit ?? 30,
-					scope: UNRESTRICTED_SCOPE,
-				});
+				const scope = resolveSpaceFilter(opts.space, caller, snap.workspaces);
+				await ensureFilteredSpaceAccessible(scope, opts.space, snap, access);
+				const includeConnected =
+					opts.includeConnected ??
+					(scope.kind === "filtered" ? !scope.strict : true);
+
+				let hits;
+				if (scope.kind === "all") {
+					hits = oxideIndex.search({
+						query: opts.query,
+						hasSpaceFilter: false,
+						spaceFilter: "",
+						includeConnected,
+						tagFilter: opts.tag ?? "",
+						typeFilter: opts.noteType ?? "",
+						limit: opts.limit ?? 30,
+						scope: UNRESTRICTED_SCOPE,
+					});
+				} else if (!includeConnected) {
+					hits = oxideIndex.search({
+						query: opts.query,
+						hasSpaceFilter: false,
+						spaceFilter: "",
+						includeConnected: false,
+						tagFilter: opts.tag ?? "",
+						typeFilter: opts.noteType ?? "",
+						limit: opts.limit ?? 30,
+						scope: restrictedScope(scope.spaces),
+					});
+				} else if (scope.spaces.size === 1) {
+					hits = oxideIndex.search({
+						query: opts.query,
+						hasSpaceFilter: true,
+						spaceFilter: scope.primary,
+						includeConnected: true,
+						tagFilter: opts.tag ?? "",
+						typeFilter: opts.noteType ?? "",
+						limit: opts.limit ?? 30,
+						scope: UNRESTRICTED_SCOPE,
+					});
+				} else {
+					const slice = selectSpaceSlice(
+						snap.notes,
+						snap.links,
+						scope.spaces,
+						true,
+					);
+					const sliceIds = new Set(slice.notes.map((n) => n.id));
+					const allowedSpaces = new Set(slice.notes.map((n) => n.space));
+					hits = oxideIndex
+						.search({
+							query: opts.query,
+							hasSpaceFilter: false,
+							spaceFilter: "",
+							includeConnected: false,
+							tagFilter: opts.tag ?? "",
+							typeFilter: opts.noteType ?? "",
+							limit: Math.max((opts.limit ?? 30) * 2, 50),
+							scope: restrictedScope(allowedSpaces),
+						})
+						.filter((h) => sliceIds.has(h.note_id))
+						.slice(0, opts.limit ?? 30);
+				}
 				const { outCount, backCount } = linkCounts(snap.links);
 				const scored: SearchHit[] = [];
 				for (const hit of hits) {
@@ -873,44 +926,137 @@ export function serveVaultService(
 
 			async graph(caller, opts, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				await getSnapshot(caller, access, ctx);
-				const requestedSpace =
-					opts.space !== undefined
-						? resolveCallerSpace(caller, opts.space)
-						: undefined;
-				if (requestedSpace && !(await access.canReadSpace(requestedSpace))) {
-					throw invalid("args", "You do not have access to this space");
+				const snap = await getSnapshot(caller, access, ctx);
+				const scope = resolveSpaceFilter(opts.space, caller, snap.workspaces);
+				await ensureFilteredSpaceAccessible(scope, opts.space, snap, access);
+				const includeConnected =
+					opts.includeConnected ??
+					(scope.kind === "filtered" ? !scope.strict : true);
+
+				if (opts.centerNoteId || scope.kind === "all") {
+					return mapOxideGraphOut(
+						oxideIndex.buildGraph({
+							hasSpaceFilter: false,
+							spaceFilter: "",
+							includeConnected,
+							centerNoteId: opts.centerNoteId ?? "",
+							depth: opts.depth ?? 1,
+							includeGhosts: opts.includeGhosts ?? true,
+							includeOrphans: opts.includeOrphans ?? true,
+							tagFilter: opts.tag ?? "",
+							typeFilter: opts.noteType ?? "",
+							scope: UNRESTRICTED_SCOPE,
+						}),
+					);
 				}
-				return mapOxideGraphOut(
+
+				if (!includeConnected) {
+					return mapOxideGraphOut(
+						oxideIndex.buildGraph({
+							hasSpaceFilter: false,
+							spaceFilter: "",
+							includeConnected: false,
+							centerNoteId: "",
+							depth: opts.depth ?? 1,
+							includeGhosts: opts.includeGhosts ?? true,
+							includeOrphans: opts.includeOrphans ?? true,
+							tagFilter: opts.tag ?? "",
+							typeFilter: opts.noteType ?? "",
+							scope: restrictedScope(scope.spaces),
+						}),
+					);
+				}
+
+				if (scope.spaces.size === 1) {
+					return mapOxideGraphOut(
+						oxideIndex.buildGraph({
+							hasSpaceFilter: true,
+							spaceFilter: scope.primary,
+							includeConnected: true,
+							centerNoteId: "",
+							depth: opts.depth ?? 1,
+							includeGhosts: opts.includeGhosts ?? true,
+							includeOrphans: opts.includeOrphans ?? true,
+							tagFilter: opts.tag ?? "",
+							typeFilter: opts.noteType ?? "",
+							scope: UNRESTRICTED_SCOPE,
+						}),
+					);
+				}
+
+				const slice = selectSpaceSlice(
+					snap.notes,
+					snap.links,
+					scope.spaces,
+					true,
+				);
+				const sliceIds = new Set(slice.notes.map((n) => n.id));
+				const allowedSpaces = new Set(slice.notes.map((n) => n.space));
+				const full = mapOxideGraphOut(
 					oxideIndex.buildGraph({
-						hasSpaceFilter: requestedSpace !== undefined,
-						spaceFilter: requestedSpace ?? "",
-						includeConnected: opts.includeConnected ?? true,
-						centerNoteId: opts.centerNoteId ?? "",
+						hasSpaceFilter: false,
+						spaceFilter: "",
+						includeConnected: false,
+						centerNoteId: "",
 						depth: opts.depth ?? 1,
 						includeGhosts: opts.includeGhosts ?? true,
 						includeOrphans: opts.includeOrphans ?? true,
 						tagFilter: opts.tag ?? "",
 						typeFilter: opts.noteType ?? "",
-						scope: UNRESTRICTED_SCOPE,
+						scope: restrictedScope(allowedSpaces),
 					}),
 				);
+				const keptRealIds = new Set(
+					full.nodes
+						.filter((n) => !n.ghost && sliceIds.has(n.id))
+						.map((n) => n.id),
+				);
+				const connectedGhostIds = new Set<string>();
+				for (const e of full.edges) {
+					if (keptRealIds.has(e.source)) connectedGhostIds.add(e.target);
+					if (keptRealIds.has(e.target)) connectedGhostIds.add(e.source);
+				}
+				const nodes = full.nodes
+					.filter((n) =>
+						n.ghost ? connectedGhostIds.has(n.id) : keptRealIds.has(n.id),
+					)
+					.map((n) => ({ ...n, inFocus: n.ghost || slice.focusIds.has(n.id) }));
+				const nodeIds = new Set(nodes.map((n) => n.id));
+				const edges = full.edges.filter(
+					(e) => nodeIds.has(e.source) && nodeIds.has(e.target),
+				);
+				const realNodes = nodes.filter((n) => !n.ghost);
+				return {
+					nodes,
+					edges,
+					stats: {
+						notes: realNodes.length,
+						ghosts: nodes.length - realNodes.length,
+						links: edges.length,
+						spaces: new Set(realNodes.map((n) => n.space)).size,
+					},
+				};
 			},
 
 			async resolveTarget(caller, opts, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
 				const snap = await getSnapshot(caller, access, ctx);
+				const scope = resolveSpaceFilter(opts.space, caller, snap.workspaces);
 				const fromNote = opts.fromNoteId
 					? snap.notesById.get(opts.fromNoteId)
 					: undefined;
-				const baseSpace = fromNote?.space ?? normalizeSpace(opts.space);
+				const baseSpace =
+					fromNote?.space ?? (scope.kind === "filtered" ? scope.primary : "");
 				const basePath = fromNote?.path ?? "";
 				const res = oxideIndex.resolveTarget({
 					sourceSpace: baseSpace,
 					sourcePath: basePath,
 					targetRaw: opts.targetRaw,
 					kind: "wikilink",
-					scope: UNRESTRICTED_SCOPE,
+					scope:
+						scope.kind === "filtered" && scope.strict
+							? restrictedScope(scope.spaces)
+							: UNRESTRICTED_SCOPE,
 				});
 				const found = res.found ? snap.notesById.get(res.note_id) : undefined;
 				const { outCount, backCount } = linkCounts(snap.links);
@@ -923,17 +1069,17 @@ export function serveVaultService(
 
 			async diagnose(caller, opts, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				await getSnapshot(caller, access, ctx);
-				const requestedSpace =
-					opts.space !== undefined
-						? resolveCallerSpace(caller, opts.space)
-						: undefined;
+				const snap = await getSnapshot(caller, access, ctx);
+				const scope = opts.noteId
+					? ({ kind: "all" } as const)
+					: resolveSpaceFilter(opts.space, caller, snap.workspaces);
+				await ensureFilteredSpaceAccessible(scope, opts.space, snap, access);
 				const items = oxideIndex.diagnose({
 					noteId: opts.noteId ?? "",
-					...(requestedSpace !== undefined && !opts.noteId
-						? { spaceFilter: requestedSpace }
-						: {}),
-					scope: UNRESTRICTED_SCOPE,
+					scope:
+						scope.kind === "filtered"
+							? restrictedScope(scope.spaces)
+							: UNRESTRICTED_SCOPE,
 				});
 				return items.map((d) => ({
 					noteId: d.note_id,
@@ -1010,8 +1156,10 @@ export function serveVaultService(
 				const fromNote = opts.fromNoteId
 					? snap.notesById.get(opts.fromNoteId)
 					: undefined;
+				const scope = resolveSpaceFilter(opts.space, caller, snap.workspaces);
+				await ensureFilteredSpaceAccessible(scope, opts.space, snap, access);
 				const sourceSpace =
-					fromNote?.space ?? resolveCallerSpace(caller, opts.space);
+					fromNote?.space ?? (scope.kind === "filtered" ? scope.primary : "");
 				const dailyFolder = opts.dailyFolder?.trim()
 					? normalizeDailyFolder(opts.dailyFolder)
 					: await readDailyFolderForSpace(
@@ -1028,7 +1176,10 @@ export function serveVaultService(
 						sourceSpace,
 						today: todayIsoLocal(),
 						dailyFolder,
-						scope: UNRESTRICTED_SCOPE,
+						scope:
+							scope.kind === "filtered" && scope.strict
+								? restrictedScope(scope.spaces)
+								: UNRESTRICTED_SCOPE,
 					})
 					.map((item) => ({
 						kind: item.kind,
@@ -1047,8 +1198,10 @@ export function serveVaultService(
 				const fromNote = opts.fromNoteId
 					? snap.notesById.get(opts.fromNoteId)
 					: undefined;
+				const scope = resolveSpaceFilter(opts.space, caller, snap.workspaces);
+				await ensureFilteredSpaceAccessible(scope, opts.space, snap, access);
 				const baseSpace =
-					fromNote?.space ?? resolveCallerSpace(caller, opts.space);
+					fromNote?.space ?? (scope.kind === "filtered" ? scope.primary : "");
 				const basePath = fromNote?.path ?? "";
 				const sub = opts.subpath ?? "";
 				const subKind =
@@ -1063,7 +1216,10 @@ export function serveVaultService(
 					targetRaw: opts.targetRaw,
 					subpath: cleanSub,
 					subpathKind: subKind,
-					scope: UNRESTRICTED_SCOPE,
+					scope:
+						scope.kind === "filtered" && scope.strict
+							? restrictedScope(scope.spaces)
+							: UNRESTRICTED_SCOPE,
 				});
 				return {
 					found: extracted.found,

@@ -58,13 +58,6 @@ export function workspaceOfSession(session: SessionId): WorkspaceId {
 	return session as unknown as WorkspaceId;
 }
 
-export function normalizeSpace(raw?: string | null): string {
-	if (!raw) return "";
-	const trimmed = raw.trim();
-	if (!trimmed || trimmed.toLowerCase() === "global") return "";
-	return trimmed;
-}
-
 async function readSpaceMeta(
 	workspace: WorkspaceId,
 	runtime: ServerRuntime,

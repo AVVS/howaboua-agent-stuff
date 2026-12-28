@@ -17,9 +17,9 @@ export function formatDiscovery(
 	];
 	if (enabled("read")) {
 		lines.push(
-			'- list({ space?: "here"|"global"|"all"|<id>, include_connected?: true }): notes, spaces, tags, and types',
-			"- search({ query, space?, tag?, type?, limit? }): search titles, aliases, tags, and body",
-			"- graph({ space?, center_note_id?, depth?: 1..3, include_ghosts?: true, include_orphans?: true }): graph summary, hubs, orphans, and links",
+			'- list({ space?: "self"|"session"|"here"|"global"|"all"|<place name or id>, include_connected?: boolean }): notes, spaces, tags, and types',
+			"- search({ query, space?, include_connected?, tag?, type?, limit? }): search titles, aliases, tags, and body",
+			"- graph({ space?, include_connected?, center_note_id?, depth?: 1..3, include_ghosts?: true, include_orphans?: true }): graph summary, hubs, orphans, and links",
 			"- diagnose({ id? | path?, space? }): broken note links, missing #Headings, and missing ^block-ids with vault usage counts",
 			"- unlinked_mentions({ id? | path?, space? }): plain-text mentions of a note's title or aliases not yet wrapped in [[...]]",
 			'- complete({ query, mode?: "link"|"tag", from_note_id?, space? }): completions for notes, [[Note#Heading]], [[Note#^block]], #tags, and natural daily dates',
@@ -33,6 +33,7 @@ export function formatDiscovery(
 		);
 	}
 	lines.push(
+		'space: "self" = strictly your project + threads (no outside notes), "session" = this thread only, or pass a project/bot name like "Disca".',
 		"Use native Roam document tools to read, write, edit, rename, or delete notes.",
 	);
 	return lines.join("\n");

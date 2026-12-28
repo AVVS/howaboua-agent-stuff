@@ -23,7 +23,7 @@ No separate LSP binary, external daemon, or extra database is needed. Vault bund
 - **Graph view:** Force-directed constellation grouped into labeled Place territories and colored with distinct Roam theme tokens by space, frontmatter `type`, or `#tag`, with hover Place badges, non-overlapping neighbor labels, clickable legend filtering, hub glow, unresolved ghost `[[links]]`, spotlight search, and physics controls.
 - **Native Roam document view + wikilink overlay:** Notes render directly through Roam's native collaborative Document view (keeping its built-in **Comment**, **Edit**, and **Done** controls intact), layered with a non-destructive `[[wikilink]]` highlight overlay and the Knowledge Inspector (local graph, properties, broken-link diagnostics, backlinks, unlinked mentions with one-click linking, outgoing links, and outline).
 - **Daily notes:** One click or a natural-date agent call (`"today"`, `"tomorrow"`, `"next friday"`, `"in 3 days"`) opens or creates the matching note in your configured daily folder.
-- **Agent tools:** Cross-space `search`, `graph`, `diagnose`, `unlinked_mentions`, `link_mention`, `complete`, `embed`, and `daily` only — normal reading, editing, renaming, and deleting stay in Roam's native document tools.
+- **Agent tools:** Cross-space `search`, `graph`, `diagnose`, `unlinked_mentions`, `link_mention`, `complete`, `embed`, and `daily` only — with `space` accepting `"self"` (strictly the caller's project + threads), `"session"` (current thread only), `"here"`, `"global"`, `"all"`, or any Place/project/bot name. Normal reading, editing, renaming, and deleting stay in Roam's native document tools.
 
 ## Performance
 

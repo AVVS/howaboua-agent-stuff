@@ -25,7 +25,8 @@ aliases: [Short Name]
 ## Spaces & Graph Hygiene
 
 - **Global** (`space: "global"`) holds cross-project knowledge, shared people notes, and general references.
-- **Place spaces** (`space: "here"`, the default) hold knowledge scoped to that project or bot session; cross-space `[[wikilinks]]` bridge spaces naturally and show up in both the full Vault graph and the place's connected slice.
+- **Self** (`space: "self"`) scopes strictly to your own project and its threads (no outside notes unless you pass `include_connected: true`); `space: "session"` scopes strictly to the current thread.
+- **By name** (`space: "Disca"`, `space: "Agent-stuff"`, etc.) filters to that Place and its child threads.
+- **Here** (`space: "here"`, default for writes) targets the current Place plus connected cross-space notes on reads.
 - Use `vault({ action: "diagnose" })` to catch broken note links, missing `#Headings`, and missing `^block-ids`.
 - Use `vault({ action: "unlinked_mentions", path: "..." })` and `link_mention` to turn plain-text references into real graph edges, and `vault({ action: "graph" })` to spot orphan notes and hubs.
-- Use Spatial Canvases (`canvas_save`) when arranging notes spatially clarifies dependencies, architecture, or active investigations.
