@@ -13,6 +13,7 @@ import {
 } from "@earendil-works/pi-roam/v1/worker";
 import {
 	BotMention,
+	FeedWake,
 	FromChat,
 	JobTurn,
 	type Line,
@@ -67,7 +68,7 @@ export function finalAnswer(entry: EntryRecord) {
 }
 
 const TURNS = new Set<string>(
-	[FromChat, JobTurn, RestTime, WakeUp].map(({ kind }) => kind),
+	[FeedWake, FromChat, JobTurn, RestTime, WakeUp].map(({ kind }) => kind),
 );
 /** Written to the bot by this plugin, never said to anybody in this chat. */
 const isInternal = (entry: EntryRecord) => TURNS.has(entry.kind);
