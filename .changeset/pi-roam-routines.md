@@ -5,7 +5,7 @@
 **FEATURES**
 
 - With Feed installed, routines and routine scripts can publish directly to Feed without waking the agent.
-- **Routines** in the sidebar, below Search, opens the routines page beside the sidebar, with every routine of the Pi, each naming its chat.
+- Pi owners can open **Routines** in the sidebar to see every routine and jump to its chat. Thanks @apoapostolov!
 
 **FIXES**
 

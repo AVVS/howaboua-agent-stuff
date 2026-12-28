@@ -1,26 +1,58 @@
-// The rail's Routines row: a header control of the coding app's rail (`CodingRailSections`, `/v1/web/coding`), below
-// Search (`pi.coding.search` has order 2, so order 3). It links to the routines page over the page shown
-// (`?modal=howaboua.routines.page`): the page draws in the coding app's content area beside the rail, which stays in
-// use. A copy of the address, a reload and Back land on it as on any page.
-
 import { ButtonLink } from "@earendil-works/elanor-react";
-import { CalendarMonthIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
+import type { ComponentProps } from "react";
+import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	CalendarMonthIcon,
+	inEffectOf,
+	useLinks,
+	useMe,
+	useMessages,
+	usePageView,
+	useThings,
+} from "@earendil-works/pi-roam/v1/web";
 import type { CodingRailSection } from "@earendil-works/pi-roam/v1/web/coding";
-import { useModalRouteHref } from "@earendil-works/pi-roam/v1/web/kit";
-import { RoutinesRoute } from "./contract.ts";
+import { RoutinesKind } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { routinesPlugin } from "./plugin.ts";
 import styles from "./rail.module.css";
 
-/** The rail's Routines row: a tertiary button with the plugin's calendar glyph, as Search and + New have theirs. */
-function RoutinesRail() {
+function RoutinesRail({
+	root,
+	model,
+}: ComponentProps<CodingRailSection["component"]>) {
+	const me = useMe();
+	return me?.kind === "person" && me.owner ? (
+		<OwnerLink root={root} showsThings={model.thingsShown !== "none"} />
+	) : null;
+}
+
+function OwnerLink({
+	root,
+	showsThings,
+}: {
+	readonly root: WorkspaceId;
+	readonly showsThings: boolean;
+}) {
 	const { t } = useMessages(messages);
-	const modalHref = useModalRouteHref();
+	const links = useLinks();
+	const page = usePageView();
+	const listed = useThings(root, { kind: RoutinesKind });
+	if (listed.kind !== "ready") return null;
+	const row = inEffectOf(listed.rows, RoutinesKind.name);
+	// Coding already lists a local thing with a view under Places in Content and All.
+	if (!row || (showsThings && row.from === null)) return null;
+	const target = page.kind === "app" ? page.focus : null;
+	const current = target?.kind === "thing" && target.thing === row.thing;
 	return (
 		<ButtonLink
 			data-routines-rail=""
 			hierarchy="tertiary"
-			href={modalHref(RoutinesRoute)}
+			aria-current={current ? "page" : undefined}
+			href={links.href({
+				kind: "thing",
+				workspace: row.from ?? root,
+				thing: row.thing,
+			})}
 			iconStart={<CalendarMonthIcon />}
 		>
 			<span className={styles["label"]}>{t("title")}</span>
@@ -28,10 +60,10 @@ function RoutinesRail() {
 	);
 }
 
-/** The rail's Routines row, below Search. */
+/** The rail's Routines row, after Search (2) and Feed (3). */
 export const routinesSection: CodingRailSection = {
 	slot: "header",
 	part: routinesPlugin.id("rail"),
-	order: 3,
+	order: 4,
 	component: RoutinesRail,
 };

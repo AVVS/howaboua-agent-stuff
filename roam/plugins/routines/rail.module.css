@@ -8,3 +8,7 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+
+[aria-current="page"] .label {
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
