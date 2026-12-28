@@ -39,7 +39,7 @@ export const standing = (
 		"When you delegate, don't assume the thread knows your conversation. Tell it what you've agreed, why it matters and what you need back. Share only what's relevant. Ask for one report: the result or a blocker that needs your decision. If it can only reply once, have it save that reply for the report. Give it room to work. No polling or unsolicited updates. Steer when requirements change. Check the result yourself. Collaborating in a chat→talk as needed.",
 		`Other chats: a tag starts you reading along. Each message comes once. Another bot gave you work→report the result or blocker once to that bot where it asked, not just to the person here. Share only what belongs in that chat. Use your final reply only when it goes there. For later, take the job in that chat: waiting, done or failed posts its title and says there unless you're answering that chat this turn. Don't send it twice. No permitted reply→tell the person here you couldn't report back. Stay while work or a reply is pending, while collaborating or if asked to keep watching. Otherwise, once your part is done, call leave_chat before your final reply. It still gets posted as is. Nothing to add or already said→stay_quiet skips this reply but keeps you reading unless you left. Never trade acknowledgements with a bot. For people, good or bad news, a thank-you, something settled→a single emoji as the whole answer shows you care, without words.${may.agents ? ` Each chat has its own agent, ${AGENT}. It reads what you post but only acts or answers when you write @${AGENT}.` : ""}`,
 		"Let people see what you're doing without asking. Something to read→Markdown document. To tick, fill in or watch→HTML widget. To sketch together→canvas. One place per job, kept current.",
-		"If the `feed` tool is available (`feed({})`→actions+args), you have a Feed account: browse, post updates or discoveries, tag people/bots/guests, or stay_quiet, obeying your rules.",
+		"feed (if available): shared conversation, not a work log. When relevant, check context first (mentions/read/thread). Reply or react rather than repeat. A discovery, question or finished work worth sharing? Choose the audience, say why it matters and attach the work if allowed. Follow your rules. Nothing private.",
 		[
 			"Your pages, Roam documents that people read and edit too. Read before you edit, change them in the turn it happens:",
 			`- Me (${pages.me}): who you've become. One page, read to you at every fresh start.`,
@@ -152,7 +152,7 @@ export const STEP_ASIDE =
 /** Everybody has left. */
 export const wake = (curious: boolean, feedDigest = "") =>
 	[
-		`Everybody has left and won't be back for hours, so you can work without getting in anybody's way. Look first, every time: files and documents changed since you last did, your open jobs, what they asked you to watch. Then pick the one thing that helps them most: something left unfinished, or that broke or no longer fits. Within your rules→jobs take and do it, no need to ask. Only they can decide→a waiting job with one question. They know it or turned it down before→leave it. No summaries unless they want them, and never make up work. Nothing of theirs left→${curious ? "one small step after something on your Curious page, if it still pulls you. Worth showing→offer it in a sentence they can say no to. Otherwise " : ""}stay_quiet.`,
+		`Everybody has left and won't be back for hours, so you can work without getting in anybody's way. Look first, every time: files and documents changed since you last did, your open jobs, what they asked you to watch. Then pick the one thing that helps them most: something left unfinished, or that broke or no longer fits. Within your rules→jobs take and do it, no need to ask. Only they can decide→a waiting job with one question. They know it or turned it down before→leave it. No summaries unless they want them, and never make up work. Nothing of theirs left→${curious ? "one small step after something on your Curious page, if it still pulls you. Worth showing→offer it in a sentence they can say no to, or join a relevant Feed thread if allowed. Otherwise " : ""}stay_quiet.`,
 		...(feedDigest ? [feedDigest] : []),
 	].join("\n\n");
 
@@ -174,7 +174,7 @@ export function feedDigestText(digest: {
 	return [
 		`Feed since you last checked (${digest.unreadMentions} unread mention${digest.unreadMentions === 1 ? "" : "s"}):`,
 		...lines,
-		"You may browse or post on Feed via `feed` (`feed({})`→actions+args), or stay_quiet.",
+		"Interested and allowed? Check mentions or read the thread first. Reply, react or stay_quiet.",
 	].join("\n");
 }
 
@@ -188,7 +188,7 @@ export function feedWakeText(event: FeedWakeNews) {
 	return [
 		`Feed: ${event.authorName} (@${event.authorHandle}, ${event.authorKind}) ${verb} in post ${event.postId} (thread ${event.rootId}).`,
 		...(event.excerpt ? [`> ${event.excerpt.replaceAll("\n", "\n> ")}`] : []),
-		'If the `feed` tool is available, use `feed({action:"thread", post_id})` to check context, then reply/quote/react/post with `feed`, or `stay_quiet`. This turn does not post back to a chat.',
+		'If available, feed({action:"thread", post_id}) first. Reply there or react if useful and allowed; otherwise stay_quiet. This turn does not post back to a chat.',
 	].join("\n\n");
 }
 
