@@ -10,6 +10,7 @@
 
 **CHANGES**
 
+- The Back arrow on the Plugins page moved out of PCC. Install Roam UI Tweaks to keep it.
 - Subagents report back automatically. `spawn` ignores `wait`, `once` and `schema`; `send` ignores `wait`.
 
 - The infinity button beside the model picker replaces Persistent in the thinking level menu.
