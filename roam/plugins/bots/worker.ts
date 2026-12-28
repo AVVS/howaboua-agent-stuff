@@ -35,7 +35,14 @@ import {
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { mentionExpander } from "@earendil-works/pi-roam/v1/worker/mentions";
-import { BotPresent, type ChatAgent, ChatAgents, RestOwners } from "./agent.ts";
+import {
+	BotChatAgents,
+	BotPresent,
+	type ChatAgent,
+	composeChatAgents,
+	contributeChatAgent,
+	RestOwners,
+} from "./agent.ts";
 import { answers, catchUp } from "./bot/answers.ts";
 import {
 	introduceTool,
@@ -65,7 +72,6 @@ import {
 } from "./contract.ts";
 import { hubIn, turnHub } from "./hub.ts";
 import { botsPlugin, type RoamContext } from "./plugin.ts";
-import { GuestChatAgents } from "./guests.ts";
 import { around, DESCRIPTION, tagged } from "./tool-copy.ts";
 import { VoicePersonas } from "./voice.ts";
 
@@ -140,38 +146,16 @@ export default defineFacet((host, self) => {
 	/** In its own chat the bot is who people talk to. */
 	const resident = () =>
 		home?.name ? { name: home.name, outside: startsTurn } : undefined;
-	host.serve(ChatAgents, {
-		compose: (table) => () => {
-			const present = table
-				.map(({ value }) => value())
-				.filter((item): item is ChatAgent => !!item);
-			if (!present.length) return undefined;
-			if (present.length === 1) return present[0];
-			const name =
-				present.find((item) => item.name.trim())?.name ?? present[0]!.name;
-			const outsides = present.flatMap((item) =>
-				item.outside ? [item.outside] : [],
-			);
-			return {
-				name,
-				...(outsides.length
-					? { outside: (entry) => outsides.some((fn) => fn(entry)) }
-					: {}),
-			};
-		},
-	});
+	host.serve(BotChatAgents, { compose: composeChatAgents });
 	host.serve(RestOwners, {
 		compose: (table) => () => table.some(({ value }) => value()),
 	});
 	host.serve(BotPresent, {
 		compose: (table) => () => table.some(({ value }) => value()),
 	});
-	contribute(host, botsPlugin.id("resident"), (part) => {
-		part.contribute(ChatAgents, resident);
+	contributeChatAgent(host, botsPlugin.id("resident"), resident);
+	contribute(host, botsPlugin.id("present"), (part) => {
 		part.contribute(BotPresent, () => !!home);
-	});
-	contribute(host, botsPlugin.id("resident-for-guests"), (part) => {
-		part.contribute(GuestChatAgents, resident);
 	});
 	contribute(host, botsPlugin.id("phone"), (part) => {
 		let live: RoamContext | undefined;
@@ -194,7 +178,7 @@ export default defineFacet((host, self) => {
 		);
 	});
 	contribute(host, botsPlugin.id("listening"), (part) => {
-		const agents = part.registry(ChatAgents);
+		const agents = part.registry(BotChatAgents);
 		const owners = part.registry(RestOwners);
 		agent = () => agents.value();
 		restDelegated = () => owners.value();

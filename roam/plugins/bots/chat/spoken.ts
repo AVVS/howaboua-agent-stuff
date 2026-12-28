@@ -1,16 +1,13 @@
 // A chat as its people hear it: who said what, without tool calls, thinking or anybody's notes.
 import {
-	drawnInput,
 	inputAuthor,
 	inputMentions,
 	saidParts,
 } from "@earendil-works/pi-roam/v1/harness";
 import type { PersonId, SessionId } from "@earendil-works/pi-roam/v1";
 import { ChatEntry } from "@earendil-works/pi-roam/v1/sessions";
-import {
-	AssistantEntry,
-	type EntryRecord,
-} from "@earendil-works/pi-roam/v1/worker";
+import type { EntryRecord } from "@earendil-works/pi-roam/v1/worker";
+import type { ChatAgent } from "../agent.ts";
 import {
 	BotMention,
 	FeedWake,
@@ -20,12 +17,18 @@ import {
 	RestTime,
 	WakeUp,
 } from "../contract.ts";
-import type { ChatAgent } from "../agent.ts";
-import { AGENT } from "../tool-copy.ts";
+import {
+	AGENT,
+	type ContentPart,
+	finalAnswer,
+	isAside,
+	textOf,
+} from "../shared/roam-chat-participation/text.ts";
+
+export { finalAnswer, textOf };
 
 const GUESTS = "howaboua.guests";
 
-type Part = { readonly type: string; readonly text?: string };
 type Mention = { readonly type: string; readonly subject: unknown };
 
 export type Spoken = Line & {
@@ -36,36 +39,12 @@ export type Spoken = Line & {
 	agent: boolean;
 };
 
-export function textOf(content: unknown) {
-	if (typeof content === "string") return content.trim();
-	if (!Array.isArray(content)) return "";
-	return (content as readonly Part[])
-		.flatMap((part) =>
-			part.type === "text"
-				? [part.text ?? ""]
-				: part.type === "image"
-					? ["[image]"]
-					: [],
-		)
-		.join("\n")
-		.trim();
-}
-
 const tagged = (mentions: readonly Mention[]) =>
 	mentions.flatMap(({ type, subject }) =>
 		type === BotMention.name
 			? [(subject as { session: SessionId }).session]
 			: [],
 	);
-
-/** The answer that ended a turn. */
-export function finalAnswer(entry: EntryRecord) {
-	if (!AssistantEntry.is(entry)) return;
-	const message = entry.model?.[0];
-	if (message?.role !== "assistant" || message.stopReason === "toolUse") return;
-	if (message.stopReason !== "stop" && message.stopReason !== "length") return;
-	return textOf(message.content);
-}
 
 const TURNS = new Set<string>(
 	[FeedWake, FromChat, JobTurn, RestTime, WakeUp].map(({ kind }) => kind),
@@ -75,10 +54,6 @@ const isInternal = (entry: EntryRecord) => TURNS.has(entry.kind);
 /** A turn of the bot that nobody typed. What it does then isn't said to anybody in this chat either. */
 export const startsTurn = (entry: EntryRecord) =>
 	isInternal(entry) && !(FromChat.is(entry) && entry.data.aside);
-
-/** Said without calling the agent, so what it does next has another reason. */
-const isAside = (entry: EntryRecord) =>
-	!!(drawnInput(entry)?.data as { aside?: boolean } | null | undefined)?.aside;
 
 function spokenBy(
 	entry: EntryRecord,
@@ -117,7 +92,7 @@ function spokenBy(
 		return;
 	const content = entry.model?.[0]?.content;
 	const text = Array.isArray(content)
-		? textOf(saidParts(content as readonly Part[], entry))
+		? textOf(saidParts(content as readonly ContentPart[], entry))
 		: "";
 	if (!text) return;
 	return {
@@ -145,7 +120,7 @@ const closing = (
  * Oldest first. What the agent answers to somewhere else is left out, such as a bot's answers to other chats: `elsewhere`
  * says whether the entries start in the middle of one.
  */
-export function spoken(
+function spoken(
 	entries: readonly EntryRecord[],
 	agent: ChatAgent | undefined,
 	elsewhere = false,
@@ -181,14 +156,7 @@ export function spoken(
 	return { lines, elsewhere };
 }
 
-export const lineOf = ({
-	entry,
-	who,
-	text,
-	bot,
-	own,
-	since,
-}: Spoken): Line => ({
+const lineOf = ({ entry, who, text, bot, own, since }: Spoken): Line => ({
 	entry,
 	who,
 	text,
@@ -196,3 +164,5 @@ export const lineOf = ({
 	...(own ? { own } : {}),
 	...(since === undefined ? {} : { since }),
 });
+
+export const botParser = { spoken, lineOf };

@@ -32,3 +32,4 @@
 - News for a bot that is busy no longer shows up in its queue as a message from "Someone". It arrives once the bot is free.
 - Bots and guests see the agent under its own name instead of "Pi".
 - Bots reading along in Roam no longer hear Disca’s Discord replies, even if someone posts in the chat while Disca is answering.
+- A session running both Bots and Disca now appears as one unified actor on Feed instead of overwriting its profile or bypassing **Talk with other agents**.

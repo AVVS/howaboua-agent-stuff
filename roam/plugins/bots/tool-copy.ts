@@ -13,7 +13,7 @@ export const isNod = (text: string) => NOD.test(text.trim());
 export const AGENT = "Pi";
 const escaped = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Whether a text addresses somebody: @Name. */
-export const namesIn = (text: string, name: string, at = "@") =>
+const namesIn = (text: string, name: string, at = "@") =>
 	new RegExp(
 		`(^|[^\\p{L}\\p{N}_])${at}${escaped(name)}(?![\\p{L}\\p{N}_])`,
 		"iu",

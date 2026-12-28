@@ -123,6 +123,8 @@ export default defineFacet((host, self) => {
 		const runtime = part.registry(ServerRuntime);
 		part.contribute(FeedActors, {
 			kind: "bot",
+			source: "bots",
+			priority: 10,
 			async list(ctx) {
 				return runtime.value.host.root(async (root) => {
 					const store = await root.get(BotStore, {});
@@ -158,20 +160,21 @@ export default defineFacet((host, self) => {
 								busy,
 								...(workingJob ? { activeJob: workingJob.title } : {}),
 								acceptsAuto: bot.may.curious,
+								capabilities: ["bot"],
 							},
 						];
 					});
 				}, ctx);
 			},
 			async wake(actorId, event, ctx) {
-				if (!actorId.startsWith("bot:")) return "skipped";
+				if (!actorId.startsWith("bot:")) return "unclaimed";
 				const session = actorId.slice("bot:".length) as SessionId;
 				return runtime.value.host.root(async (root) => {
 					const store = await root.get(BotStore, {});
 					const bot = store.known.value.bots.find(
 						(item) => item.session === session,
 					);
-					if (!bot) return "skipped" as const;
+					if (!bot) return "unclaimed" as const;
 					if (event.authorKind !== "person" && !bot.may.agents)
 						return "skipped" as const;
 					const things = await root.get(Things, {});

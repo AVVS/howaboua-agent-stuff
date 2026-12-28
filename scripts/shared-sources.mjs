@@ -111,6 +111,7 @@ sharedSources.set(
 		["shared/roam-voice", "roam-voice"],
 		["shared/roam-feed-actors", "roam-feed-actors"],
 		["shared/roam-resident", "roam-resident"],
+		["shared/roam-chat-participation", "roam-chat-participation"],
 	]),
 );
 sharedSources.set(
@@ -122,6 +123,10 @@ sharedSources.set(
 		["shared/roam-resident", "roam-resident"],
 	]),
 );
+sharedSources.set(
+	"roam/plugins/feed",
+	new Map([["shared/roam-feed-actors", "roam-feed-actors"]]),
+);
 // The plugin runs Agent Bridge's own service for people without Agent Bridge.
 const bridge = "apps/agent-bridge/";
 sharedSources.set(
@@ -132,12 +137,21 @@ sharedSources.set(
 			"agent-bridge/" + folder,
 		]),
 		["shared/roam-readers", "roam-readers"],
+		["shared/roam-feed-actors", "roam-feed-actors"],
+		["shared/roam-resident", "roam-resident"],
+		["shared/roam-chat-participation", "roam-chat-participation"],
 	]),
 );
 const guestService = new Set([
 	"",
+	"actors.ts",
+	"listen.ts",
+	"pages.ts",
+	"post.ts",
 	"readers.module.css",
 	"readers.tsx",
+	"resident.ts",
+	"text.ts",
 	"addresses.ts",
 	"catalog.ts",
 	"delivery.ts",

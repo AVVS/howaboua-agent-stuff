@@ -287,6 +287,8 @@ export default defineFacet((host, self) => {
 		const runtime = part.registry(ServerRuntime);
 		part.contribute(FeedActors, {
 			kind: "bot",
+			source: "disca",
+			priority: 20,
 			async list(ctx) {
 				return runtime.value.host.root(async (root) => {
 					const awake = await root.get(AwakeSessions, {});
@@ -322,23 +324,24 @@ export default defineFacet((host, self) => {
 							session,
 							workspace: session as unknown as WorkspaceId,
 							acceptsAuto: false,
+							capabilities: ["discord"],
 						};
 					});
 				}, ctx);
 			},
 			async wake(actorId, event, ctx) {
-				if (!actorId.startsWith("bot:")) return "skipped";
+				if (!actorId.startsWith("bot:")) return "unclaimed";
 				const session = actorId.slice("bot:".length) as SessionId;
-				const delivered = await runtime.value.host.root(async (root) => {
+				return runtime.value.host.root(async (root) => {
 					const awake = await root.get(AwakeSessions, {});
 					if (!awake.known.value.items.some((item) => item.session === session))
-						return false;
+						return "unclaimed" as const;
 					const things = await root.get(Things, {});
 					const [state] = await things.archivedOf(
 						{ workspaces: [session as unknown as WorkspaceId] },
 						root,
 					);
-					if (!state || state.archived) return false;
+					if (!state || state.archived) return "skipped" as const;
 					const control = await root.get(SessionControl, { session });
 					await control.send(
 						{
@@ -353,9 +356,8 @@ export default defineFacet((host, self) => {
 						},
 						root,
 					);
-					return true;
+					return "queued" as const;
 				}, ctx);
-				return delivered ? "queued" : "skipped";
 			},
 		});
 	});
