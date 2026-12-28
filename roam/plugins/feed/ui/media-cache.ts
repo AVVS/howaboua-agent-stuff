@@ -1,26 +1,41 @@
 const MAX_CACHED_BLOBS = 120;
 
-const cache = new Map<string, string>();
+const idle = new Map<string, string>();
+const active = new Map<string, { users: number; url: string | undefined }>();
 const inflight = new Map<string, Promise<string>>();
 
 export function getCachedMediaUrl(id: string): string | undefined {
-	const url = cache.get(id);
-	if (url) {
-		// Refresh LRU position.
-		cache.delete(id);
-		cache.set(id, url);
+	return active.get(id)?.url ?? idle.get(id);
+}
+
+export function retainMedia(id: string) {
+	let entry = active.get(id);
+	if (!entry) {
+		entry = { users: 0, url: idle.get(id) };
+		idle.delete(id);
+		active.set(id, entry);
 	}
-	return url;
+	entry.users++;
+	return () => {
+		if (--entry.users > 0) return;
+		active.delete(id);
+		if (entry.url) storeBlobUrl(id, entry.url);
+	};
 }
 
 function storeBlobUrl(id: string, url: string) {
-	if (cache.has(id)) return;
-	cache.set(id, url);
-	while (cache.size > MAX_CACHED_BLOBS) {
-		const oldest = cache.entries().next();
+	// A fetch may finish after its last consumer has gone away.
+	const entry = active.get(id);
+	if (entry) {
+		entry.url = url;
+		return;
+	}
+	idle.set(id, url);
+	while (idle.size > MAX_CACHED_BLOBS) {
+		const oldest = idle.entries().next();
 		if (oldest.done) break;
 		const [oldId, oldUrl] = oldest.value;
-		cache.delete(oldId);
+		idle.delete(oldId);
 		URL.revokeObjectURL(oldUrl);
 	}
 }

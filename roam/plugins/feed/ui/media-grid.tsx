@@ -6,14 +6,14 @@ import { useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useMemo, useState } from "react";
 import type { MediaRef } from "../contract.ts";
 import { useFeed } from "./context.tsx";
-import { getCachedMediaUrl, loadMediaUrl } from "./media-cache.ts";
+import { getCachedMediaUrl, loadMediaUrl, retainMedia } from "./media-cache.ts";
 import { webMessages } from "./messages.ts";
 import styles from "./post.module.css";
 
 export function useMediaUrls(media: readonly MediaRef[]) {
 	const { api, apiHeld } = useFeed();
 	const { overlap } = useAction(apiHeld);
-	const [urls, setUrls] = useState<Readonly<Record<string, string>>>(() => {
+	const [loaded, setUrls] = useState<Readonly<Record<string, string>>>(() => {
 		const initial: Record<string, string> = {};
 		for (const item of media) {
 			const hit = getCachedMediaUrl(item.id);
@@ -23,10 +23,28 @@ export function useMediaUrls(media: readonly MediaRef[]) {
 	});
 	const [failed, setFailed] = useState<Readonly<Record<string, boolean>>>({});
 
+	const urls = useMemo(() => {
+		const current: Record<string, string> = {};
+		for (const { id } of media) {
+			const url = loaded[id];
+			if (url && url === getCachedMediaUrl(id)) current[id] = url;
+		}
+		return current;
+	}, [media, loaded]);
+
+	useEffect(() => {
+		const releases = media.map(({ id }) => retainMedia(id));
+		return () => {
+			for (const release of releases) release();
+		};
+	}, [media]);
+
 	useEffect(() => {
 		let cancelled = false;
 		for (const item of media) {
-			if (urls[item.id] || failed[item.id]) continue;
+			if (failed[item.id]) continue;
+			if (urls[item.id] && urls[item.id] === getCachedMediaUrl(item.id))
+				continue;
 			void overlap(async (ctx) => {
 				try {
 					const url = await loadMediaUrl(item.id, item.mime, () =>
