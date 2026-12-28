@@ -25,6 +25,7 @@
     "plugin.json",
     "*.ts",
     "*.tsx",
+    "docs",
     "pane",
     "polling",
     "webhook",

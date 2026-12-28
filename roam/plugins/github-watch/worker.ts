@@ -1,5 +1,6 @@
 import {
 	agentTool,
+	bool,
 	contribute,
 	defineFacet,
 	oneOf,
@@ -27,6 +28,7 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import {
 	DEFAULT_TIMEOUT_SECONDS,
+	GitHubWatchSettingsId,
 	GitHubWatchSettingsKind,
 } from "./contract.ts";
 import { githubWatchPlugin } from "./plugin.ts";
@@ -51,13 +53,45 @@ export default defineFacet((host, _self) => {
 			const nearest = things.at(-1);
 			current = nearest;
 			const use = nearest ? withTicks(nearest.ref, "use") : undefined;
-			if (!use) return {};
+			if (!nearest || !use) return {};
 			const again = againAll(
 				againWhen([use.enabled], (v) => v),
 				againWhen([use.repoFilter], (v) => v),
 				againWhen([use.ghHost], (v) => v),
 			);
-			if (!use.enabled.value) return { again };
+			const configTool = defineTool({
+				name: agentTool(GitHubWatchSettingsKind.name, "config"),
+				description:
+					"Read effective GitHub Watch settings and webhook readiness in this place.",
+				parameters: obj({}),
+				structuredOutputSchema: obj({
+					thing: GitHubWatchSettingsId,
+					name: str(),
+					enabled: bool(),
+					repoFilter: str(),
+					ghHost: str(),
+					postToFeed: bool(),
+					webhookConfigured: bool(),
+				}),
+				replay: "safe",
+				async execute() {
+					return answered({
+						thing: nearest.thing,
+						name: nearest.ref.name.value,
+						enabled: use.enabled.value,
+						repoFilter: use.repoFilter.value,
+						ghHost: use.ghHost.value,
+						postToFeed: use.postToFeed.value,
+						webhookConfigured: use.webhookConfigured.value,
+					});
+				},
+			});
+			if (!use.enabled.value)
+				return {
+					description: "GitHub Watch",
+					tools: [configTool],
+					again,
+				};
 
 			const qualified = async (
 				value: string,
@@ -147,7 +181,11 @@ export default defineFacet((host, _self) => {
 					);
 				},
 			});
-			return { description: "GitHub Watch", tools: [watchTool], again };
+			return {
+				description: "GitHub Watch",
+				tools: [watchTool, configTool],
+				again,
+			};
 		});
 	});
 });

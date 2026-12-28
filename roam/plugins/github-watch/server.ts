@@ -30,7 +30,7 @@ import { FeedBridge, type FeedBridgeService } from "./feed.ts";
 import { serveStore, WatchStore } from "./polling/store.ts";
 import type { Stored } from "./polling/schedule.ts";
 import { type RoamContext, githubWatchPlugin } from "./plugin.ts";
-import { serveWebhook, webhookConfigured } from "./webhook/webhook.ts";
+import { serveWebhook, WebhookState } from "./webhook/webhook.ts";
 import { githubHost } from "./shared/targets.ts";
 import { inheritedSettings } from "./shared/roam-settings/inherited.ts";
 
@@ -149,21 +149,40 @@ export default defineFacet((host, self) => {
 	thingServer(host, GitHubWatchSettingsKind, {
 		values: [SettingsValue],
 		making: async (made, ctx) => {
+			const base = await inheritedSettings(
+				GitHubWatchSettingsKind,
+				made,
+				defaults,
+				ctx,
+			);
+			const input = made.input;
 			await SettingsValue.start(
 				made.thing,
-				await inheritedSettings(GitHubWatchSettingsKind, made, defaults, ctx),
+				{
+					enabled: input.enabled ?? base.enabled,
+					repoFilter:
+						input.repoFilter !== undefined
+							? input.repoFilter.trim()
+							: base.repoFilter,
+					ghHost:
+						input.ghHost !== undefined
+							? githubHost(input.ghHost.trim() || DEFAULT_GH_HOST)
+							: base.ghHost,
+					postToFeed: input.postToFeed ?? base.postToFeed,
+				},
 				ctx,
 			);
 		},
 		implement: ({ thing, workspace, self: objSelf }) => {
 			const settings = SettingsValue.at(objSelf, thing);
 			const store = objSelf.get(WatchStore, {});
+			const webhook = objSelf.get(WebhookState, {});
 			return {
 				enabled: () => objSelf.derive([settings.value], ([s]) => s.enabled),
 				webhookConfigured: () =>
 					objSelf.derive(
-						[settings.value],
-						([s]) => s.ghHost === DEFAULT_GH_HOST && webhookConfigured(),
+						[settings.value, webhook.configured],
+						([s, configured]) => s.ghHost === DEFAULT_GH_HOST && configured,
 					),
 				repoFilter: () =>
 					objSelf.derive([settings.value], ([s]) => s.repoFilter),

@@ -5,6 +5,9 @@
 **FEATURES**
 
 - Turn on **Post updates to Feed** in GitHub Watch settings to share updates from new and existing watches. By default, updates stay in chat.
+- Configure GitHub webhook secrets in **Settings → This Pi** (stored in Roam’s Secrets vault alongside your public webhook URL) while keeping existing secret files working as a fallback.
+- Agents can inspect active GitHub Watch settings (`config`) and propose project overrides via Roam’s prefilled Make request form.
+- Sharing a place with Feed updates enabled now shows a reminder on the Share screen.
 
 **CHANGES**
 

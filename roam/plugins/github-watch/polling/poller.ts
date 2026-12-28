@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { type Stored, paused, nextCheck } from "./schedule.ts";
 import { type FeedHook, poll } from "./updates.ts";
-import { webhookConfigured } from "../webhook/webhook.ts";
+import { WebhookState } from "../webhook/webhook.ts";
 
 type Change = (apply: (items: Stored[]) => void) => Promise<void>;
 const concurrency = 8;
@@ -49,6 +49,7 @@ export async function checkDue(
 	try {
 		const outcome = await poll(w, ctx, job, pause, feed);
 		if (!outcome) return;
+		const webhook = await ctx.get(WebhookState, {});
 		await change((items) => {
 			const index = items.findIndex((item) => item.id === id);
 			const item = items[index];
@@ -69,7 +70,7 @@ export async function checkDue(
 					item.installation !== w.installation;
 				item.nextCheckAt = raced
 					? Math.max(w.nextCheckAt + 1, item.lastCheckAt)
-					: nextCheck(item, webhookConfigured(), item.lastCheckAt);
+					: nextCheck(item, webhook.configured.value, item.lastCheckAt);
 			}
 		});
 	} catch (error) {

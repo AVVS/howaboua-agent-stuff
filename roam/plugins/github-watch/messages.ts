@@ -22,6 +22,18 @@ export const messages = githubWatchPlugin.messages({
 		last: "Last check",
 		next: "Next check",
 		webhook: "GitHub App webhook",
+		webhookStatus: "Webhook status",
+		webhookUrl: "Webhook URL",
+		webhookSecret: "Webhook secret",
+		webhookSecretPlaceholder: "Paste new webhook secret",
+		sourceVault: "Configured (Vault)",
+		sourceEnv: "Configured (environment file)",
+		webhookRelayNote:
+			"This URL routes through a relay. Prefer a direct host address for GitHub webhooks when available.",
+		webhookNoAddress: "No public address is configured on this Pi.",
+		clearSecret: "Clear Vault secret",
+		sharePostToFeed:
+			"GitHub Watch posts repository updates to the shared Feed in this place.",
 		configured: "Configured",
 		off: "Off",
 		pr: "PR",
