@@ -14,17 +14,18 @@ import {
 import { useState } from "react";
 import { type Routine, RoutinesPage } from "../contract.ts";
 import { messages } from "../messages.ts";
+import { isEventSchedule } from "../schedule.ts";
 import { type Calls, RoutineRow } from "./routine-row.tsx";
 import styles from "./pane.module.css";
 
 const READ = ["routines"] as const;
 const GROUPS = ["attention", "suggested", "active", "paused", "done"] as const;
 
-function groupOf({ nextAt, paused, recent, state }: Routine) {
+function groupOf({ nextAt, paused, recent, schedule, state }: Routine) {
 	if (state === "suggested") return "suggested";
 	if (recent[0]?.ending === "failed") return "attention";
 	if (paused) return "paused";
-	return nextAt === 0 ? "done" : "active";
+	return nextAt === 0 && !isEventSchedule(schedule) ? "done" : "active";
 }
 
 /**

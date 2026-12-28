@@ -149,6 +149,18 @@ export const Suggestion = routinesPlugin.request("suggestion", {
 	describe: ({ name }) => `Start the routine "${name}"`,
 });
 
+export const FeedCard = obj({
+	code: str(),
+	title: opt(str()),
+});
+export type FeedCard = Static<typeof FeedCard>;
+
+export const FeedLink = obj({
+	label: str(),
+	url: str(),
+});
+export type FeedLink = Static<typeof FeedLink>;
+
 export const Job = obj({
 	name: str(),
 	script: str(),
@@ -161,6 +173,8 @@ export const Job = obj({
 	reports: arr(str()),
 	/** One per due time, so a run repeated after a crash is said once. */
 	request: str(),
+	/** Optional JSON-encoded triggering event for `on <pattern>` routines. */
+	event: opt(str()),
 });
 export type Job = Static<typeof Job>;
 export const Outcome = obj({
@@ -172,6 +186,10 @@ export const Outcome = obj({
 	done: opt(bool()),
 	/** Text to publish to the Feed, when different from `text` or explicitly requested. */
 	feedText: opt(str()),
+	/** Optional interactive card to attach when publishing to Feed. */
+	feedCard: opt(FeedCard),
+	/** Optional URL links to attach when publishing to Feed. */
+	feedLinks: opt(arr(FeedLink)),
 	/** Where a script post should be delivered. */
 	postTo: opt(PostTarget),
 });
@@ -179,7 +197,7 @@ export type Outcome = Static<typeof Outcome>;
 
 /** Runs routines on the session's worker, for the server. */
 export const Runner = routinesPlugin.remote("runner", {
-	version: 3,
+	version: 4,
 	params: { session: SessionId },
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),

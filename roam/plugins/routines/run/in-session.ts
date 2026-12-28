@@ -15,6 +15,7 @@ import type { CellTool, ScriptRun } from "./script.ts";
 type Job = {
 	readonly script: string;
 	readonly memory: string;
+	readonly event?: string;
 	/** From the last run. Absent: this is the first. */
 	readonly tool?: CellTool;
 	readonly conversation?: number;
@@ -84,14 +85,14 @@ async function runOnce(
 	{ durable }: OpenHarness,
 	conversation: Conversation,
 	tool: CellTool,
-	{ script, memory }: Job,
+	{ script, memory, event }: Job,
 	context: Context,
 ): Promise<ScriptRun> {
 	const id = await conversation.commit(
 		(tx) =>
 			tx.createTask(
 				RunScript,
-				{ tool, script, memory },
+				{ tool, script, memory, ...(event === undefined ? {} : { event }) },
 				{ ownership: { kind: "conversation" } },
 			),
 		context,

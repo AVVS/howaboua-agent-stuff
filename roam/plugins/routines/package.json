@@ -26,6 +26,7 @@
     "*.ts",
     "*.tsx",
     "*.css",
+    "docs",
     "pane",
     "run",
     "server",

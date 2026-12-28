@@ -213,3 +213,13 @@ export const GitHubWatchSettingsKind = GitHubWatchSettingsKindV7.evolve(
 
 export type GitHubWatchSettingsId = IdOf<typeof GitHubWatchSettingsKind>;
 export const GitHubWatchSettingsId = str<GitHubWatchSettingsId>();
+
+/** Live reactive watch list for a session's Watch side pane. */
+export const WatchDashboard = githubWatchPlugin.remote("dashboard", {
+	version: 1,
+	params: { session: SessionId, settings: GitHubWatchSettingsId },
+	hostAddress: () => Server(),
+	admission: obj({ canControl: bool() }),
+	state: { dashboard: Dashboard },
+	methods: {},
+});

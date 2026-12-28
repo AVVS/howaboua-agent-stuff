@@ -9,6 +9,7 @@ import {
 import type { ReactNode } from "react";
 import type { Routine, Run } from "../contract.ts";
 import { messages } from "../messages.ts";
+import { isEventSchedule } from "../schedule.ts";
 import styles from "./pane.module.css";
 
 type Call = (
@@ -82,15 +83,16 @@ export function RoutineRow({
 			</summary>
 			<Stack gap="small">
 				<Stack direction="row" gap="small" wrap="wrap">
-					{!suggested && (nextAt > 0 || paused) && (
-						<Button
-							hierarchy="secondary"
-							onClick={() => call(paused ? "resume" : "pause")}
-							pending={action.pending}
-						>
-							{t(paused ? "resume" : "pause")}
-						</Button>
-					)}
+					{!suggested &&
+						(nextAt > 0 || paused || isEventSchedule(routine.schedule)) && (
+							<Button
+								hierarchy="secondary"
+								onClick={() => call(paused ? "resume" : "pause")}
+								pending={action.pending}
+							>
+								{t(paused ? "resume" : "pause")}
+							</Button>
+						)}
 					{!suggested && (
 						<Button
 							hierarchy="secondary"

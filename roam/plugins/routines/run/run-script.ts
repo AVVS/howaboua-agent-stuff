@@ -17,7 +17,12 @@ import {
 	type ScriptRun,
 } from "./script.ts";
 
-type Input = { tool: CellTool; script: string; memory: string };
+type Input = {
+	tool: CellTool;
+	script: string;
+	memory: string;
+	event?: string;
+};
 type Checkpoint =
 	| { phase: "call" }
 	| { phase: "ran"; tool: TaskId<ToolTaskResult> };
@@ -42,7 +47,12 @@ export const RunScript = defineTask<Input, Checkpoint, ScriptRun>({
 	phases: {
 		async call({ input }, runtime, context) {
 			const callId = `routine-${runtime.taskId}`;
-			const code = cellSource(input.tool, input.script, input.memory);
+			const code = cellSource(
+				input.tool,
+				input.script,
+				input.memory,
+				input.event,
+			);
 			await runtime.commit(async (tx) => {
 				const { id }: { id: EntryId } = await tx.appendEntry(
 					AssistantEntry,

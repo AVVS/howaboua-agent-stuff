@@ -13,6 +13,7 @@ import { type ComponentProps, type ReactNode, useState } from "react";
 import type { Routine } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { RoutineDetails, preview } from "./routine-details.tsx";
+import { isEventSchedule } from "./schedule.ts";
 import {
 	type Calls,
 	type RoutineRow,
@@ -115,7 +116,7 @@ function Actions({
 	}
 	return (
 		<div className={styles["actions"]}>
-			{(paused || nextAt > 0) &&
+			{(paused || nextAt > 0 || isEventSchedule(routine.schedule)) &&
 				control(
 					paused ? "resume" : "pause",
 					<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">

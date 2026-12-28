@@ -6,6 +6,8 @@ export const messages = routinesPlugin.messages({
 		toolsNote:
 			"The agent can save scripts that run on a schedule. A run only costs a turn when it wakes the agent.",
 		toolsHidden: "Off here: agents here and below get no routines.",
+		shareNotice:
+			"Agents in this place can schedule background scripts that run automatically and wake conversations.",
 		save: "Save a routine",
 		list: "List routines",
 		suggestion: "A routine for you",

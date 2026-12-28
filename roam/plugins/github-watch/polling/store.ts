@@ -33,7 +33,7 @@ import { watchGuidance } from "../shared/tool-copy.ts";
 import { GitHubReader } from "../protocol.ts";
 import { parseTarget } from "../shared/targets.ts";
 import { checkDue, due, reconcile, dispatch } from "./poller.ts";
-import type { FeedHook } from "./updates.ts";
+import type { EventHook, FeedHook } from "./updates.ts";
 
 const bucket = obj({ items: arr(Stored) });
 const Watches = githubWatchPlugin.document("watches", {
@@ -62,9 +62,10 @@ const Watches = githubWatchPlugin.document("watches", {
 });
 
 export const WatchStore = githubWatchPlugin.local("store", {
-	version: 5,
+	version: 6,
 	params: {},
 	members: {
+		items: arr(Stored),
 		poll: method(obj({ restart: opt(bool()) }), int()),
 		dashboard: method(obj({ ...scope, canControl: bool() }), Dashboard),
 		control: method(
@@ -114,13 +115,18 @@ function sameTarget(w: Stored, host: string, thread: string) {
 	);
 }
 
-export function serveStore(host: RoamFacetHost, feed?: FeedHook) {
+export function serveStore(
+	host: RoamFacetHost,
+	feed?: FeedHook,
+	events?: EventHook,
+) {
 	host.serve(WatchStore, (_params, self) => {
 		const docs = self.document(Watches);
 		const key = "global";
 		const watches = docs.at(key);
 		const running = new Map<string, AbortController>();
 		return {
+			items: self.derive([watches], ([doc]) => doc.items),
 			dashboard: async ({ settings, session, canControl }) => ({
 				canControl,
 				watches: watches.value.items
@@ -176,7 +182,7 @@ export function serveStore(host: RoamFacetHost, feed?: FeedHook) {
 				if (restart) await change(reconcile);
 				const ready = due(watches.value.items, running);
 				await Promise.all(
-					ready.map((w) => checkDue(w, running, change, ctx, feed)),
+					ready.map((w) => checkDue(w, running, change, ctx, feed, events)),
 				);
 				return ready.length;
 			},

@@ -1,11 +1,20 @@
-import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
+import { defineFacet, idOf, Translations } from "@earendil-works/pi-roam/v1";
 import {
 	CalendarMonthIcon,
+	inEffectOf,
 	plugin,
 	requestForm,
+	RowNote,
 	thingPage,
+	useMessages,
+	useThing,
+	useThings,
 } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
+import {
+	ShareParts,
+	type SharePartProps,
+} from "@earendil-works/pi-roam/v1/web/things";
 import {
 	entryRenderer,
 	SessionParts,
@@ -23,6 +32,33 @@ import {
 import { RoutinePost, routinesPlugin } from "./plugin.ts";
 import { routinesSection } from "./rail.tsx";
 import { RoutinesMake, RoutinesSettings } from "./settings.tsx";
+
+const SHARE_FIELDS = ["disabled"] as const;
+
+function RoutinesShareNote({ workspace, thing }: SharePartProps) {
+	const { t } = useMessages(messages);
+	const listed = useThings(workspace, { kind: RoutinesKind });
+	const row =
+		listed.kind !== "ready"
+			? undefined
+			: thing !== undefined
+				? listed.rows.find((item) => item.thing === thing)
+				: inEffectOf(listed.rows, RoutinesKind.name);
+	const hold = useThing(
+		RoutinesKind,
+		workspace,
+		row ? idOf(RoutinesKind, row) : undefined,
+		SHARE_FIELDS,
+	);
+	if (
+		hold.kind !== "ready" ||
+		!row ||
+		hold.held.data.disabled.includes("save")
+	) {
+		return null;
+	}
+	return <RowNote>{t("shareNotice")}</RowNote>;
+}
 
 export default defineFacet((_host, self) => {
 	self.contribute(Translations, messages.translations);
@@ -58,4 +94,18 @@ export default defineFacet((_host, self) => {
 			},
 		],
 	});
+	self.contribute(ShareParts, [
+		{
+			slot: "share",
+			part: routinesPlugin.id("share"),
+			order: 35,
+			component: RoutinesShareNote,
+		},
+		{
+			slot: "invite",
+			part: routinesPlugin.id("invite"),
+			order: 35,
+			component: RoutinesShareNote,
+		},
+	]);
 });

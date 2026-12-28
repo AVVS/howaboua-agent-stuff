@@ -1,4 +1,5 @@
 import type { FeedBridgeService } from "../shared/roam-feed-actors/bridge.ts";
+import type { RoutineEventsService } from "../shared/roam-routines/events.ts";
 import type { RoamContext } from "../plugin.ts";
 import { retryDelay } from "../shared/retries.ts";
 import { changes, feedback } from "../shared/notifications.ts";
@@ -18,12 +19,17 @@ export type FeedHook = {
 	readonly postToFeed: (w: Stored, ctx: RoamContext) => Promise<boolean>;
 };
 
+export type EventHook = {
+	readonly routines: () => RoutineEventsService | undefined;
+};
+
 export async function poll(
 	w: Stored,
 	ctx: RoamContext,
 	job: Context,
 	pause: (error: string) => Promise<void>,
 	feed?: FeedHook,
+	events?: EventHook,
 ) {
 	const { session, conversation, host, settings, target, pin, timeoutSeconds } =
 		w;
@@ -43,17 +49,54 @@ export async function poll(
 		event: string,
 		kind: "update" | "pause" | "quota",
 		agentText = text,
+		eventPayload?: Readonly<Record<string, unknown>>,
 	) {
 		const reader = await remote();
 		job.abortSignal?.throwIfAborted();
 		const summary = `${target.repo} · ${label} #${target.number} · ${event}`;
+		const requestId = `ghw-${w.id}-${w.nextCheckAt}-${kind}`;
+		let handledByRoutine = false;
+		if (kind === "update" && events) {
+			const routineEvents = events.routines();
+			if (routineEvents) {
+				try {
+					const emitted = await routineEvents.emit(
+						{
+							source: "github-watch",
+							topic: `github:${target.repo}#${target.number}`,
+							session,
+							dedupeKey: `ghw:${w.id}:${w.nextCheckAt}:${kind}`,
+							summary,
+							payload: {
+								repo: target.repo,
+								kind: target.kind,
+								number: target.number,
+								url: target.url,
+								event,
+								summary,
+								text,
+								...(eventPayload ?? {}),
+							},
+						},
+						withAbortSignal(AbortSignal.timeout(10_000), job),
+					);
+					job.abortSignal?.throwIfAborted();
+					handledByRoutine = emitted.matched > 0;
+				} catch (error) {
+					job.abortSignal?.throwIfAborted();
+					reportError("github-watch: routine event emit failed", error, job);
+				}
+			}
+		}
 		await reader.deliver(
 			{
 				input: kind !== "pause" ? { ...input, pin } : input,
 				text: agentText,
-				...(kind === "quota" && { noticeOnly: true as const }),
+				...((kind === "quota" || handledByRoutine) && {
+					noticeOnly: true as const,
+				}),
 				summary,
-				requestId: `ghw-${w.id}-${w.nextCheckAt}-${kind}`,
+				requestId,
 			},
 			withAbortSignal(
 				AbortSignal.timeout(Math.max(timeoutSeconds * 1000, 30000)),
@@ -141,6 +184,13 @@ export async function poll(
 					quota ? update.summary + " · " + warning : update.summary,
 					"update",
 					terminal ? undefined : update.text + watchGuidance(target.url),
+					{
+						terminal: !!terminal,
+						headSha: snapshot.headSha,
+						...(snapshot.ci ? { ci: snapshot.ci } : {}),
+						unresolved: snapshot.unresolved.length,
+						reviewQuota: quota,
+					},
 				);
 			else await send("", warning, "quota");
 		}

@@ -17,6 +17,7 @@ export function runRoutine(
 	runtime: ServerRuntime,
 	ctx: RoamContext,
 	getFeedBridge?: () => FeedBridgeService | undefined,
+	event?: string,
 ): Promise<Outcome | "gone"> {
 	return runtime.host.root(async (root) => {
 		const { session, name } = routine;
@@ -30,16 +31,18 @@ export function runRoutine(
 		if (state.archived)
 			return { ending: "quiet", text: "Skipped: the session is archived" };
 		const request = `routine:${routine.id}:${slot}`;
-		const outcome = await attempt(routine, request, root);
-		const feedText =
-			outcome.feedText ??
-			(routine.feed && outcome.ending === "post" && outcome.postTo !== "chat"
-				? outcome.text
-				: undefined);
-		if (feedText) {
+		const outcome = await attempt(routine, request, root, event);
+		const explicitFeed =
+			outcome.feedText !== undefined || outcome.feedCard !== undefined;
+		const shouldPublishFeed =
+			explicitFeed ||
+			(routine.feed && outcome.ending === "post" && outcome.postTo !== "chat");
+		if (shouldPublishFeed) {
+			const feedText =
+				outcome.feedText ?? (outcome.feedCard ? "" : outcome.text);
 			try {
 				const bridge = getFeedBridge?.();
-				if (!bridge && outcome.feedText) throw new Error("Feed is unavailable");
+				if (!bridge && explicitFeed) throw new Error("Feed is unavailable");
 				if (bridge) {
 					const slug =
 						name
@@ -58,6 +61,7 @@ export function runRoutine(
 							sourceSession: session,
 							workspace: session as unknown as WorkspaceId,
 							text: feedText,
+							...(outcome.feedCard ? { card: outcome.feedCard } : {}),
 							links: [
 								{
 									kind: "session",
@@ -65,6 +69,11 @@ export function runRoutine(
 									session,
 									workspace: session as unknown as WorkspaceId,
 								},
+								...(outcome.feedLinks ?? []).map((link) => ({
+									kind: "url" as const,
+									label: link.label,
+									url: link.url,
+								})),
 							],
 						},
 						root,
@@ -74,7 +83,7 @@ export function runRoutine(
 				root.abortSignal?.throwIfAborted();
 				reportError(`routines: feed publish failed for ${name}`, error, root);
 				// Only explicit posts need a notice. Mirrors already reached chat.
-				if (outcome.feedText) {
+				if (explicitFeed) {
 					try {
 						const runner = await root.get(Runner, { session });
 						await runner.feedFailed(
@@ -117,6 +126,7 @@ async function attempt(
 	{ session, recent, ...routine }: Routine,
 	request: string,
 	root: RoamContext,
+	event?: string,
 ): Promise<Outcome> {
 	const { conversation, inChat, memory, name, prompt, script, tool } = routine;
 	try {
@@ -135,6 +145,7 @@ async function attempt(
 					.slice(0, MAX_REPORTS)
 					.map(({ text }) => text),
 				request,
+				...(event === undefined ? {} : { event }),
 			},
 			root,
 		);

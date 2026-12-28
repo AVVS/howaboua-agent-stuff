@@ -8,6 +8,8 @@
 - Configure GitHub webhook secrets in **Settings → This Pi** (stored in Roam’s Secrets vault alongside your public webhook URL) while keeping existing secret files working as a fallback.
 - Agents can inspect active GitHub Watch settings (`config`) and propose project overrides via Roam’s prefilled Make request form.
 - Sharing a place with Feed updates enabled now shows a reminder on the Share screen.
+- With Routines installed, watch updates can trigger session event routines (`on github:<repo>#<number>`) for zero-token triage before waking the agent.
+- The Watches pane now updates reactively instead of polling every 15 seconds.
 
 **CHANGES**
 

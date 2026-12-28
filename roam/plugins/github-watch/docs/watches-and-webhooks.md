@@ -27,3 +27,7 @@ GitHub App webhooks accelerate delivery for `github.com` watches (`POST /howabou
 - Saving or clearing a Vault secret takes effect immediately without restarting Pi.
 - When no Vault secret is stored, Pi falls back to `HOWABOUA_GITHUB_WEBHOOK_SECRET_FILE` (absolute path to a mode `0600` owner-only file).
 - Without a webhook secret, polling remains active and `POST /howaboua/github-watch/webhook` returns `404`.
+
+## Event-Triggered Triage
+
+When a session has an active event-triggered routine subscribed to `on github:<owner/repo>#<number>` (or a matching prefix such as `on github:<owner/repo>*`), GitHub Watch emits the update event to that routine and records a quiet notice in the conversation instead of waking the model immediately. If no routine matches, updates wake the conversation as usual.

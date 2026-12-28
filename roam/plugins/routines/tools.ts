@@ -22,7 +22,7 @@ import {
 	saveConflict,
 } from "./contract.ts";
 import type { runInSession } from "./run/in-session.ts";
-import { parseSchedule, settle } from "./schedule.ts";
+import { isEventSchedule, parseSchedule, settle } from "./schedule.ts";
 import {
 	FEED,
 	IN_CHAT,
@@ -78,7 +78,9 @@ function shown(routine: Routine) {
 				: paused
 					? "paused"
 					: nextAt === 0
-						? "done"
+						? isEventSchedule(schedule)
+							? "on event"
+							: "done"
 						: localTime(nextAt, zone),
 		last: last
 			? `${new Date(last.at).toISOString()} ${last.ending} ${last.text.slice(0, MAX_LAST)}`.trim()

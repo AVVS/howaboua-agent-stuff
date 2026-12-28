@@ -1,7 +1,10 @@
 import {
+	allow,
 	bool,
+	constant,
 	contribute,
 	defineFacet,
+	deny,
 	forbidden,
 	obj,
 	type PiRoamPrincipal,
@@ -25,13 +28,18 @@ import {
 	DEFAULT_PR_INITIAL_DELAY_MINUTES,
 	DEFAULT_TIMEOUT_SECONDS,
 	GitHubWatchSettingsKind,
+	WatchDashboard,
 } from "./contract.ts";
 import {
 	FeedBridge,
 	type FeedBridgeService,
 } from "./shared/roam-feed-actors/bridge.ts";
+import {
+	RoutineEvents,
+	type RoutineEventsService,
+} from "./shared/roam-routines/events.ts";
 import { serveStore, WatchStore } from "./polling/store.ts";
-import type { Stored } from "./polling/schedule.ts";
+import { row, type Stored } from "./polling/schedule.ts";
 import { type RoamContext, githubWatchPlugin } from "./plugin.ts";
 import { serveWebhook, WebhookState } from "./webhook/webhook.ts";
 import { githubHost } from "./shared/targets.ts";
@@ -122,6 +130,7 @@ async function readPostToFeed(w: Stored, ctx: RoamContext): Promise<boolean> {
 
 export default defineFacet((host, self) => {
 	let feedBridge: FeedBridgeService | undefined;
+	let routineEvents: RoutineEventsService | undefined;
 	contribute(host, githubWatchPlugin.id("feed-bridge"), (part) => {
 		const bridge = part.registry(FeedBridge);
 		part.on(bridge, ({ value }) => {
@@ -136,10 +145,30 @@ export default defineFacet((host, self) => {
 			}
 		});
 	});
-	serveStore(host, {
-		bridge: () => feedBridge,
-		postToFeed: readPostToFeed,
+	contribute(host, githubWatchPlugin.id("routine-events"), (part) => {
+		const events = part.registry(RoutineEvents);
+		part.on(events, ({ value }) => {
+			routineEvents = value;
+		});
+		part.onLive(async (ctx) => {
+			routineEvents = events.value;
+			try {
+				await untilAborted(ctx);
+			} finally {
+				routineEvents = undefined;
+			}
+		});
 	});
+	serveStore(
+		host,
+		{
+			bridge: () => feedBridge,
+			postToFeed: readPostToFeed,
+		},
+		{
+			routines: () => routineEvents,
+		},
+	);
 	serveWebhook(host, async (event, ctx) => {
 		const store = await ctx.get(WatchStore, {});
 		await store.nudge(event, ctx);
@@ -148,6 +177,35 @@ export default defineFacet((host, self) => {
 		const store = await ctx.get(WatchStore, {});
 		await store.removeSession({ session }, ctx);
 	});
+
+	host.serve(
+		WatchDashboard,
+		({ session, settings }, _principal, { canControl }, object) => {
+			const store = object.get(WatchStore, {});
+			return {
+				dashboard: object.derive([store.items], ([items]) => ({
+					canControl,
+					watches: items
+						.filter((w) => w.session === session && w.settings === settings)
+						.map(row),
+				})),
+			};
+		},
+		{
+			admit: ({ session }, principal, admitting) => {
+				if (principal.kind !== "person") return constant(deny("People only"));
+				const { answer } = admitting.get(SessionAccess, {
+					session,
+					callerKey: callerKey(principal),
+				});
+				return admitting.derive([answer], ([grant]) =>
+					grant?.ticks.includes("read")
+						? allow({ canControl: grant.ticks.includes("send") })
+						: deny("Session read access required"),
+				);
+			},
+		},
+	);
 
 	thingServer(host, GitHubWatchSettingsKind, {
 		values: [SettingsValue],

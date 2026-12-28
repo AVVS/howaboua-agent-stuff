@@ -27,6 +27,7 @@ import {
 	FeedBridge,
 	type FeedBridgeService,
 } from "./shared/roam-feed-actors/bridge.ts";
+import { RoutineEvents } from "./shared/roam-routines/events.ts";
 import { routinesPlugin } from "./plugin.ts";
 import { followSuggestions } from "./server/suggestions.ts";
 import { RoutineStore, serveStore } from "./server/store.ts";
@@ -87,9 +88,31 @@ export default defineFacet((host, self) => {
 			}
 		});
 	});
+	host.serve(RoutineEvents, {
+		compose(table) {
+			return table.find(({ value }) => value)?.value;
+		},
+	});
 	serveToolSwitches(host, RoutinesKind, SWITCHES, Switches);
 	serveRequestTypes(self, [Suggestion]);
 	serveStore(host, () => feedBridge);
+	contribute(host, routinesPlugin.id("events"), (part) => {
+		const store = part.get(RoutineStore, {});
+		part.contribute(RoutineEvents, {
+			emit: (event, ctx) =>
+				store.emit(
+					{
+						source: event.source,
+						topic: event.topic,
+						session: event.session,
+						dedupeKey: event.dedupeKey,
+						summary: event.summary,
+						payloadJson: JSON.stringify(event.payload),
+					},
+					ctx,
+				),
+		});
+	});
 	followSuggestions(host);
 	self.contribute(SessionRemoved, async (session: SessionId, ctx) => {
 		const store = await ctx.get(RoutineStore, {});

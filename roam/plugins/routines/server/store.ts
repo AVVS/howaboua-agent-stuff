@@ -6,6 +6,7 @@ import {
 	epochNow,
 	eq,
 	gt,
+	int,
 	invalid,
 	method,
 	nul,
@@ -20,6 +21,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { Routine, saveConflict } from "../contract.ts";
+import { isEventSchedule, matchesEventPattern } from "../schedule.ts";
 import type { FeedBridgeService } from "../shared/roam-feed-actors/bridge.ts";
 import {
 	type RoamContext,
@@ -44,7 +46,7 @@ const MAX_SUGGESTIONS = 3;
 const MAX_AT_ONCE = 8;
 
 export const RoutineStore = routinesPlugin.local("store", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
 		all: arr(Routine),
@@ -59,6 +61,18 @@ export const RoutineStore = routinesPlugin.local("store", {
 		removeSession: method(obj({ session: SessionId }), nul()),
 		/** A person's answer to a suggestion. */
 		answer: method(obj({ id: str(), yes: bool() }), nul()),
+		/** Session-scoped event trigger for `on <pattern>` routines. */
+		emit: method(
+			obj({
+				source: str(),
+				topic: str(),
+				session: SessionId,
+				dedupeKey: str(),
+				summary: str(),
+				payloadJson: str(),
+			}),
+			obj({ matched: int() }),
+		),
 	},
 });
 
@@ -101,7 +115,7 @@ export function serveStore(
 			arm();
 		}
 
-		function start(row: Row, slot: string, ctx: RoamContext) {
+		function start(row: Row, slot: string, ctx: RoamContext, event?: string) {
 			if (running.has(row.id)) return;
 			running.add(row.id);
 			const routine = shown(row);
@@ -114,6 +128,7 @@ export function serveStore(
 							runtime.value,
 							ctx,
 							getFeedBridge,
+							event,
 						).then((run) => ran(row, run, ctx))
 					: self.tx(async (tx) => {
 							// Older versions could resume a suggestion. Take it off the clock unless just approved.
@@ -153,11 +168,13 @@ export function serveStore(
 				const next = over ? NEVER : following(rest, row.anchor, at);
 				// Saved again meanwhile: that already set what comes next.
 				const same = row.nextAt === before.nextAt;
+				const stopEvent = done === true && isEventSchedule(rest.schedule);
 				tx.update(
 					rows,
 					{ id: row.id },
 					{
 						failures,
+						...(stopEvent ? { paused: true } : {}),
 						...(same ? { nextAt: next } : {}),
 						rest: JSON.stringify({
 							...rest,
@@ -213,7 +230,7 @@ export function serveStore(
 						throw invalid("args", `At most ${MAX_ROUTINES} routines`);
 					const now = epochNow();
 					const nextAt = following(rest, now, now);
-					if (nextAt === NEVER)
+					if (nextAt === NEVER && !isEventSchedule(rest.schedule))
 						throw invalid("args", "That time has already passed");
 					const before = old && restOf(old.rest);
 					const conflict = saveConflict(
@@ -307,6 +324,34 @@ export function serveStore(
 						tx.delete(rows, { id });
 					return null;
 				}, ctx),
+			emit: async (
+				{ source, topic, session, dedupeKey, summary, payloadJson },
+				ctx,
+			) => {
+				const { items } = await self.tx((tx) => of(tx, session), ctx);
+				const matching = items.filter((row) => {
+					if (row.paused) return false;
+					const rest = restOf(row.rest);
+					return (
+						rest.state === "on" && matchesEventPattern(rest.schedule, topic)
+					);
+				});
+				if (!matching.length) return { matched: 0 };
+				let payload: unknown = {};
+				try {
+					payload = JSON.parse(payloadJson);
+				} catch {
+					payload = {};
+				}
+				const eventJson = JSON.stringify({ source, topic, summary, payload });
+				const liveCtx = await live.promise;
+				if (!liveCtx.abortSignal?.aborted) {
+					for (const row of matching) {
+						start(row, dedupeKey, liveCtx, eventJson);
+					}
+				}
+				return { matched: matching.length };
+			},
 		};
 	});
 }

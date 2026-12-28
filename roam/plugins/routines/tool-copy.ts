@@ -7,8 +7,8 @@ export const DESCRIPTION =
 
 export const INSTRUCTIONS = [
 	"script→code only, no model turn. prompt→you do it, aside. Both→script decides when you start. Prefer a script wherever code can decide. Reminder with fixed text→script.",
-	"Script: async function body, same language and tools as your cells, none of their bindings. Use web, shell or MCP tools when available. `memory`: what the last run returned as memory, {} at first.",
-	"return nothing→quiet. {post}→Markdown shown to the user as is. With Feed available, {feed} publishes there; postTo: chat, feed or both. {wake}→starts you with prompt plus this text. Add {memory}→replaces memory, e.g. ids already reported. Add {done: true}→never runs again, e.g. PR merged.",
+	"Script: async function body receiving (memory, event), same language and tools as your cells, none of their bindings. Use web, shell or MCP tools when available. `memory`: what the last run returned as memory, {} at first. `event`: triggering event object for `on <pattern>` schedules, null otherwise.",
+	"return nothing→quiet. {post}→Markdown shown to the user as is. With Feed available, {feed} publishes there; {card: {code, title?}} attaches an interactive card; {links: [{label, url}]} attaches links; postTo: chat, feed or both. {wake}→starts you with prompt plus this text. Add {memory}→replaces memory, e.g. ids already reported. Add {done: true}→never runs again, e.g. PR merged.",
 	"Source unreachable or unexpectedly empty→throw. Broken MUST NOT look quiet.",
 	"Posts reach you as short notices. Full text: list with name.",
 ].join("\n");

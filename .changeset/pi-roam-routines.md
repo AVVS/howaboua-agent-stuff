@@ -6,6 +6,8 @@
 
 - With Feed installed, routines and routine scripts can publish directly to Feed without waking the agent. If a script can’t publish to Feed, you get a short notice in chat. The routine keeps its schedule.
 - Pi owners can open **Routines** at the top of the sidebar to check the latest results, pause a routine or jump to its chat. Thanks @apoapostolov!
+- Routines can run on events (`on <pattern>`, such as `on github:owner/repo#42`) with event payloads passed to scripts, and can publish interactive Feed cards and links directly via Feed.
+- Sharing a place with Routines enabled now shows a reminder on the Share screen.
 
 **CHANGES**
 
