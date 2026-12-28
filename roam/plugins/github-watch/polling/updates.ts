@@ -9,6 +9,7 @@ import {
 	withAbortSignal,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
+import { watchGuidance } from "../shared/tool-copy.ts";
 import { GitHubReader } from "../protocol.ts";
 import type { Stored } from "./schedule.ts";
 
@@ -41,6 +42,7 @@ export async function poll(
 		text: string,
 		event: string,
 		kind: "update" | "pause" | "quota",
+		agentText = text,
 	) {
 		const reader = await remote();
 		job.abortSignal?.throwIfAborted();
@@ -48,7 +50,7 @@ export async function poll(
 		await reader.deliver(
 			{
 				input: kind !== "pause" ? { ...input, pin } : input,
-				text,
+				text: agentText,
 				...(kind === "quota" && { noticeOnly: true as const }),
 				summary,
 				requestId: `ghw-${w.id}-${w.nextCheckAt}-${kind}`,
@@ -138,6 +140,7 @@ export async function poll(
 					terminal ? terminal.text + " Watch stopped." : update.text,
 					quota ? update.summary + " · " + warning : update.summary,
 					"update",
+					terminal ? undefined : update.text + watchGuidance(target.url),
 				);
 			else await send("", warning, "quota");
 		}

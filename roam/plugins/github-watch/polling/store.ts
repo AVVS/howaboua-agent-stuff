@@ -29,6 +29,7 @@ import {
 } from "./schedule.ts";
 
 import { type RoamFacetHost, githubWatchPlugin } from "../plugin.ts";
+import { watchGuidance } from "../shared/tool-copy.ts";
 import { GitHubReader } from "../protocol.ts";
 import { parseTarget } from "../shared/targets.ts";
 import { checkDue, due, reconcile, dispatch } from "./poller.ts";
@@ -201,7 +202,11 @@ export function serveStore(host: RoamFacetHost, feed?: FeedHook) {
 						"Original GitHub Watch settings changed. Cancel before starting a different watch.",
 					);
 				if (previous && !paused(previous))
-					return previous.target.url + ": already watching";
+					return (
+						previous.target.url +
+						": already watching" +
+						watchGuidance(previous.target.url)
+					);
 				const reader = await ctx.get(GitHubReader, { session });
 				const checked = await reader.check(
 					{
@@ -232,14 +237,16 @@ export function serveStore(host: RoamFacetHost, feed?: FeedHook) {
 					: target.url +
 						": watching. First check " +
 						new Date(nextCheckAt).toISOString().slice(0, 16) +
-						"Z";
+						"Z" +
+						watchGuidance(target.url);
 				await docs.change(
 					key,
 					(draft) => {
 						const index = draft.items.findIndex(find);
 						const item = draft.items[index];
 						if (item && !paused(item)) {
-							result = target.url + ": already watching";
+							result =
+								target.url + ": already watching" + watchGuidance(target.url);
 							return;
 						}
 						if (item?.id !== previous?.id)
