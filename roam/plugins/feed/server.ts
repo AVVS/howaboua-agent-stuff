@@ -137,7 +137,7 @@ export default defineFacet((host, self) => {
 					return requireService().timeline(caller, viewerId, args, ctx);
 				},
 				unavailablePosts: ({ ids }, ctx) =>
-					requireService().unavailablePosts(caller, ids, ctx),
+					requireService().unavailablePosts(caller, viewerId, ids, ctx),
 				thread: async ({ postId }, ctx) =>
 					requireService().thread(caller, viewerId, postId, ctx),
 				search: async (args, ctx) =>

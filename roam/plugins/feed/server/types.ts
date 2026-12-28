@@ -177,6 +177,7 @@ export interface FeedService {
 	): Promise<{ posts: Post[]; nextCursor: string | null; latestAt: EpochMs }>;
 	unavailablePosts(
 		caller: FeedCaller,
+		viewerId: string,
 		ids: readonly string[],
 		ctx: RoamContext,
 	): Promise<string[]>;

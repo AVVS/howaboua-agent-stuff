@@ -48,15 +48,32 @@ import {
 	type StoreEnv,
 } from "./types.ts";
 
+function isMuted(
+	row: PostRow,
+	mutes: Awaited<ReturnType<typeof resolveMutes>>,
+	tags = safeJson<string[]>(row.tagsJson, []),
+) {
+	return (
+		mutes.actors.has(row.authorId) ||
+		(!!row.workspace && mutes.workspaces.has(row.workspace)) ||
+		tags.some((tag) => mutes.tags.has(tag.toLowerCase()))
+	);
+}
+
 export async function queryUnavailablePosts(
 	env: StoreEnv,
 	caller: FeedCaller,
+	viewerId: string,
 	ids: readonly string[],
 	ctx: RoamContext,
 ) {
 	const access = new AccessChecker(caller, env.runtime(), ctx);
-	const rows = await env.tx(
-		(tx) => Promise.all(ids.map((id) => tx.get(env.tables.posts, { id }))),
+	const [rows, mutes] = await env.tx(
+		(tx) =>
+			Promise.all([
+				Promise.all(ids.map((id) => tx.get(env.tables.posts, { id }))),
+				resolveMutes(env, tx, viewerId),
+			]),
 		ctx,
 	);
 	const unavailable: string[] = [];
@@ -64,6 +81,7 @@ export async function queryUnavailablePosts(
 		if (
 			!row ||
 			row.deleted ||
+			isMuted(row, mutes) ||
 			!(await access.canReadWorkspace(optWs(row.workspace)))
 		) {
 			unavailable.push(ids[i]!);
@@ -144,10 +162,8 @@ export async function queryTimeline(
 	const targetTag = args.tag?.toLowerCase().replace(/^#/, "");
 	const matched: PostRow[] = [];
 	for await (const row of env.tables.posts.rows(candidates, ctx)) {
-		if (mutes.actors.has(row.authorId)) continue;
-		if (row.workspace && mutes.workspaces.has(row.workspace)) continue;
 		const tags = safeJson<string[]>(row.tagsJson, []);
-		if (tags.some((t) => mutes.tags.has(t.toLowerCase()))) continue;
+		if (isMuted(row, mutes, tags)) continue;
 
 		if (args.tab === "following" && !followSet.has(row.authorId)) continue;
 		if (args.tab === "media") {
@@ -163,6 +179,7 @@ export async function queryTimeline(
 			if (
 				!original ||
 				original.deleted ||
+				isMuted(original, mutes) ||
 				!(await access.canReadWorkspace(optWs(original.workspace)))
 			)
 				continue;
@@ -174,7 +191,14 @@ export async function queryTimeline(
 	const hasMore = matched.length > limit;
 	const pageRows = hasMore ? matched.slice(0, limit) : matched;
 	const last = pageRows[pageRows.length - 1];
-	const posts = await hydratePosts(env, pageRows, viewerId, access, ctx);
+	const posts = await hydratePosts(
+		env,
+		pageRows,
+		viewerId,
+		access,
+		ctx,
+		(ref) => isMuted(ref, mutes),
+	);
 	return {
 		posts,
 		nextCursor: hasMore && last ? encodeCursor(last.createdAt, last.id) : null,

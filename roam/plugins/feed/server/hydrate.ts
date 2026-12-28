@@ -138,6 +138,7 @@ export async function hydratePosts(
 	viewerId: string,
 	access: AccessChecker,
 	ctx: RoamContext,
+	muted?: (ref: PostRow) => boolean,
 ): Promise<Post[]> {
 	if (rows.length === 0) return [];
 	const refIds = new Set<string>();
@@ -159,7 +160,7 @@ export async function hydratePosts(
 				tx.get(env.tables.posts, { id }),
 				tx.get(env.tables.edits, { postId: id }),
 			]);
-			if (found) refRows.set(id, found as PostRow);
+			if (found && !muted?.(found)) refRows.set(id, found);
 			if (editRow) editedAtMap.set(id, editRow.editedAt);
 		}
 
