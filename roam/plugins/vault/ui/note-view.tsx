@@ -186,6 +186,7 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 
 	const spansRef = useDocumentWikilinkOverlay({
 		containerRef: docStageRef,
+		markdown: note?.content ?? "",
 		outgoing: note?.outgoing ?? EMPTY_OUTGOING,
 		noteId,
 		onExitEdit: reloadNote,

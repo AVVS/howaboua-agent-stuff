@@ -1742,11 +1742,15 @@
 
 ::highlight(howaboua-vault-wikilink) {
 	color: var(--semantic-color-text-link);
+	background-color: var(
+		--semantic-color-background-fill-ghost-information-hover
+	);
 	text-decoration: underline;
 }
 
 ::highlight(howaboua-vault-wikilink-ghost) {
 	color: var(--semantic-color-text-secondary);
+	background-color: var(--semantic-color-background-fill-ghost-hover);
 	text-decoration: underline dotted;
 }
 
