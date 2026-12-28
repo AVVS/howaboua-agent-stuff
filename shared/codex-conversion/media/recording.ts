@@ -17,7 +17,8 @@ const OVERVIEW_FRAMES = 32;
 const MAX_FPS = 30;
 const MAX_SOUND_SECONDS = 600;
 
-const AUDIO_UNAVAILABLE = "This model can’t receive audio.";
+const AUDIO_UNAVAILABLE =
+	"This session can’t receive audio. For sound, use GPT-6.3 Astra if available with a provider that supports audio from tools.";
 
 export type RecordingPart =
 	| { type: "text"; text: string }
