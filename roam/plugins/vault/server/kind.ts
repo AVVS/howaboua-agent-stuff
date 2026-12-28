@@ -34,9 +34,30 @@ const VaultToolsStateSchema = obj({
 type VaultToolsState = Static<typeof VaultToolsStateSchema>;
 
 const VaultToolsValue = vaultPlugin.thingValue(VaultKind, "vault-tools", {
-	version: 1,
+	version: 2,
 	schema: VaultToolsStateSchema,
 	empty: DEFAULT_VAULT_SETTINGS,
+	migrate: (old) => {
+		const record =
+			old && typeof old === "object" && !Array.isArray(old)
+				? (old as Record<string, unknown>)
+				: {};
+		const rawDisabled = Array.isArray(record["disabled"])
+			? record["disabled"].filter((v): v is string => typeof v === "string")
+			: [];
+		const disabled = normalizeDisabled(rawDisabled as VaultSwitch[]);
+		const defaultScope: VaultToolsState["defaultScope"] =
+			record["defaultScope"] === "global"
+				? "global"
+				: record["defaultScope"] === "place"
+					? "place"
+					: DEFAULT_VAULT_SETTINGS.defaultScope;
+		const dailyFolder =
+			typeof record["dailyFolder"] === "string" && record["dailyFolder"].trim()
+				? normalizeDailyFolder(record["dailyFolder"])
+				: DEFAULT_VAULT_SETTINGS.dailyFolder;
+		return { disabled, defaultScope, dailyFolder };
+	},
 });
 
 // Track live dailyFolder values per workspace so Global actions can fall back cleanly.
