@@ -1,0 +1,7 @@
+Package {
+    name: "oxide",
+    entry: "oxide.oxide_call",
+    ffi: Ffi {
+        symbols: ["oxide_call"],
+    },
+}

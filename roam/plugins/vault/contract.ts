@@ -218,6 +218,52 @@ export const GraphData = obj({
 });
 export type GraphData = Static<typeof GraphData>;
 
+export const DiagnosticItem = obj({
+	noteId: str(),
+	notePath: str(),
+	noteTitle: str(),
+	line: int({ min: 0 }),
+	kind: oneOf("unresolved_note", "unresolved_heading", "unresolved_block"),
+	targetRaw: str(),
+	targetNoteId: str(),
+	message: str(),
+	usageCount: int({ min: 0 }),
+});
+export type DiagnosticItem = Static<typeof DiagnosticItem>;
+
+export const UnlinkedMention = obj({
+	sourceId: str(),
+	sourceSpace: str(),
+	sourceSpaceName: str(),
+	sourcePath: str(),
+	sourceTitle: str(),
+	line: int({ min: 0 }),
+	matchedText: str(),
+	context: str(),
+});
+export type UnlinkedMention = Static<typeof UnlinkedMention>;
+
+export const CompletionItem = obj({
+	kind: oneOf("note", "heading", "block", "tag", "daily"),
+	label: str(),
+	insertText: str(),
+	detail: str(),
+	noteId: str(),
+	spaceName: str(),
+	score: int({ min: 0 }),
+});
+export type CompletionItem = Static<typeof CompletionItem>;
+
+export const EmbedResult = obj({
+	found: bool(),
+	noteId: nullable(str()),
+	title: str(),
+	path: nullable(str()),
+	spaceName: nullable(str()),
+	markdown: str(),
+});
+export type EmbedResult = Static<typeof EmbedResult>;
+
 export const CanvasNodeKind = oneOf("note", "text", "group");
 export type CanvasNodeKind = Static<typeof CanvasNodeKind>;
 
@@ -445,6 +491,46 @@ export const VaultApi = vaultPlugin.remote("api", {
 				suggestedSpace: str(),
 			}),
 		),
+		diagnose: method(
+			obj({
+				noteId: opt(str({ max: 128 })),
+				space: opt(str({ max: 128 })),
+			}),
+			obj({ diagnostics: arr(DiagnosticItem) }),
+		),
+		unlinkedMentions: method(
+			obj({ noteId: str({ min: 1, max: 128 }) }),
+			obj({ mentions: arr(UnlinkedMention) }),
+		),
+		linkMention: method(
+			obj({
+				sourceNoteId: str({ min: 1, max: 128 }),
+				targetNoteId: str({ min: 1, max: 128 }),
+				line: int({ min: 1 }),
+				matchedText: str({ min: 1, max: 200 }),
+			}),
+			bool(),
+		),
+		complete: method(
+			obj({
+				query: str({ max: 200 }),
+				mode: opt(oneOf("link", "tag")),
+				fromNoteId: opt(str({ max: 128 })),
+				space: opt(str({ max: 128 })),
+				dailyFolder: opt(str({ max: 120 })),
+			}),
+			obj({ items: arr(CompletionItem) }),
+		),
+		embed: method(
+			obj({
+				fromNoteId: opt(str({ max: 128 })),
+				space: opt(str({ max: 128 })),
+				targetRaw: str({ min: 1, max: 512 }),
+				subpath: opt(str({ max: 256 })),
+				subpathKind: opt(oneOf("none", "heading", "block")),
+			}),
+			EmbedResult,
+		),
 	},
 });
 
@@ -537,5 +623,45 @@ export const VaultWorkerApi = vaultPlugin.remote("worker-api", {
 		getCanvas: method(obj({ id: str({ min: 1, max: 128 }) }), CanvasDetail),
 		saveCanvas: method(SaveCanvasInput, CanvasDetail),
 		deleteCanvas: method(obj({ id: str({ min: 1, max: 128 }) }), bool()),
+		diagnose: method(
+			obj({
+				noteId: opt(str({ max: 128 })),
+				space: opt(str({ max: 128 })),
+			}),
+			obj({ diagnostics: arr(DiagnosticItem) }),
+		),
+		unlinkedMentions: method(
+			obj({ noteId: str({ min: 1, max: 128 }) }),
+			obj({ mentions: arr(UnlinkedMention) }),
+		),
+		linkMention: method(
+			obj({
+				sourceNoteId: str({ min: 1, max: 128 }),
+				targetNoteId: str({ min: 1, max: 128 }),
+				line: int({ min: 1 }),
+				matchedText: str({ min: 1, max: 200 }),
+			}),
+			bool(),
+		),
+		complete: method(
+			obj({
+				query: str({ max: 200 }),
+				mode: opt(oneOf("link", "tag")),
+				fromNoteId: opt(str({ max: 128 })),
+				space: opt(str({ max: 128 })),
+				dailyFolder: opt(str({ max: 120 })),
+			}),
+			obj({ items: arr(CompletionItem) }),
+		),
+		embed: method(
+			obj({
+				fromNoteId: opt(str({ max: 128 })),
+				space: opt(str({ max: 128 })),
+				targetRaw: str({ min: 1, max: 512 }),
+				subpath: opt(str({ max: 256 })),
+				subpathKind: opt(oneOf("none", "heading", "block")),
+			}),
+			EmbedResult,
+		),
 	},
 });

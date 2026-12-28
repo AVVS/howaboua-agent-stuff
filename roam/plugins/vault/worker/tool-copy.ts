@@ -1,10 +1,10 @@
 import type { DefaultWriteScope, VaultSwitch } from "../contract.ts";
 
 export const DESCRIPTION =
-	"Curated knowledge vault with [[wikilinks]], frontmatter, graph, daily notes and spatial canvases. Call {} for actions.";
+	"Curated knowledge vault with [[wikilinks]], #headings, ^blocks, transclusion, diagnostics, daily notes, graph and spatial canvases. Call {} for actions.";
 
 export const STANDING =
-	"vault: curated linked notes, daily notes and canvases. {}→actions+args. Keep durable linked knowledge here; use [[wikilinks]] and frontmatter.";
+	"vault: curated linked notes, daily notes, diagnostics and canvases. {}→actions+args. Keep durable linked knowledge here; use [[wikilinks]], ^blocks and frontmatter.";
 
 export function formatDiscovery(
 	disabled: ReadonlySet<string>,
@@ -21,14 +21,19 @@ export function formatDiscovery(
 			"- read({ id? | path?, space? }): full note markdown, frontmatter, outgoing links and backlinks",
 			"- search({ query, space?, tag?, type?, limit? }): search titles, aliases, tags and body",
 			"- graph({ space?, center_note_id?, depth?: 1..3, include_ghosts?: true, include_orphans?: true }): graph summary, hubs, orphans and links",
+			"- diagnose({ id? | path?, space? }): broken note links, missing #Headings and missing ^block-ids with vault usage counts",
+			"- unlinked_mentions({ id? | path?, space? }): plain-text mentions of a note's title or aliases not yet wrapped in [[...]]",
+			'- complete({ query, mode?: "link"|"tag", from_note_id?, space? }): completions for notes, [[Note#Heading]], [[Note#^block]], #tags and natural daily dates',
+			"- embed({ target, subpath?, from_note_id?, space? }): extract a transcluded note, #Heading section or ^block-id",
 		);
 	}
 	if (enabled("write")) {
 		lines.push(
-			"- write({ path, content, space?, pinned? }): create or replace a note (auto-indexes frontmatter, #tags, [[wikilinks]])",
+			"- write({ path, content, space?, pinned? }): create or replace a note (auto-indexes frontmatter, #tags, [[wikilinks]], ^blocks)",
 			"- edit({ id? | path?, space?, edits: [{ old, new }] }): exact text replacements",
 			"- append({ id? | path?, space?, text }): append markdown to an existing note",
-			'- daily({ date?: "YYYY-MM-DD", space?, append? }): open, create or append to a daily note',
+			'- daily({ date?: "YYYY-MM-DD"|"today"|"tomorrow"|"next friday"|"in 3 days", space?, append? }): open, create or append to a daily note',
+			"- link_mention({ source_id, target_id, line, matched_text }): wrap an unlinked mention in [[Target]]",
 		);
 	}
 	if (enabled("delete")) {
@@ -43,7 +48,7 @@ export function formatDiscovery(
 		);
 	}
 	lines.push(
-		'Conventions: space defaults to "here" for reads/writes (or "global" when configured). Link concepts with [[Note Title]] or [[folder/note]]. Start notes with YAML frontmatter (type, title, description, tags, aliases).',
+		'Conventions: space defaults to "here" for reads/writes (or "global" when configured). Link concepts with [[Note Title]], [[Note#Heading]], [[Note#^block-id]], or transclude with ![[Note#Heading]]. Start notes with YAML frontmatter (type, title, description, tags, aliases).',
 	);
 	return lines.join("\n");
 }

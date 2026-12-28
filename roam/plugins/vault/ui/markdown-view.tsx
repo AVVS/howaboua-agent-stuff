@@ -1,14 +1,22 @@
-// Safe Obsidian-flavored Markdown renderer with clickable [[wikilinks]], #tags, callouts, tables, and task lists.
-import { Fragment, type ReactNode, useMemo } from "react";
-import type { OutgoingLink } from "../contract.ts";
+// Safe Obsidian-flavored Markdown renderer with clickable [[wikilinks]], live ![[embeds]], ^block-ids, #tags, callouts, tables, and task lists.
+import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
+import type { EmbedResult, OutgoingLink } from "../contract.ts";
 import { parseFrontmatter } from "../markdown.ts";
 import styles from "./vault.module.css";
+
+export type EmbedResolver = (
+	targetRaw: string,
+	subpath: string,
+	subpathKind: "none" | "heading" | "block",
+) => Promise<EmbedResult>;
 
 interface MarkdownViewProps {
 	readonly content: string;
 	readonly outgoing?: readonly OutgoingLink[];
 	readonly onOpenLink?: (targetRaw: string, targetId: string | null) => void;
 	readonly onSelectTag?: (tag: string) => void;
+	readonly resolveEmbed?: EmbedResolver;
+	readonly embedDepth?: number;
 }
 
 type Block =
@@ -23,6 +31,13 @@ type Block =
 			items: { text: string; checked?: boolean }[];
 	  }
 	| { kind: "table"; headers: string[]; rows: string[][] }
+	| {
+			kind: "embed";
+			raw: string;
+			target: string;
+			subpath: string;
+			subpathKind: "none" | "heading" | "block";
+	  }
 	| { kind: "paragraph"; text: string };
 
 function parseBlocks(body: string): Block[] {
@@ -86,6 +101,27 @@ function parseBlocks(body: string): Block[] {
 		// Horizontal rule
 		if (/^(\*{3,}|-{3,}|_{3,})\s*$/.test(line.trim())) {
 			blocks.push({ kind: "hr" });
+			i++;
+			continue;
+		}
+
+		// Standalone Obsidian transclusion embed: ![[Target]], ![[Target#Heading]], ![[Target#^block]]
+		const embedMatch = /^!\[\[([^\]\n]+)\]\]\s*$/.exec(line.trim());
+		if (embedMatch) {
+			const inner = embedMatch[1]!.trim();
+			const pipeIdx = inner.indexOf("|");
+			const left = (pipeIdx >= 0 ? inner.slice(0, pipeIdx) : inner).trim();
+			const hashIdx = left.indexOf("#");
+			const target = (hashIdx >= 0 ? left.slice(0, hashIdx) : left).trim();
+			const rawSub = hashIdx >= 0 ? left.slice(hashIdx + 1).trim() : "";
+			const subpathKind: "none" | "heading" | "block" =
+				rawSub.startsWith("^") && rawSub.length > 1
+					? "block"
+					: rawSub
+						? "heading"
+						: "none";
+			const subpath = subpathKind === "block" ? rawSub.slice(1) : rawSub;
+			blocks.push({ kind: "embed", raw: inner, target, subpath, subpathKind });
 			i++;
 			continue;
 		}
@@ -170,7 +206,7 @@ function parseBlocks(body: string): Block[] {
 		while (
 			i < lines.length &&
 			lines[i]!.trim() &&
-			!/^(#{1,6}\s|```|~~~|>|\s*[-*+]\s|\s*\d+\.\s|(\*{3,}|-{3,}|_{3,})\s*$)/.test(
+			!/^(#{1,6}\s|```|~~~|>|\s*[-*+]\s|\s*\d+\.\s|!\[\[[^\]\n]+\]\]\s*$|(\*{3,}|-{3,}|_{3,})\s*$)/.test(
 				lines[i]!,
 			)
 		) {
@@ -326,11 +362,125 @@ function renderInline(
 	return nodes;
 }
 
+function EmbedCard({
+	target,
+	subpath,
+	subpathKind,
+	raw,
+	resolveEmbed,
+	onOpenLink,
+	onSelectTag,
+	embedDepth,
+}: {
+	readonly target: string;
+	readonly subpath: string;
+	readonly subpathKind: "none" | "heading" | "block";
+	readonly raw: string;
+	readonly resolveEmbed?: EmbedResolver;
+	readonly onOpenLink?: (targetRaw: string, targetId: string | null) => void;
+	readonly onSelectTag?: (tag: string) => void;
+	readonly embedDepth: number;
+}) {
+	const [result, setResult] = useState<EmbedResult | null>(null);
+
+	useEffect(() => {
+		if (!resolveEmbed || embedDepth >= 2) return;
+		let cancelled = false;
+		void resolveEmbed(target, subpath, subpathKind)
+			.then((res) => {
+				if (!cancelled) setResult(res);
+			})
+			.catch(() => {
+				if (!cancelled) {
+					setResult({
+						found: false,
+						noteId: null,
+						title: raw,
+						path: null,
+						spaceName: null,
+						markdown: "",
+					});
+				}
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [embedDepth, raw, resolveEmbed, subpath, subpathKind, target]);
+
+	if (!resolveEmbed || embedDepth >= 2) {
+		return (
+			<button
+				className={styles["wikiLink"]}
+				onClick={() => onOpenLink?.(target, null)}
+				type="button"
+			>
+				![[{raw}]]
+			</button>
+		);
+	}
+
+	return (
+		<aside className={styles["embedCard"]}>
+			<div className={styles["embedHeader"]}>
+				<button
+					className={styles["embedTitleBtn"]}
+					onClick={() => onOpenLink?.(target, result?.noteId ?? null)}
+					type="button"
+				>
+					{result?.title || raw}
+				</button>
+				{result?.spaceName ? (
+					<span className={styles["embedMeta"]}>{result.spaceName}</span>
+				) : null}
+			</div>
+			<div className={styles["embedBody"]}>
+				{result === null ? (
+					<span className={styles["mutedLine"]}>Loading embed…</span>
+				) : result.found ? (
+					<MarkdownView
+						content={result.markdown}
+						embedDepth={embedDepth + 1}
+						{...(onOpenLink ? { onOpenLink } : {})}
+						{...(onSelectTag ? { onSelectTag } : {})}
+						resolveEmbed={resolveEmbed}
+					/>
+				) : (
+					<span className={styles["mutedLine"]}>
+						Embedded target not found: {raw}
+					</span>
+				)}
+			</div>
+		</aside>
+	);
+}
+
+function renderWithBlockAnchor(
+	text: string,
+	resolvedMap: ReadonlyMap<string, OutgoingLink>,
+	onOpenLink?: (targetRaw: string, targetId: string | null) => void,
+	onSelectTag?: (tag: string) => void,
+): ReactNode {
+	const m = /\s+\^([A-Za-z0-9_-]+)\s*$/.exec(text);
+	if (!m) {
+		return renderInline(text, resolvedMap, onOpenLink, onSelectTag);
+	}
+	const body = text.slice(0, m.index);
+	const blockId = m[1]!;
+	return (
+		<>
+			{renderInline(body, resolvedMap, onOpenLink, onSelectTag)}{" "}
+			<span className={styles["blockAnchorBadge"]}>^{blockId}</span>
+		</>
+	);
+}
+
 export function MarkdownView({
 	content,
 	outgoing,
 	onOpenLink,
 	onSelectTag,
+	resolveEmbed,
+	embedDepth = 0,
 }: MarkdownViewProps) {
 	const { blocks, resolvedMap } = useMemo(() => {
 		const fm = parseFrontmatter(content);
@@ -417,6 +567,20 @@ export function MarkdownView({
 						);
 					case "hr":
 						return <hr className={styles["hr"]} key={idx} />;
+					case "embed":
+						return (
+							<EmbedCard
+								embedDepth={embedDepth}
+								key={`${block.raw}-${idx}`}
+								{...(onOpenLink ? { onOpenLink } : {})}
+								{...(onSelectTag ? { onSelectTag } : {})}
+								raw={block.raw}
+								{...(resolveEmbed ? { resolveEmbed } : {})}
+								subpath={block.subpath}
+								subpathKind={block.subpathKind}
+								target={block.target}
+							/>
+						);
 					case "list": {
 						const ListTag = block.ordered ? "ol" : "ul";
 						return (
@@ -488,7 +652,12 @@ export function MarkdownView({
 								{parts.map((part, pi) => (
 									<Fragment key={pi}>
 										{pi > 0 ? <br /> : null}
-										{renderInline(part, resolvedMap, onOpenLink, onSelectTag)}
+										{renderWithBlockAnchor(
+											part,
+											resolvedMap,
+											onOpenLink,
+											onSelectTag,
+										)}
 									</Fragment>
 								))}
 							</p>

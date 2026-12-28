@@ -17,6 +17,9 @@ import type {
 	CanvasNode,
 	CanvasSummary,
 	CanvasViewport,
+	CompletionItem,
+	DiagnosticItem,
+	EmbedResult,
 	ExportedNote,
 	GraphData,
 	ImportFileInput,
@@ -29,23 +32,27 @@ import type {
 	SaveNoteInput,
 	SearchHit,
 	SpaceInfo,
+	UnlinkedMention,
 } from "../contract.ts";
 import { MAX_NOTE_BYTES } from "../contract.ts";
 import {
 	applyNoteEdits,
 	buildExcerpt,
-	dailyNotePath,
 	defaultDailyTemplate,
-	deriveDescription,
-	deriveTitle,
-	extractLinks,
-	extractTags,
-	normalizeDailyDate,
 	normalizeNotePath,
-	parseFrontmatter,
-	rewriteWikilinks,
 	stemOfPath,
 } from "../markdown.ts";
+import {
+	oxideBuildLinks,
+	oxideComplete,
+	oxideDiagnose,
+	oxideExtractEmbed,
+	oxideLinkMention,
+	oxideParseNote,
+	oxideResolveDaily,
+	oxideRewriteLinks,
+	oxideUnlinkedMentions,
+} from "../oxide/bridge.ts";
 import {
 	type RoamContext,
 	type RoamFacetHost,
@@ -64,6 +71,7 @@ import {
 	resolveLinkTarget,
 	safeJson,
 	selectSpaceSlice,
+	toOxideNotes,
 } from "./links.ts";
 import { CanvasesTable, LinksTable, NotesTable } from "./tables.ts";
 
@@ -243,6 +251,56 @@ export interface VaultService {
 		suggestedPath: string;
 		suggestedSpace: string;
 	}>;
+	diagnose(
+		caller: VaultCaller,
+		opts: { noteId?: string; space?: string },
+		ctx: RoamContext,
+	): Promise<DiagnosticItem[]>;
+	unlinkedMentions(
+		caller: VaultCaller,
+		noteId: string,
+		ctx: RoamContext,
+	): Promise<UnlinkedMention[]>;
+	linkMention(
+		caller: VaultCaller,
+		opts: {
+			sourceNoteId: string;
+			targetNoteId: string;
+			line: number;
+			matchedText: string;
+		},
+		ctx: RoamContext,
+	): Promise<boolean>;
+	complete(
+		caller: VaultCaller,
+		opts: {
+			query: string;
+			mode?: "link" | "tag";
+			fromNoteId?: string;
+			space?: string;
+			dailyFolder?: string;
+		},
+		ctx: RoamContext,
+	): Promise<CompletionItem[]>;
+	embed(
+		caller: VaultCaller,
+		opts: {
+			fromNoteId?: string;
+			space?: string;
+			targetRaw: string;
+			subpath?: string;
+			subpathKind?: "none" | "heading" | "block";
+		},
+		ctx: RoamContext,
+	): Promise<EmbedResult>;
+}
+
+function todayIsoLocal(): string {
+	const d = new Date();
+	const y = d.getFullYear();
+	const m = String(d.getMonth() + 1).padStart(2, "0");
+	const day = String(d.getDate()).padStart(2, "0");
+	return `${y}-${m}-${day}`;
 }
 
 function spacePathKey(space: string, path: string): string {
@@ -250,14 +308,18 @@ function spacePathKey(space: string, path: string): string {
 }
 
 function noteMetadata(path: string, content: string) {
-	const fm = parseFrontmatter(content);
+	const parsed = oxideParseNote(path, content);
+	const propsObj: Record<string, string> = {};
+	for (const p of parsed.properties) {
+		propsObj[p.key] = p.value;
+	}
 	return {
-		title: deriveTitle(path, content),
-		description: deriveDescription(content),
-		noteType: fm.noteType ?? "",
-		tagsJson: JSON.stringify(extractTags(content)),
-		aliasesJson: JSON.stringify(fm.aliases),
-		propertiesJson: JSON.stringify(fm.raw),
+		title: parsed.title,
+		description: parsed.description,
+		noteType: parsed.note_type,
+		tagsJson: JSON.stringify(parsed.tags),
+		aliasesJson: JSON.stringify(parsed.aliases),
+		propertiesJson: JSON.stringify(propsObj),
 	};
 }
 
@@ -265,32 +327,15 @@ function buildLinksForNote(
 	note: NoteRow,
 	allNotes: readonly NoteRow[],
 ): LinkRow[] {
-	const extracted = extractLinks(note.content);
-	const rows: LinkRow[] = [];
-	const seen = new Set<string>();
-	for (let i = 0; i < extracted.length; i++) {
-		const link = extracted[i]!;
-		const resolved = resolveLinkTarget(
-			note.space,
-			note.path,
-			link.target,
-			allNotes,
-			link.kind,
-		);
-		const targetId = resolved && resolved.id !== note.id ? resolved.id : "";
-		const dedupeKey = `${note.id}\0${targetId || link.target.toLowerCase()}`;
-		if (seen.has(dedupeKey)) continue;
-		seen.add(dedupeKey);
-		rows.push({
-			key: `${note.id}\0${i}\0${link.target.toLowerCase().slice(0, 120)}`,
-			sourceId: note.id,
-			targetRaw: link.target,
-			targetId,
-			targetLabel: link.alias || link.target,
-			context: link.context,
-		});
-	}
-	return rows;
+	const resolved = oxideBuildLinks(note.id, toOxideNotes(allNotes));
+	return resolved.map((r, i) => ({
+		key: `${note.id}\0${i}\0${r.target_raw.toLowerCase().slice(0, 120)}`,
+		sourceId: note.id,
+		targetRaw: r.target_raw,
+		targetId: r.target_id,
+		targetLabel: r.target_label,
+		context: r.context,
+	}));
 }
 
 export function serveVaultService(
@@ -828,7 +873,7 @@ export function serveVaultService(
 							continue;
 						}
 						if (opts.updateLinks !== false && oldPath !== nextPath) {
-							const rewritten = rewriteWikilinks(
+							const rewritten = oxideRewriteLinks(
 								note.content,
 								oldPath,
 								nextPath,
@@ -900,18 +945,21 @@ export function serveVaultService(
 			},
 
 			async openDaily(caller, opts, ctx) {
-				let date: string;
-				try {
-					date = normalizeDailyDate(opts.date);
-				} catch (err) {
+				const folder = opts.folder?.trim() || "daily";
+				const resolved = oxideResolveDaily(
+					todayIsoLocal(),
+					opts.date ?? "",
+					folder,
+				);
+				if (!resolved.ok) {
 					throw invalid(
 						"args",
-						err instanceof Error ? err.message : "Invalid daily note date",
+						'Unrecognized daily date. Use YYYY-MM-DD or a phrase like "today", "tomorrow", "next friday", or "in 3 days".',
 					);
 				}
+				const date = resolved.date;
+				const path = resolved.path;
 				const space = resolveCallerSpace(caller, opts.space);
-				const folder = opts.folder?.trim() || "daily";
-				const path = dailyNotePath(folder, date);
 				const existing = await service.getNoteByPath(caller, space, path, ctx);
 				if (existing) {
 					if (opts.append?.trim()) {
@@ -1297,6 +1345,177 @@ export function serveVaultService(
 						: null,
 					suggestedPath: normalizeNotePath(opts.targetRaw),
 					suggestedSpace: baseSpace,
+				};
+			},
+
+			async diagnose(caller, opts, ctx) {
+				const access = new AccessChecker(caller, runtimeReg.value, ctx);
+				const { notes } = await readAllState(ctx);
+				const { readableNotes, spaceNames } = await filterReadable(
+					access,
+					notes,
+				);
+				const requestedSpace =
+					opts.space !== undefined
+						? resolveCallerSpace(caller, opts.space)
+						: undefined;
+				const items = oxideDiagnose(
+					toOxideNotes(readableNotes, spaceNames),
+					opts.noteId ?? "",
+				);
+				const filtered =
+					requestedSpace !== undefined && !opts.noteId
+						? items.filter((item) => {
+								const n = readableNotes.find((r) => r.id === item.note_id);
+								return n?.space === requestedSpace;
+							})
+						: items;
+				return filtered.map((d) => ({
+					noteId: d.note_id,
+					notePath: d.note_path,
+					noteTitle: d.note_title,
+					line: d.line,
+					kind: d.kind,
+					targetRaw: d.target_raw,
+					targetNoteId: d.target_note_id,
+					message: d.message,
+					usageCount: d.usage_count,
+				}));
+			},
+
+			async unlinkedMentions(caller, noteId, ctx) {
+				const access = new AccessChecker(caller, runtimeReg.value, ctx);
+				const { notes } = await readAllState(ctx);
+				const { readableNotes, spaceNames } = await filterReadable(
+					access,
+					notes,
+				);
+				if (!readableNotes.some((n) => n.id === noteId)) {
+					return [];
+				}
+				return oxideUnlinkedMentions(
+					toOxideNotes(readableNotes, spaceNames),
+					noteId,
+				).map((m) => ({
+					sourceId: m.source_id,
+					sourceSpace: m.source_space,
+					sourceSpaceName: m.source_space_name,
+					sourcePath: m.source_path,
+					sourceTitle: m.source_title,
+					line: m.line,
+					matchedText: m.matched_text,
+					context: m.context,
+				}));
+			},
+
+			async linkMention(caller, opts, ctx) {
+				const [source, target] = await Promise.all([
+					service.getNote(caller, { id: opts.sourceNoteId }, ctx),
+					service.getNote(caller, { id: opts.targetNoteId }, ctx),
+				]);
+				const res = oxideLinkMention(
+					source.content,
+					opts.line,
+					opts.matchedText,
+					target.title,
+				);
+				if (!res.linked) return false;
+				await service.saveNote(
+					caller,
+					{
+						id: source.id,
+						space: source.space,
+						path: source.path,
+						content: res.text,
+						pinned: source.pinned,
+					},
+					ctx,
+				);
+				return true;
+			},
+
+			async complete(caller, opts, ctx) {
+				const access = new AccessChecker(caller, runtimeReg.value, ctx);
+				const { notes } = await readAllState(ctx);
+				const { readableNotes, spaceNames } = await filterReadable(
+					access,
+					notes,
+				);
+				const fromNote = opts.fromNoteId
+					? readableNotes.find((n) => n.id === opts.fromNoteId)
+					: undefined;
+				const sourceSpace =
+					fromNote?.space ?? resolveCallerSpace(caller, opts.space);
+				return oxideComplete({
+					query: opts.query,
+					mode: opts.mode ?? "link",
+					fromNoteId: opts.fromNoteId ?? "",
+					sourceSpace,
+					today: todayIsoLocal(),
+					dailyFolder: opts.dailyFolder?.trim() || "daily",
+					notes: toOxideNotes(readableNotes, spaceNames),
+				}).map((item) => ({
+					kind: item.kind,
+					label: item.label,
+					insertText: item.insert_text,
+					detail: item.detail,
+					noteId: item.note_id,
+					spaceName: item.space_name,
+					score: item.score,
+				}));
+			},
+
+			async embed(caller, opts, ctx) {
+				const access = new AccessChecker(caller, runtimeReg.value, ctx);
+				const { notes } = await readAllState(ctx);
+				const { readableNotes, spaceNames } = await filterReadable(
+					access,
+					notes,
+				);
+				const fromNote = opts.fromNoteId
+					? readableNotes.find((n) => n.id === opts.fromNoteId)
+					: undefined;
+				const baseSpace =
+					fromNote?.space ?? resolveCallerSpace(caller, opts.space);
+				const basePath = fromNote?.path ?? "";
+				const target = opts.targetRaw.trim()
+					? resolveLinkTarget(
+							baseSpace,
+							basePath,
+							opts.targetRaw,
+							readableNotes,
+							"wikilink",
+						)
+					: fromNote;
+				if (!target) {
+					return {
+						found: false,
+						noteId: null,
+						title: opts.targetRaw,
+						path: null,
+						spaceName: null,
+						markdown: "",
+					};
+				}
+				const sub = opts.subpath ?? "";
+				const subKind =
+					opts.subpathKind ??
+					(sub.startsWith("^") ? "block" : sub ? "heading" : "none");
+				const cleanSub =
+					subKind === "block" && sub.startsWith("^") ? sub.slice(1) : sub;
+				const extracted = oxideExtractEmbed(
+					target.path,
+					target.content,
+					cleanSub,
+					subKind,
+				);
+				return {
+					found: extracted.found,
+					noteId: target.id,
+					title: extracted.found ? extracted.title : target.title,
+					path: target.path,
+					spaceName: spaceNames.get(target.space) ?? (target.space || "Global"),
+					markdown: extracted.markdown,
 				};
 			},
 		};

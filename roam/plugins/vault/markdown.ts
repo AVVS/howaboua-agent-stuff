@@ -1,6 +1,7 @@
-// Pure Markdown, YAML frontmatter, [[wikilink]], #tag, heading, and path utilities shared across server, worker, and web.
+// Minimal client/shared Markdown helpers (path normalization, frontmatter editor, heading outline, excerpts, and note patching).
+// Server-side parsing, link indexing, natural daily dates, diagnostics, unlinked mentions, completions, transclusion, and graph logic live in `oxide/` (Blood -> WASM).
 
-export interface ParsedFrontmatter {
+interface ParsedFrontmatter {
 	readonly raw: Record<string, string>;
 	readonly title?: string;
 	readonly description?: string;
@@ -9,15 +10,6 @@ export interface ParsedFrontmatter {
 	readonly aliases: readonly string[];
 	readonly body: string;
 	readonly hasFrontmatter: boolean;
-}
-
-export interface ExtractedLink {
-	readonly raw: string;
-	readonly target: string;
-	readonly heading?: string;
-	readonly alias?: string;
-	readonly context: string;
-	readonly kind: "wikilink" | "markdown";
 }
 
 export interface ExtractedHeading {
@@ -51,51 +43,9 @@ export function normalizeNotePath(raw: string): string {
 	return parts.join("/");
 }
 
-function folderOfPath(path: string): string {
-	const idx = path.lastIndexOf("/");
-	return idx < 0 ? "" : path.slice(0, idx);
-}
-
 export function stemOfPath(path: string): string {
 	const base = path.slice(path.lastIndexOf("/") + 1);
 	return base.replace(/\.(md|markdown|txt)$/iu, "");
-}
-
-function formatLocalDate(date = new Date()): string {
-	const y = date.getFullYear();
-	const m = String(date.getMonth() + 1).padStart(2, "0");
-	const d = String(date.getDate()).padStart(2, "0");
-	return `${y}-${m}-${d}`;
-}
-
-export function normalizeDailyDate(raw?: string): string {
-	if (!raw || !raw.trim()) return formatLocalDate();
-	const trimmed = raw.trim();
-	if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
-	const parsed = Date.parse(trimmed);
-	if (Number.isFinite(parsed)) return formatLocalDate(new Date(parsed));
-	throw new Error("Use a date formatted as YYYY-MM-DD");
-}
-
-export function dailyNotePath(folder: string, date: string): string {
-	const cleanFolder = folder
-		.trim()
-		.replaceAll("\\", "/")
-		.replace(/^\/+|\/+$/g, "");
-	return normalizeNotePath(
-		cleanFolder ? `${cleanFolder}/${date}.md` : `${date}.md`,
-	);
-}
-
-export function resolveRelativePath(
-	fromPath: string,
-	relative: string,
-): string {
-	const clean = relative.split("#")[0]?.split("?")[0]?.trim() ?? "";
-	if (!clean) return normalizeNotePath(fromPath);
-	if (clean.startsWith("/")) return normalizeNotePath(clean);
-	const dir = folderOfPath(fromPath);
-	return normalizeNotePath(dir ? `${dir}/${clean}` : clean);
 }
 
 function unquote(value: string): string {
@@ -261,7 +211,6 @@ export function updateFrontmatter(
 	return `---\n${lines.join("\n")}\n---\n\n${parsed.body.replace(/^\n+/, "")}`;
 }
 
-/** Replace fenced code blocks and inline code spans with spaces while preserving line positions. */
 function stripCode(body: string): string {
 	const lines = body.split("\n");
 	let fence: string | null = null;
@@ -278,88 +227,6 @@ function stripCode(body: string): string {
 			return line.replace(/`[^`\n]+`/g, (m) => " ".repeat(m.length));
 		})
 		.join("\n");
-}
-
-export function extractTags(content: string): string[] {
-	const fm = parseFrontmatter(content);
-	const clean = stripCode(fm.body);
-	const set = new Set<string>(fm.tags);
-	const re = /(^|[\s([{-])#([A-Za-z][A-Za-z0-9/_-]{0,63})\b/gm;
-	for (const match of clean.matchAll(re)) {
-		const raw = match[2];
-		if (!raw) continue;
-		// Skip hex colors like #ff00aa or pure digits.
-		if (
-			/^[0-9a-f]{3,8}$/i.test(raw) &&
-			!raw.includes("/") &&
-			!raw.includes("-")
-		) {
-			continue;
-		}
-		const tag = normalizeTag(raw);
-		if (tag) set.add(tag);
-	}
-	return [...set].sort();
-}
-
-export function extractLinks(content: string): ExtractedLink[] {
-	const fm = parseFrontmatter(content);
-	const bodyLines = fm.body.split("\n");
-	const cleanLines = stripCode(fm.body).split("\n");
-	const links: ExtractedLink[] = [];
-
-	for (let i = 0; i < cleanLines.length; i++) {
-		const clean = cleanLines[i] ?? "";
-		const context = (bodyLines[i] ?? "").trim().slice(0, 220);
-
-		// Obsidian [[target#heading|alias]] and ![[embed]]
-		for (const match of clean.matchAll(/!?\[\[([^\]\n]+)\]\]/g)) {
-			const inner = (match[1] ?? "").trim();
-			if (!inner) continue;
-			const pipeIdx = inner.indexOf("|");
-			const targetPart = (
-				pipeIdx >= 0 ? inner.slice(0, pipeIdx) : inner
-			).trim();
-			const alias = pipeIdx >= 0 ? inner.slice(pipeIdx + 1).trim() : undefined;
-			const hashIdx = targetPart.indexOf("#");
-			const target = (
-				hashIdx >= 0 ? targetPart.slice(0, hashIdx) : targetPart
-			).trim();
-			const heading =
-				hashIdx >= 0 ? targetPart.slice(hashIdx + 1).trim() : undefined;
-			if (!target) continue;
-			links.push({
-				raw: inner,
-				target,
-				...(heading ? { heading } : {}),
-				...(alias ? { alias } : {}),
-				context,
-				kind: "wikilink",
-			});
-		}
-
-		// Relative Markdown links [label](other.md) (matches Disca's vault conventions!)
-		for (const match of clean.matchAll(/\[([^\]\n]+)\]\(([^)\s]+)\)/g)) {
-			const label = (match[1] ?? "").trim();
-			const href = (match[2] ?? "").trim();
-			if (!href || /^(https?:|mailto:|#)/i.test(href)) continue;
-			if (!/\.(md|markdown|txt)(#.*)?$/i.test(href)) continue;
-			const hashIdx = href.indexOf("#");
-			const target = (hashIdx >= 0 ? href.slice(0, hashIdx) : href).trim();
-			const heading = hashIdx >= 0 ? href.slice(hashIdx + 1).trim() : undefined;
-			if (!target) continue;
-			links.push({
-				raw: target,
-				target,
-				...(heading ? { heading } : {}),
-				...(label ? { alias: label } : {}),
-				context,
-				kind: "markdown",
-			});
-		}
-	}
-
-	return links;
 }
 
 export function extractHeadings(content: string): ExtractedHeading[] {
@@ -390,38 +257,6 @@ export function extractHeadings(content: string): ExtractedHeading[] {
 	}
 
 	return headings;
-}
-
-export function deriveTitle(path: string, content: string): string {
-	const fm = parseFrontmatter(content);
-	if (fm.title) return fm.title;
-	const heading = extractHeadings(content).find((h) => h.level === 1);
-	if (heading) return heading.text;
-	const stem = stemOfPath(path);
-	return stem.replace(/[-_]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
-}
-
-export function deriveDescription(content: string): string {
-	const fm = parseFrontmatter(content);
-	if (fm.description) return fm.description;
-	for (const line of fm.body.split("\n")) {
-		const trimmed = line.trim();
-		if (
-			!trimmed ||
-			trimmed.startsWith("#") ||
-			trimmed.startsWith("```") ||
-			trimmed.startsWith("---")
-		) {
-			continue;
-		}
-		return trimmed
-			.replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
-			.replace(/\[\[([^\]]+)\]\]/g, "$1")
-			.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-			.replace(/[*_`~]/g, "")
-			.slice(0, 180);
-	}
-	return "";
 }
 
 export function buildExcerpt(
@@ -472,43 +307,6 @@ export function applyNoteEdits(
 			next.slice(0, first) + replacement + next.slice(first + target.length);
 	}
 	return next;
-}
-
-export function rewriteWikilinks(
-	content: string,
-	oldPath: string,
-	newPath: string,
-): string {
-	const oldStem = stemOfPath(oldPath);
-	const newStem = stemOfPath(newPath);
-	const oldNoExt = oldPath.replace(/\.(md|markdown|txt)$/iu, "");
-	const newNoExt = newPath.replace(/\.(md|markdown|txt)$/iu, "");
-	return content.replace(
-		/(!?\[\[)([^\]\n]+)(\]\])/g,
-		(full, open, inner, close) => {
-			const pipeIdx = inner.indexOf("|");
-			const targetPart = (
-				pipeIdx >= 0 ? inner.slice(0, pipeIdx) : inner
-			).trim();
-			const suffix = pipeIdx >= 0 ? inner.slice(pipeIdx) : "";
-			const hashIdx = targetPart.indexOf("#");
-			const target = (
-				hashIdx >= 0 ? targetPart.slice(0, hashIdx) : targetPart
-			).trim();
-			const heading = hashIdx >= 0 ? targetPart.slice(hashIdx) : "";
-			const lowered = target.toLowerCase();
-			if (
-				lowered === oldPath.toLowerCase() ||
-				lowered === oldNoExt.toLowerCase()
-			) {
-				return `${open}${newNoExt}${heading}${suffix}${close}`;
-			}
-			if (lowered === oldStem.toLowerCase()) {
-				return `${open}${newStem}${heading}${suffix}${close}`;
-			}
-			return full;
-		},
-	);
 }
 
 export function defaultDailyTemplate(date: string): string {

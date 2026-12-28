@@ -39,6 +39,11 @@ const VaultAction = oneOf(
 	"read",
 	"search",
 	"graph",
+	"diagnose",
+	"unlinked_mentions",
+	"link_mention",
+	"complete",
+	"embed",
 	"write",
 	"edit",
 	"append",
@@ -55,10 +60,15 @@ const ACTION_SWITCH: Readonly<Record<string, VaultSwitch>> = {
 	read: "read",
 	search: "read",
 	graph: "read",
+	diagnose: "read",
+	unlinked_mentions: "read",
+	complete: "read",
+	embed: "read",
 	write: "write",
 	edit: "write",
 	append: "write",
 	daily: "write",
+	link_mention: "write",
 	delete: "delete",
 	canvas_list: "canvas",
 	canvas_read: "canvas",
@@ -120,6 +130,14 @@ export function buildVaultTool(
 			nodes: opt(arr(CanvasNode, { max: MAX_CANVAS_NODES })),
 			edges: opt(arr(CanvasEdge, { max: MAX_CANVAS_EDGES })),
 			viewport: opt(CanvasViewport),
+			mode: opt(oneOf("link", "tag")),
+			from_note_id: opt(str({ max: 128 })),
+			target: opt(str({ max: 512 })),
+			subpath: opt(str({ max: 256 })),
+			source_id: opt(str({ max: 128 })),
+			target_id: opt(str({ max: 128 })),
+			line: opt(int({ min: 1 })),
+			matched_text: opt(str({ max: 200 })),
 		}),
 		structuredOutputSchema: unknown(),
 		execute: async (args, _api, context) => {
@@ -272,6 +290,130 @@ export function buildVaultTool(
 							orphans,
 							unresolved,
 						};
+					}
+
+					case "diagnose": {
+						let noteId = args.id;
+						const space =
+							args.space !== undefined
+								? resolveSpaceArg(
+										args.space,
+										"read",
+										hereWorkspace,
+										defaultScope,
+									)
+								: undefined;
+						if (!noteId && args.path) {
+							const loaded = await api.getNote(
+								{
+									path: args.path,
+									...(space !== undefined ? { space } : {}),
+								},
+								ctx,
+							);
+							noteId = loaded.id;
+						}
+						return api.diagnose(
+							{
+								...(noteId ? { noteId } : {}),
+								...(space !== undefined ? { space } : {}),
+							},
+							ctx,
+						);
+					}
+
+					case "unlinked_mentions": {
+						let noteId = args.id;
+						if (!noteId && args.path) {
+							const space =
+								args.space !== undefined
+									? resolveSpaceArg(
+											args.space,
+											"read",
+											hereWorkspace,
+											defaultScope,
+										)
+									: undefined;
+							const loaded = await api.getNote(
+								{
+									path: args.path,
+									...(space !== undefined ? { space } : {}),
+								},
+								ctx,
+							);
+							noteId = loaded.id;
+						}
+						if (!noteId) {
+							throw new Error('unlinked_mentions requires "id" or "path"');
+						}
+						return api.unlinkedMentions({ noteId }, ctx);
+					}
+
+					case "link_mention": {
+						if (
+							!args.source_id ||
+							!args.target_id ||
+							args.line === undefined ||
+							!args.matched_text
+						) {
+							throw new Error(
+								'link_mention requires "source_id", "target_id", "line", and "matched_text"',
+							);
+						}
+						const linked = await api.linkMention(
+							{
+								sourceNoteId: args.source_id,
+								targetNoteId: args.target_id,
+								line: args.line,
+								matchedText: args.matched_text,
+							},
+							ctx,
+						);
+						return { linked };
+					}
+
+					case "complete": {
+						const space =
+							args.space !== undefined
+								? resolveSpaceArg(
+										args.space,
+										"read",
+										hereWorkspace,
+										defaultScope,
+									)
+								: hereWorkspace();
+						return api.complete(
+							{
+								query: args.query ?? "",
+								...(args.mode ? { mode: args.mode } : {}),
+								...(args.from_note_id ? { fromNoteId: args.from_note_id } : {}),
+								...(space !== undefined ? { space } : {}),
+								dailyFolder,
+							},
+							ctx,
+						);
+					}
+
+					case "embed": {
+						if (!args.target) throw new Error('embed requires "target"');
+						const space =
+							args.space !== undefined
+								? resolveSpaceArg(
+										args.space,
+										"read",
+										hereWorkspace,
+										defaultScope,
+									)
+								: hereWorkspace();
+						return api.embed(
+							{
+								targetRaw: args.target,
+								...(args.subpath ? { subpath: args.subpath } : {}),
+								...(args.from_note_id ? { fromNoteId: args.from_note_id } : {}),
+								...(space !== undefined ? { space } : {}),
+							},
+							ctx,
+						);
 					}
 
 					case "write": {

@@ -131,6 +131,22 @@ export default defineFacet((host, _self) => {
 				}),
 				resolveTarget: (args, ctx) =>
 					requireService().resolveTarget(caller, args, ctx),
+				diagnose: async (args, ctx) => ({
+					diagnostics: await requireService().diagnose(caller, args, ctx),
+				}),
+				unlinkedMentions: async ({ noteId }, ctx) => ({
+					mentions: await requireService().unlinkedMentions(
+						caller,
+						noteId,
+						ctx,
+					),
+				}),
+				linkMention: (args, ctx) =>
+					requireService().linkMention(caller, args, ctx),
+				complete: async (args, ctx) => ({
+					items: await requireService().complete(caller, args, ctx),
+				}),
+				embed: (args, ctx) => requireService().embed(caller, args, ctx),
 			};
 		},
 		{
@@ -175,6 +191,22 @@ export default defineFacet((host, _self) => {
 					requireService().saveCanvas(caller, input, ctx),
 				deleteCanvas: ({ id }, ctx) =>
 					requireService().deleteCanvas(caller, id, ctx),
+				diagnose: async (args, ctx) => ({
+					diagnostics: await requireService().diagnose(caller, args, ctx),
+				}),
+				unlinkedMentions: async ({ noteId }, ctx) => ({
+					mentions: await requireService().unlinkedMentions(
+						caller,
+						noteId,
+						ctx,
+					),
+				}),
+				linkMention: (args, ctx) =>
+					requireService().linkMention(caller, args, ctx),
+				complete: async (args, ctx) => ({
+					items: await requireService().complete(caller, args, ctx),
+				}),
+				embed: (args, ctx) => requireService().embed(caller, args, ctx),
 			};
 		},
 		{

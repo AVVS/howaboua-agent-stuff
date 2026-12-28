@@ -30,6 +30,10 @@
     "*.tsx",
     "*.css",
     "docs",
+    "oxide/bridge.ts",
+    "oxide/oxide.wasm",
+    "oxide/package.blood",
+    "oxide/*.blood",
     "server",
     "worker",
     "ui",
@@ -50,6 +54,8 @@
     "tsrs": "7.1.0"
   },
   "scripts": {
+    "build:oxide": "cd oxide && blood build oxide.oxide_call --target wasm32-unknown-unknown --emit cdylib --opt z -o oxide.wasm",
+    "test:oxide": "cd oxide && blood test --release && blood check && blood lint",
     "format": "oxfmt --write '**/*.{mjs,ts,tsx,json,css}'",
     "format:check": "oxfmt --check '**/*.{mjs,ts,tsx,json,css}'",
     "lint": "node ../../../scripts/lint-paired-package.mjs",

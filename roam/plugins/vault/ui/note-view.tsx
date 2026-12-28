@@ -21,28 +21,26 @@ import {
 	useRef,
 	useState,
 } from "react";
-import type { NoteDetail } from "../contract.ts";
+import type {
+	CompletionItem,
+	DiagnosticItem,
+	NoteDetail,
+	UnlinkedMention,
+} from "../contract.ts";
 import { extractHeadings, updateFrontmatter } from "../markdown.ts";
 import { messages } from "../messages.ts";
 import { colorForSpace, colorForType } from "./colors.ts";
 import { useVault } from "./context.tsx";
 import { GraphCanvas } from "./graph-view.tsx";
-import { MarkdownView } from "./markdown-view.tsx";
+import { type EmbedResolver, MarkdownView } from "./markdown-view.tsx";
 import styles from "./vault.module.css";
 
 type ViewMode = "read" | "split" | "edit";
 
 export function NoteView({ noteId }: { readonly noteId: string }) {
 	const { t } = useMessages(messages);
-	const {
-		api,
-		revision,
-		overview,
-		go,
-		openNote,
-		openOrCreateLink,
-		setTagFilter,
-	} = useVault();
+	const { api, revision, go, openNote, openOrCreateLink, setTagFilter } =
+		useVault();
 	const { overlap } = useAction(api);
 
 	const [note, setNote] = useState<NoteDetail | null>(null);
@@ -61,13 +59,18 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 	const [newPropKey, setNewPropKey] = useState("");
 	const [newPropVal, setNewPropVal] = useState("");
 
-	// [[wikilink]] autocomplete state
+	// [[wikilink]] / #heading / ^block / daily autocomplete powered by Blood Oxide
 	const [wikiSuggest, setWikiSuggest] = useState<{
 		query: string;
 		start: number;
 		end: number;
 		index: number;
 	} | null>(null);
+	const [wikiCandidates, setWikiCandidates] = useState<CompletionItem[]>([]);
+	const [diagnostics, setDiagnostics] = useState<DiagnosticItem[]>([]);
+	const [unlinkedMentions, setUnlinkedMentions] = useState<UnlinkedMention[]>(
+		[],
+	);
 
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const renameInputRef = useRef<HTMLInputElement | null>(null);
@@ -199,31 +202,107 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 		URL.revokeObjectURL(url);
 	};
 
+	// Fetch Blood Oxide diagnostics and unlinked mentions for this note
+	useEffect(() => {
+		let cancelled = false;
+		void overlap(async (ctx) => {
+			try {
+				const [diagRes, unlinkedRes] = await Promise.all([
+					api.plain.diagnose({ noteId }, ctx),
+					api.plain.unlinkedMentions({ noteId }, ctx),
+				]);
+				if (cancelled) return;
+				setDiagnostics(diagRes.diagnostics);
+				setUnlinkedMentions(unlinkedRes.mentions);
+			} catch {
+				// Non-critical inspector data
+			}
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [api, noteId, overlap, revision]);
+
+	// Fetch Blood Oxide completions (notes, #headings, ^blocks, natural daily dates) while typing `[[...`
+	const suggestQuery = wikiSuggest?.query;
+	useEffect(() => {
+		if (suggestQuery === undefined) return;
+		let cancelled = false;
+		const timer = setTimeout(
+			() => {
+				void overlap(async (ctx) => {
+					try {
+						const res = await api.plain.complete(
+							{
+								query: suggestQuery,
+								mode: "link",
+								fromNoteId: noteId,
+							},
+							ctx,
+						);
+						if (!cancelled) setWikiCandidates(res.items.slice(0, 10));
+					} catch {
+						if (!cancelled) setWikiCandidates([]);
+					}
+				});
+			},
+			suggestQuery.length > 0 ? 70 : 0,
+		);
+		return () => {
+			cancelled = true;
+			clearTimeout(timer);
+		};
+	}, [api, noteId, overlap, suggestQuery]);
+
+	const resolveEmbed = useCallback<EmbedResolver>(
+		(targetRaw, subpath, subpathKind) =>
+			new Promise((resolve, reject) => {
+				void overlap(async (ctx) => {
+					try {
+						const res = await api.plain.embed(
+							{
+								fromNoteId: noteId,
+								targetRaw,
+								subpath,
+								subpathKind,
+							},
+							ctx,
+						);
+						resolve(res);
+					} catch (err) {
+						reject(err);
+					}
+				});
+			}),
+		[api, noteId, overlap],
+	);
+
+	const handleLinkMention = (mention: UnlinkedMention) => {
+		void overlap(async (ctx) => {
+			await api.plain.linkMention(
+				{
+					sourceNoteId: mention.sourceId,
+					targetNoteId: noteId,
+					line: mention.line,
+					matchedText: mention.matchedText,
+				},
+				ctx,
+			);
+		});
+	};
+
 	const headings = useMemo(() => extractHeadings(draft), [draft]);
 
-	const wikiCandidates = useMemo(() => {
-		if (!wikiSuggest) return [];
-		const q = wikiSuggest.query.toLowerCase();
-		return (overview?.notes ?? [])
-			.filter(
-				(n) =>
-					n.id !== noteId &&
-					(!q ||
-						n.title.toLowerCase().includes(q) ||
-						n.path.toLowerCase().includes(q)),
-			)
-			.slice(0, 8);
-	}, [noteId, overview?.notes, wikiSuggest]);
-
-	const applyWikiSuggestion = (title: string) => {
+	const applyWikiSuggestion = (insertText: string) => {
 		if (!wikiSuggest) return;
 		const before = draft.slice(0, wikiSuggest.start);
 		const after = draft.slice(wikiSuggest.end);
-		const inserted = `[[${title}]]`;
+		const inserted = `[[${insertText}]]`;
 		const next = `${before}${inserted}${after}`;
 		setDraft(next);
 		setDirty(true);
 		setWikiSuggest(null);
+		setWikiCandidates([]);
 		requestAnimationFrame(() => {
 			const el = textareaRef.current;
 			if (!el) return;
@@ -284,7 +363,7 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 			if (e.key === "Enter" || e.key === "Tab") {
 				e.preventDefault();
 				const picked = wikiCandidates[wikiSuggest.index];
-				if (picked) applyWikiSuggestion(picked.title);
+				if (picked) applyWikiSuggestion(picked.insertText);
 				return;
 			}
 			if (e.key === "Escape") {
@@ -628,16 +707,21 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 											data-active={
 												idx === wikiSuggest.index ? "true" : undefined
 											}
-											key={cand.id}
+											key={`${cand.kind}-${cand.insertText}-${idx}`}
 											onMouseDown={(e) => {
 												e.preventDefault();
-												applyWikiSuggestion(cand.title);
+												applyWikiSuggestion(cand.insertText);
 											}}
 											type="button"
 										>
-											<span>{cand.title}</span>
+											<span className={styles["wikiOptionTop"]}>
+												<span>{cand.label}</span>
+												<span className={styles["completionBadge"]}>
+													{cand.kind}
+												</span>
+											</span>
 											<span className={styles["wikiOptionMeta"]}>
-												{cand.spaceName} · {cand.path}
+												{cand.spaceName} · {cand.detail}
 											</span>
 										</button>
 									))}
@@ -660,6 +744,7 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 								}}
 								onSelectTag={(tg) => setTagFilter(tg)}
 								outgoing={note.outgoing}
+								resolveEmbed={resolveEmbed}
 							/>
 						</div>
 					) : null}
@@ -780,6 +865,77 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 							</div>
 						)}
 					</div>
+
+					{diagnostics.length > 0 ? (
+						<div className={styles["inspectorSection"]}>
+							<div className={styles["inspectorHeader"]}>
+								<span>Diagnostics ({diagnostics.length})</span>
+							</div>
+							<div className={styles["linkList"]}>
+								{diagnostics.map((d, idx) => (
+									<button
+										className={styles["diagRow"]}
+										key={`${d.kind}-${d.line}-${idx}`}
+										onClick={() => {
+											if (d.kind === "unresolved_note") {
+												const cleanTarget = d.targetRaw
+													.split("|")[0]!
+													.split("#")[0]!
+													.trim();
+												void openOrCreateLink(cleanTarget, {
+													id: note.id,
+													space: note.space,
+												});
+											} else if (d.targetNoteId) {
+												openNote(d.targetNoteId);
+											}
+										}}
+										type="button"
+									>
+										<span className={styles["diagLine"]}>L{d.line}</span>
+										<span className={styles["diagMsg"]}>{d.message}</span>
+									</button>
+								))}
+							</div>
+						</div>
+					) : null}
+
+					{unlinkedMentions.length > 0 ? (
+						<div className={styles["inspectorSection"]}>
+							<div className={styles["inspectorHeader"]}>
+								<span>Unlinked mentions ({unlinkedMentions.length})</span>
+							</div>
+							<div className={styles["linkList"]}>
+								{unlinkedMentions.map((m, idx) => (
+									<div
+										className={styles["unlinkedCard"]}
+										key={`${m.sourceId}-${m.line}-${idx}`}
+									>
+										<div className={styles["backlinkTop"]}>
+											<button
+												className={styles["unlinkedTitleBtn"]}
+												onClick={() => openNote(m.sourceId)}
+												type="button"
+											>
+												{m.sourceTitle}
+											</button>
+											<button
+												className={styles["linkActionBtn"]}
+												onClick={() => handleLinkMention(m)}
+												title={`Wrap "${m.matchedText}" in [[${note.title}]]`}
+												type="button"
+											>
+												Link
+											</button>
+										</div>
+										<div className={styles["backlinkContext"]}>
+											L{m.line}: {m.context}
+										</div>
+									</div>
+								))}
+							</div>
+						</div>
+					) : null}
 
 					<div className={styles["inspectorSection"]}>
 						<div className={styles["inspectorHeader"]}>

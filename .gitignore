@@ -5,6 +5,7 @@ node_modules
 /pulses/
 /vault/
 /memory/
+.blood/
 .pi/*
 !.pi/skills/
 !.pi/skills/**

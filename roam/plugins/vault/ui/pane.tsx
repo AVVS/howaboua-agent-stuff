@@ -17,14 +17,14 @@ import {
 	VisibilityIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type NoteDetail, type OverviewResult, VaultApi } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { VaultApp } from "../plugin.ts";
 import { colorForSpace, colorForType } from "./colors.ts";
 import { VAULT_READ } from "./context.tsx";
 import { GraphCanvas } from "./graph-view.tsx";
-import { MarkdownView } from "./markdown-view.tsx";
+import { type EmbedResolver, MarkdownView } from "./markdown-view.tsx";
 import { vaultRoute } from "./route.ts";
 import styles from "./vault.module.css";
 
@@ -201,6 +201,30 @@ function VaultPaneInner({
 			setEditing(false);
 		});
 	};
+
+	const resolveEmbed = useCallback<EmbedResolver>(
+		(targetRaw, subpath, subpathKind) =>
+			new Promise((resolve, reject) => {
+				void overlap(async (ctx) => {
+					try {
+						const res = await apiHeld.plain.embed(
+							{
+								...(activeNoteId ? { fromNoteId: activeNoteId } : {}),
+								space: sliceSpace,
+								targetRaw,
+								subpath,
+								subpathKind,
+							},
+							ctx,
+						);
+						resolve(res);
+					} catch (err) {
+						reject(err);
+					}
+				});
+			}),
+		[activeNoteId, apiHeld, overlap, sliceSpace],
+	);
 
 	const openFull = () => {
 		const target = activeNoteId
@@ -386,6 +410,7 @@ function VaultPaneInner({
 									else void openOrCreate(raw);
 								}}
 								outgoing={activeNote.outgoing}
+								resolveEmbed={resolveEmbed}
 							/>
 						)}
 					</div>

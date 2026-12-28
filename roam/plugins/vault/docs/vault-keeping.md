@@ -17,13 +17,15 @@ aliases: [Short Name]
 ```
 
 - Reuse a consistent `type` vocabulary (`index`, `concept`, `person`, `project`, `decision`, `daily`, `curious`, `reference`).
-- Keep one clear owner per subject; connect related notes with `[[wikilinks]]` or `[[folder/note|display text]]`.
+- Keep one clear owner per subject; connect related notes with `[[wikilinks]]`, section links `[[Note#Heading]]`, block anchors `[[Note#^block-id]]`, or live transclusion `![[Note#Heading]]`.
+- Mark reusable paragraphs or decisions with a trailing block anchor (`^key-decision`) so other notes can reference or embed them directly.
 - Maintain an `index.md` front door for each active space so both people and agents can traverse the map quickly.
-- Put time-stamped sparks, logs, and session notes in daily notes (`vault({ action: "daily", append: "..." })`) and promote lasting understanding into dedicated concept notes.
+- Put time-stamped sparks, logs, and session notes in daily notes (`vault({ action: "daily", date: "today" | "tomorrow" | "next friday", append: "..." })`) and promote lasting understanding into dedicated concept notes.
 
 ## Spaces & Graph Hygiene
 
 - **Global** (`space: "global"`) holds cross-project knowledge, shared people notes, and general references.
 - **Place spaces** (`space: "here"`, the default) hold knowledge scoped to that project or bot session; cross-space `[[wikilinks]]` bridge spaces naturally and show up in both the full Vault graph and the place's connected slice.
-- Use `vault({ action: "graph" })` periodically to spot orphan notes and unresolved `[[links]]` that deserve their own pages.
+- Use `vault({ action: "diagnose" })` to catch broken note links, missing `#Headings`, and missing `^block-ids`.
+- Use `vault({ action: "unlinked_mentions", path: "..." })` and `link_mention` to turn plain-text references into real graph edges, and `vault({ action: "graph" })` to spot orphan notes and hubs.
 - Use Spatial Canvases (`canvas_save`) when arranging notes spatially clarifies dependencies, architecture, or active investigations.
