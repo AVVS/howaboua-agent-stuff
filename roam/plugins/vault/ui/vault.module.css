@@ -1,5 +1,3 @@
-/* Vault — Obsidian-style visual knowledge graph, explorer, note workspace, spatial canvas, and session side pane */
-
 .fullState {
 	display: grid;
 	place-items: center;
@@ -16,7 +14,6 @@
 	font: var(--semantic-typography-ui-secondary);
 }
 
-/* Coding rail sidebar button */
 .railVaultBtn {
 	display: flex;
 	align-items: center;
@@ -52,7 +49,6 @@
 	white-space: nowrap;
 }
 
-/* Main Obsidian-style 3-pane shell */
 .vaultShell {
 	container-type: inline-size;
 	display: flex;
@@ -64,7 +60,6 @@
 	overflow: hidden;
 }
 
-/* Far-left slim activity ribbon */
 .ribbon {
 	display: flex;
 	flex-direction: column;
@@ -102,11 +97,6 @@
 	color: var(--semantic-color-text-primary);
 }
 
-.ribbonSpacer {
-	flex: 1;
-}
-
-/* Explorer panel */
 .explorer {
 	display: flex;
 	flex-direction: column;
@@ -172,23 +162,6 @@
 
 .iconBtn[data-active="true"] {
 	background: var(--semantic-color-background-fill-selected);
-	color: var(--semantic-color-text-primary);
-}
-
-.iconBtnTiny {
-	display: inline-grid;
-	place-items: center;
-	inline-size: 22px;
-	block-size: 22px;
-	border: none;
-	border-radius: var(--semantic-dimension-radius-small);
-	background: transparent;
-	color: var(--semantic-color-text-secondary);
-	cursor: pointer;
-}
-
-.iconBtnTiny:hover {
-	background: var(--semantic-color-background-fill-ghost-hover);
 	color: var(--semantic-color-text-primary);
 }
 
@@ -339,7 +312,7 @@
 	font-weight: 600;
 	text-transform: uppercase;
 	letter-spacing: 0.04em;
-	color: var(--semantic-color-text-tertiary);
+	color: var(--semantic-color-text-secondary);
 }
 
 .treeRoot {
@@ -378,7 +351,7 @@
 .treeFolderIcon {
 	display: inline-flex;
 	align-items: center;
-	color: var(--semantic-color-text-tertiary);
+	color: var(--semantic-color-text-secondary);
 	flex-shrink: 0;
 }
 
@@ -399,7 +372,7 @@
 
 .treeCount {
 	font: var(--semantic-typography-ui-tertiary);
-	color: var(--semantic-color-text-tertiary);
+	color: var(--semantic-color-text-secondary);
 	font-variant-numeric: tabular-nums;
 	flex-shrink: 0;
 }
@@ -408,7 +381,7 @@
 	padding: 1px 6px;
 	border-radius: var(--semantic-dimension-radius-full);
 	background: var(--semantic-color-background-canvas);
-	color: var(--semantic-color-text-tertiary);
+	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-tertiary);
 	max-inline-size: 84px;
 	overflow: hidden;
@@ -467,11 +440,10 @@
 
 .mutedLine {
 	padding: 6px 8px;
-	color: var(--semantic-color-text-tertiary);
+	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-tertiary);
 }
 
-/* Main stage */
 .vaultStage {
 	flex: 1;
 	min-inline-size: 0;
@@ -480,7 +452,6 @@
 	overflow: hidden;
 }
 
-/* Constellation Graph Stage */
 .graphStage {
 	position: relative;
 	inline-size: 100%;
@@ -669,7 +640,6 @@
 	border-radius: 50%;
 }
 
-/* Note Workspace */
 .noteWorkspace {
 	display: flex;
 	block-size: 100%;
@@ -716,49 +686,7 @@
 }
 
 .crumbSep {
-	color: var(--semantic-color-text-tertiary);
-}
-
-.pathBtn {
-	border: none;
-	background: transparent;
-	color: var(--semantic-color-text-primary);
-	font: var(--semantic-typography-ui-secondary);
-	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-	padding: 2px 6px;
-	border-radius: var(--semantic-dimension-radius-small);
-	cursor: pointer;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.pathBtn:hover {
-	background: var(--semantic-color-background-fill-ghost-hover);
-}
-
-.renameForm {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-}
-
-.renameInput {
-	padding: 3px 8px;
-	border-radius: var(--semantic-dimension-radius-small);
-	border: 1px solid var(--semantic-color-focus-ring);
-	background: var(--semantic-color-background-canvas);
-	color: var(--semantic-color-text-primary);
-	font: var(--semantic-typography-ui-secondary);
-	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-	inline-size: 240px;
-}
-
-.saveStatus {
-	font: var(--semantic-typography-ui-tertiary);
-	color: var(--semantic-color-text-tertiary);
-	margin-inline-start: 4px;
-	flex-shrink: 0;
+	color: var(--semantic-color-text-secondary);
 }
 
 .toolbarRight {
@@ -795,12 +723,6 @@
 	font-weight: 600;
 }
 
-@container (max-width: 900px) {
-	.segLabel {
-		display: none;
-	}
-}
-
 .segmentedSmall {
 	display: inline-flex;
 	gap: 2px;
@@ -826,17 +748,10 @@
 	font-weight: 600;
 }
 
-.confirmInline {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-}
-
 .inlineError {
 	padding: 6px 14px;
 }
 
-/* Properties box */
 .propertiesBox {
 	border-block-end: 1px solid var(--semantic-color-border-secondary);
 	background: color-mix(
@@ -901,42 +816,10 @@
 	inline-size: 74px;
 	flex-shrink: 0;
 	font: var(--semantic-typography-ui-tertiary);
-	color: var(--semantic-color-text-tertiary);
+	color: var(--semantic-color-text-secondary);
 	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-.propInput,
-.propKeyInput {
-	flex: 1;
-	min-inline-size: 0;
-	padding: 4px 7px;
-	border-radius: var(--semantic-dimension-radius-small);
-	border: 1px solid transparent;
-	background: var(--semantic-color-background-canvas);
-	color: var(--semantic-color-text-primary);
-	font: var(--semantic-typography-ui-tertiary);
-	outline: none;
-}
-
-.propKeyInput {
-	flex: 0 0 86px;
-	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.propInput:focus,
-.propKeyInput:focus {
-	border-color: var(--semantic-color-focus-ring);
-	outline: none;
-	box-shadow: 0 0 0 2px var(--semantic-color-focus-halo);
-}
-
-.addPropRow {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-}
-
-/* Editor / Reader panes */
 .noteBodyStage {
 	flex: 1;
 	min-block-size: 0;
@@ -956,77 +839,12 @@
 	}
 }
 
-.editorPane {
-	position: relative;
-	display: flex;
-	flex-direction: column;
-	min-block-size: 0;
-	border-inline-end: 1px solid var(--semantic-color-border-secondary);
-}
-
-.markdownEditor {
-	flex: 1;
-	inline-size: 100%;
-	block-size: 100%;
-	padding: 18px 20px;
-	border: none;
-	resize: none;
-	background: var(--semantic-color-background-canvas);
-	color: var(--semantic-color-text-primary);
-	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-	font-size: 13.5px;
-	line-height: 1.65;
-	outline: none;
-}
-
-.wikiAutocomplete {
-	position: absolute;
-	inset-block-end: 14px;
-	inset-inline-start: 16px;
-	inset-inline-end: 16px;
-	max-inline-size: 420px;
-	max-block-size: 220px;
-	overflow-y: auto;
-	padding: 4px;
-	border-radius: var(--semantic-dimension-radius-medium);
-	border: 1px solid var(--semantic-color-border-primary);
-	background: var(--semantic-color-background-surface);
-	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
-	z-index: 10;
-}
-
-.wikiOption {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	inline-size: 100%;
-	padding: 6px 9px;
-	border: none;
-	border-radius: var(--semantic-dimension-radius-small);
-	background: transparent;
-	color: var(--semantic-color-text-primary);
-	font: var(--semantic-typography-ui-secondary);
-	text-align: start;
-	cursor: pointer;
-}
-
-.wikiOption:hover,
-.wikiOption[data-active="true"] {
-	background: var(--semantic-color-background-fill-selected);
-}
-
-.wikiOptionMeta {
-	font: var(--semantic-typography-ui-tertiary);
-	color: var(--semantic-color-text-tertiary);
-}
-
 .readerPane {
 	min-block-size: 0;
 	overflow-y: auto;
 	padding: 20px 26px 48px;
 }
 
-/* Rendered Markdown */
 .markdownBody {
 	max-inline-size: 74ch;
 	margin-inline: auto;
@@ -1086,7 +904,7 @@
 .wikiLinkUnresolved {
 	background: transparent;
 	color: var(--semantic-color-text-secondary);
-	border-block-end: 1px dashed var(--semantic-color-text-tertiary);
+	border-block-end: 1px dashed var(--semantic-color-text-secondary);
 	border-radius: 0;
 }
 
@@ -1137,7 +955,7 @@
 	inset-block-start: 6px;
 	inset-inline-end: 10px;
 	font: var(--semantic-typography-ui-tertiary);
-	color: var(--semantic-color-text-tertiary);
+	color: var(--semantic-color-text-secondary);
 }
 
 .callout {
@@ -1223,7 +1041,6 @@
 	font-weight: 600;
 }
 
-/* Right Inspector */
 .inspector {
 	inline-size: 286px;
 	flex-shrink: 0;
@@ -1256,12 +1073,7 @@
 	font-weight: 600;
 	text-transform: uppercase;
 	letter-spacing: 0.04em;
-	color: var(--semantic-color-text-tertiary);
-}
-
-.depthToggle {
-	display: inline-flex;
-	gap: 2px;
+	color: var(--semantic-color-text-secondary);
 }
 
 .localGraphBox {
@@ -1306,11 +1118,6 @@
 	color: var(--semantic-color-text-primary);
 }
 
-.backlinkSpace {
-	font: var(--semantic-typography-ui-tertiary);
-	color: var(--semantic-color-text-tertiary);
-}
-
 .backlinkContext {
 	font: var(--semantic-typography-ui-tertiary);
 	color: var(--semantic-color-text-secondary);
@@ -1338,8 +1145,7 @@
 	background: var(--semantic-color-background-fill-ghost-hover);
 }
 
-.outgoingDot,
-.outgoingDotGhost {
+.outgoingDot {
 	inline-size: 7px;
 	block-size: 7px;
 	border-radius: 50%;
@@ -1348,17 +1154,6 @@
 
 .outgoingDot {
 	background: var(--semantic-color-icon-information);
-}
-
-.outgoingDotGhost {
-	border: 1px dashed var(--semantic-color-text-tertiary);
-}
-
-.outgoingTitle {
-	flex: 1;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .createHint {
@@ -1385,405 +1180,6 @@
 	color: var(--semantic-color-text-primary);
 }
 
-/* Spatial Canvas Gallery & Board */
-.canvasGallery {
-	block-size: 100%;
-	overflow-y: auto;
-	padding: 20px 24px;
-	display: flex;
-	flex-direction: column;
-	gap: 18px;
-}
-
-.galleryHeader {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	flex-wrap: wrap;
-	gap: 12px;
-}
-
-.galleryTitleRow {
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-}
-
-.galleryTitleRow h1 {
-	margin: 0;
-	font-size: 1.25rem;
-}
-
-.galleryActions {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: 8px;
-}
-
-.inlineCreateForm {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-}
-
-.inlineInput {
-	padding: 6px 10px;
-	border-radius: var(--semantic-dimension-radius-medium);
-	border: 1px solid var(--semantic-color-border-secondary);
-	background: var(--semantic-color-background-surface);
-	color: var(--semantic-color-text-primary);
-	font: var(--semantic-typography-ui-secondary);
-}
-
-.canvasGrid {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-	gap: 12px;
-}
-
-.canvasCardTile {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	padding: 14px 16px;
-	border-radius: var(--semantic-dimension-radius-large);
-	border: 1px solid var(--semantic-color-border-secondary);
-	background: var(--semantic-color-background-surface);
-	text-align: start;
-	cursor: pointer;
-	transition: border-color 120ms ease;
-}
-
-.canvasCardTile:hover {
-	border-color: var(--semantic-color-border-primary);
-}
-
-.canvasTileTop {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
-}
-
-.canvasTileName {
-	font: var(--semantic-typography-ui-primary);
-	font-weight: 600;
-	color: var(--semantic-color-text-primary);
-}
-
-.canvasTileMeta {
-	font: var(--semantic-typography-ui-tertiary);
-	color: var(--semantic-color-text-secondary);
-}
-
-.canvasWorkspace {
-	position: relative;
-	display: flex;
-	flex-direction: column;
-	block-size: 100%;
-	inline-size: 100%;
-	overflow: hidden;
-}
-
-.canvasToolbar {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	flex-wrap: wrap;
-	gap: 8px;
-	padding: 8px 14px;
-	border-block-end: 1px solid var(--semantic-color-border-secondary);
-	background: var(--semantic-color-background-surface);
-	z-index: 4;
-}
-
-.canvasToolbarLeft,
-.canvasToolbarRight {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-}
-
-.canvasNameInput {
-	border: 1px solid transparent;
-	border-radius: var(--semantic-dimension-radius-small);
-	padding: 4px 8px;
-	background: transparent;
-	color: var(--semantic-color-text-primary);
-	font: var(--semantic-typography-ui-primary);
-	font-weight: 600;
-}
-
-.canvasNameInput:focus {
-	border-color: var(--semantic-color-focus-ring);
-	background: var(--semantic-color-background-canvas);
-	outline: none;
-	box-shadow: 0 0 0 2px var(--semantic-color-focus-halo);
-}
-
-.canvasSelectionBar {
-	position: absolute;
-	inset-block-start: 56px;
-	inset-inline-start: 50%;
-	transform: translateX(-50%);
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	padding: 6px 10px;
-	border-radius: var(--semantic-dimension-radius-full);
-	border: 1px solid var(--semantic-color-border-primary);
-	background: var(--semantic-color-background-surface);
-	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
-	z-index: 6;
-}
-
-.colorSwatches {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
-}
-
-.swatchBtn {
-	inline-size: 16px;
-	block-size: 16px;
-	border-radius: 50%;
-	border: 2px solid transparent;
-	cursor: pointer;
-}
-
-.swatchBtn[data-active="true"] {
-	border-color: var(--semantic-color-text-primary);
-}
-
-.canvasNotePicker {
-	position: absolute;
-	inset-block-start: 54px;
-	inset-inline-end: 16px;
-	inline-size: 290px;
-	padding: 8px;
-	border-radius: var(--semantic-dimension-radius-large);
-	border: 1px solid var(--semantic-color-border-primary);
-	background: var(--semantic-color-background-surface);
-	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.26);
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	z-index: 8;
-}
-
-.pickerList {
-	max-block-size: 260px;
-	overflow-y: auto;
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-}
-
-.canvasBoard {
-	position: relative;
-	flex: 1;
-	overflow: hidden;
-	cursor: grab;
-	touch-action: none;
-	background-color: var(--semantic-color-background-canvas);
-	background-image: radial-gradient(
-		color-mix(in srgb, var(--semantic-color-border-primary) 55%, transparent)
-			1px,
-		transparent 1px
-	);
-}
-
-.canvasWorld {
-	position: absolute;
-	inset-block-start: 0;
-	inset-inline-start: 0;
-	transform-origin: 0 0;
-	pointer-events: none;
-}
-
-.canvasEdgesSvg {
-	position: absolute;
-	inset-block-start: 0;
-	inset-inline-start: 0;
-	overflow: visible;
-	inline-size: 1px;
-	block-size: 1px;
-	pointer-events: none;
-}
-
-.canvasEdgePath {
-	fill: none;
-	stroke: var(--semantic-color-text-tertiary);
-	stroke-width: 2;
-	pointer-events: stroke;
-	cursor: pointer;
-}
-
-.canvasEdgePath[data-selected="true"] {
-	stroke: var(--semantic-color-focus-ring);
-	stroke-width: 3;
-}
-
-.canvasEdgeDraft {
-	fill: none;
-	stroke: var(--semantic-color-focus-ring);
-	stroke-width: 2;
-	stroke-dasharray: 5 5;
-}
-
-.canvasCard,
-.canvasGroup {
-	position: absolute;
-	border-radius: var(--semantic-dimension-radius-large);
-	border: 1.5px solid var(--semantic-color-border-primary);
-	pointer-events: auto;
-	user-select: none;
-	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
-}
-
-.canvasGroup {
-	border-style: dashed;
-	box-shadow: none;
-}
-
-.canvasCard[data-selected="true"],
-.canvasGroup[data-selected="true"] {
-	outline: 2px solid var(--semantic-color-focus-ring);
-	outline-offset: 2px;
-}
-
-.canvasGroupLabel {
-	position: absolute;
-	inset-block-start: -26px;
-	inset-inline-start: 6px;
-	border: none;
-	background: transparent;
-	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-ui-secondary);
-	font-weight: 700;
-	outline: none;
-}
-
-.canvasNoteInner {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	padding: 10px 12px;
-	block-size: 100%;
-	overflow: hidden;
-}
-
-.canvasNoteHeader {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 6px;
-}
-
-.canvasNoteTitle {
-	font: var(--semantic-typography-ui-secondary);
-	font-weight: 700;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.canvasNoteDesc {
-	margin: 0;
-	flex: 1;
-	font: var(--semantic-typography-ui-tertiary);
-	color: var(--semantic-color-text-secondary);
-	overflow: hidden;
-}
-
-.canvasNoteFoot {
-	display: flex;
-	gap: 6px;
-	font: var(--semantic-typography-ui-tertiary);
-	color: var(--semantic-color-text-tertiary);
-}
-
-.canvasTextArea {
-	inline-size: 100%;
-	block-size: 100%;
-	padding: 10px 12px;
-	border: none;
-	resize: none;
-	background: transparent;
-	color: var(--semantic-color-text-primary);
-	font: var(--semantic-typography-ui-secondary);
-	outline: none;
-}
-
-.canvasPort {
-	position: absolute;
-	inline-size: 11px;
-	block-size: 11px;
-	border-radius: 50%;
-	border: 2px solid var(--semantic-color-focus-ring);
-	background: var(--semantic-color-background-canvas);
-	opacity: 0;
-	cursor: crosshair;
-	transition: opacity 100ms ease;
-}
-
-.canvasCard:hover .canvasPort,
-.canvasCard[data-selected="true"] .canvasPort,
-.canvasGroup:hover .canvasPort {
-	opacity: 1;
-}
-
-.canvasPort[data-port="top"] {
-	inset-block-start: -6px;
-	inset-inline-start: calc(50% - 5.5px);
-}
-
-.canvasPort[data-port="right"] {
-	inset-inline-end: -6px;
-	inset-block-start: calc(50% - 5.5px);
-}
-
-.canvasPort[data-port="bottom"] {
-	inset-block-end: -6px;
-	inset-inline-start: calc(50% - 5.5px);
-}
-
-.canvasPort[data-port="left"] {
-	inset-inline-start: -6px;
-	inset-block-start: calc(50% - 5.5px);
-}
-
-.canvasResizeHandle {
-	position: absolute;
-	inset-block-end: 2px;
-	inset-inline-end: 2px;
-	inline-size: 14px;
-	block-size: 14px;
-	cursor: nwse-resize;
-	border-radius: 0 0 8px 0;
-	background: linear-gradient(
-		135deg,
-		transparent 50%,
-		var(--semantic-color-border-primary) 50%
-	);
-	opacity: 0.65;
-}
-
-.canvasZoomBadge {
-	position: absolute;
-	inset-block-end: 12px;
-	inset-inline-end: 12px;
-	padding: 4px 9px;
-	border-radius: var(--semantic-dimension-radius-full);
-	border: 1px solid var(--semantic-color-border-secondary);
-	background: var(--semantic-color-background-surface);
-	font: var(--semantic-typography-ui-tertiary);
-	color: var(--semantic-color-text-secondary);
-	font-variant-numeric: tabular-nums;
-}
-
-/* Native <dialog> modals (Modern Web Guidance) */
 .vaultDialog {
 	padding: 0;
 	border: 1px solid var(--semantic-color-border-primary);
@@ -1882,7 +1278,7 @@
 	align-items: center;
 	gap: 5px;
 	font: var(--semantic-typography-ui-tertiary);
-	color: var(--semantic-color-text-tertiary);
+	color: var(--semantic-color-text-secondary);
 }
 
 .switcherExcerpt {
@@ -1941,33 +1337,6 @@
 	gap: 8px;
 }
 
-.ioSection {
-	display: flex;
-	flex-direction: column;
-	gap: 10px;
-	padding: 12px;
-	border-radius: var(--semantic-dimension-radius-medium);
-	border: 1px solid var(--semantic-color-border-secondary);
-	background: var(--semantic-color-background-canvas);
-}
-
-.ioSection h2 {
-	margin: 0;
-	font-size: 0.92rem;
-}
-
-.ioButtons {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-}
-
-.ioStatus {
-	font: var(--semantic-typography-ui-secondary);
-	color: var(--semantic-color-text-positive);
-}
-
-/* Session / Bot Side Pane */
 .sidePane {
 	display: flex;
 	flex-direction: column;
@@ -1981,11 +1350,6 @@
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 6px;
-}
-
-.sideCreateForm {
-	display: flex;
 	gap: 6px;
 }
 
@@ -2047,7 +1411,7 @@
 
 .sideRowSub {
 	font: var(--semantic-typography-ui-tertiary);
-	color: var(--semantic-color-text-tertiary);
+	color: var(--semantic-color-text-secondary);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -2086,7 +1450,7 @@
 
 .sideNotePath {
 	font: var(--semantic-typography-ui-tertiary);
-	color: var(--semantic-color-text-tertiary);
+	color: var(--semantic-color-text-secondary);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -2099,39 +1463,11 @@
 	padding-inline: 2px;
 }
 
-.sideEditorWrap {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	block-size: 100%;
-}
-
-.sideTextarea {
-	flex: 1;
-	min-block-size: 160px;
-	padding: 10px;
-	border-radius: var(--semantic-dimension-radius-medium);
-	border: 1px solid var(--semantic-color-border-secondary);
-	background: var(--semantic-color-background-canvas);
-	color: var(--semantic-color-text-primary);
-	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-	font-size: 12.5px;
-	resize: vertical;
-}
-
-.sideEditorActions {
-	display: flex;
-	gap: 6px;
-}
-
-/* Buttons */
 .primaryBtn,
 .secondaryBtn,
 .primaryBtnSmall,
 .primaryBtnFull,
-.secondaryBtnSmall,
-.ghostBtnSmall,
-.dangerBtnSmall {
+.secondaryBtnSmall {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -2181,29 +1517,6 @@
 	font-weight: 600;
 }
 
-.ghostBtnSmall {
-	padding: 5px 9px;
-	border: none;
-	background: transparent;
-	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-ui-tertiary);
-}
-
-.ghostBtnSmall:hover {
-	background: var(--semantic-color-background-fill-ghost-hover);
-	color: var(--semantic-color-text-primary);
-}
-
-.dangerBtnSmall {
-	padding: 5px 10px;
-	border: none;
-	background: var(--semantic-color-background-fill-primary-negative);
-	color: var(--semantic-color-text-on-primary-fill);
-	font: var(--semantic-typography-ui-tertiary);
-	font-weight: 600;
-}
-
-/* Blood Oxide UI enhancements: transclusion embeds, ^block-id anchors, diagnostics, unlinked mentions, completion kind badges */
 .embedCard {
 	margin: 1em 0;
 	border-radius: var(--semantic-dimension-radius-medium);
@@ -2240,7 +1553,7 @@
 
 .embedMeta {
 	font: var(--semantic-typography-ui-tertiary);
-	color: var(--semantic-color-text-tertiary);
+	color: var(--semantic-color-text-secondary);
 }
 
 .embedBody {
@@ -2253,27 +1566,9 @@
 	padding: 0 5px;
 	border-radius: 4px;
 	background: var(--semantic-color-background-surface);
-	color: var(--semantic-color-text-tertiary);
+	color: var(--semantic-color-text-secondary);
 	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 	font-size: 0.78em;
-}
-
-.wikiOptionTop {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
-}
-
-.completionBadge {
-	padding: 1px 6px;
-	border-radius: var(--semantic-dimension-radius-full);
-	background: var(--semantic-color-background-fill-secondary);
-	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-ui-tertiary);
-	text-transform: uppercase;
-	font-size: 10px;
-	letter-spacing: 0.04em;
 }
 
 .diagRow {
@@ -2345,4 +1640,33 @@
 .linkActionBtn:hover {
 	background: var(--semantic-color-background-fill-primary);
 	color: var(--semantic-color-text-on-primary-fill);
+}
+
+.hostedEditorPane {
+	flex: 1;
+	min-block-size: 0;
+	overflow: auto;
+	background: var(--semantic-color-background-canvas);
+}
+
+.propVal {
+	margin: 0;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	word-break: break-word;
+}
+
+.sideLinksSummary {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin-block-start: 16px;
+	padding-block-start: 12px;
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+}
+
+.sideLinksGroup {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
 }

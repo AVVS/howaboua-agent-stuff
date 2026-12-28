@@ -71,7 +71,7 @@ export function buildVaultConfigTools(
 
 	const switchTool = defineTool({
 		name: agentTool(VaultKind.name, "switch"),
-		description: `Turns one Vault tool switch (\`read\`, \`write\`, \`delete\`, \`canvas\`) on or off on a Vault settings thing (${THING_FROM}). Needs Admin.`,
+		description: `Turns one Vault tool switch (\`read\`, \`write\`) on or off on a Vault settings thing (${THING_FROM}). Needs Admin.`,
 		parameters: obj({
 			thing: opt(VaultId),
 			tool: VaultSwitch,

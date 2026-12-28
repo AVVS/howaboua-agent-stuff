@@ -1,28 +1,19 @@
-/// Fast numeric-op WASM ABI & stateful `VaultIndex` handle exports for Roam Vault Oxide.
+/// JSON WASM ABI dispatcher for Roam Vault's Blood-compiled Markdown Oxide engine.
 ///
-/// Exports:
-/// - `oxide_call(req, out_buf) -> u32`: legacy self-describing JSON dispatcher
-/// - `oxide_op_call(op: u32, req, out_buf) -> u32`: zero-double-decode stateless dispatcher
-/// - `oxide_index_new() -> u64`: allocate a persistent `VaultIndex` handle via `std.hot`
-/// - `oxide_index_drop(handle: u64)`: destroy a persistent `VaultIndex` handle
-/// - `oxide_index_call(handle: u64, op: u32, req, out_buf) -> u32`: stateful indexed queries & incremental mutations
+/// Entry points:
+/// - `oxide_call(req, out_buf) -> u32`: legacy self-describing JSON dispatcher (parse, daily, link_mention)
+/// - `oxide_op_call(op, req, out_buf) -> u32`: zero-double-decode numeric-op stateless dispatcher
+/// - `oxide_index_new() -> u64`: allocate a persistent stateful `VaultIndex` handle
+/// - `oxide_index_drop(handle)`: release a `VaultIndex` handle
+/// - `oxide_index_call(handle, op, req, out_buf) -> u32`: run incremental mutation or indexed query
 namespace oxide
 
-// Stateless op IDs for `oxide_op_call`
+// Stateless op IDs
 pub const OP_PARSE_NOTE: u32 = 1
-pub const OP_UPDATE_FRONTMATTER: u32 = 2
 pub const OP_RESOLVE_DAILY: u32 = 3
-pub const OP_EXTRACT_EMBED: u32 = 4
-pub const OP_BUILD_LINKS: u32 = 5
-pub const OP_RESOLVE_TARGET: u32 = 6
-pub const OP_DIAGNOSE: u32 = 7
-pub const OP_UNLINKED_MENTIONS: u32 = 8
-pub const OP_COMPLETE: u32 = 9
 pub const OP_LINK_MENTION: u32 = 10
-pub const OP_REWRITE_LINKS: u32 = 11
-pub const OP_BUILD_GRAPH: u32 = 12
 
-// Stateful VaultIndex op IDs for `oxide_index_call`
+// Stateful VaultIndex op IDs
 pub const IDX_SYNC_VAULT: u32 = 101
 pub const IDX_UPSERT_NOTE: u32 = 102
 pub const IDX_REMOVE_NOTE: u32 = 103
@@ -36,7 +27,6 @@ pub const IDX_UNLINKED_MENTIONS: u32 = 110
 pub const IDX_BUILD_LINKS_BATCH: u32 = 111
 pub const IDX_BUILD_GRAPH: u32 = 112
 pub const IDX_EXTRACT_EMBED: u32 = 113
-pub const IDX_RENAME_LINKS: u32 = 114
 pub const IDX_SEARCH: u32 = 115
 
 @derive(std.Json)
@@ -48,17 +38,6 @@ pub struct OpEnvelope {
 pub struct ParseNoteReq {
     pub path: str,
     pub content: str,
-}
-
-@derive(std.Json)
-pub struct UpdateFrontmatterReq {
-    pub content: str,
-    pub patches: Vec<PropPair>,
-}
-
-@derive(std.Json)
-pub struct TextRes {
-    pub text: str,
 }
 
 @derive(std.Json)
@@ -76,38 +55,8 @@ pub struct ResolveDailyRes {
 }
 
 @derive(std.Json)
-pub struct ExtractEmbedReq {
-    pub path: str,
-    pub content: str,
-    pub subpath: str,
-    pub subpath_kind: str,
-}
-
-@derive(std.Json)
-pub struct ExtractEmbedRes {
-    pub found: bool,
-    pub title: str,
-    pub markdown: str,
-}
-
-@derive(std.Json)
-pub struct BuildLinksReq {
-    pub source_id: str,
-    pub notes: Vec<VaultNoteInput>,
-}
-
-@derive(std.Json)
 pub struct BuildLinksRes {
     pub links: Vec<ResolvedLinkRow>,
-}
-
-@derive(std.Json)
-pub struct ResolveTargetReq {
-    pub source_space: str,
-    pub source_path: str,
-    pub target_raw: str,
-    pub kind: str,
-    pub notes: Vec<VaultNoteInput>,
 }
 
 @derive(std.Json)
@@ -118,36 +67,13 @@ pub struct ResolveTargetRes {
 }
 
 @derive(std.Json)
-pub struct DiagnoseReq {
-    pub note_id: str,
-    pub notes: Vec<VaultNoteInput>,
-}
-
-@derive(std.Json)
 pub struct DiagnoseRes {
     pub diagnostics: Vec<DiagnosticItem>,
 }
 
 @derive(std.Json)
-pub struct UnlinkedReq {
-    pub note_id: str,
-    pub notes: Vec<VaultNoteInput>,
-}
-
-@derive(std.Json)
 pub struct UnlinkedRes {
     pub mentions: Vec<UnlinkedMention>,
-}
-
-@derive(std.Json)
-pub struct CompleteReq {
-    pub query: str,
-    pub mode: str,
-    pub from_note_id: str,
-    pub source_space: str,
-    pub today: str,
-    pub daily_folder: str,
-    pub notes: Vec<VaultNoteInput>,
 }
 
 @derive(std.Json)
@@ -170,36 +96,12 @@ pub struct LinkMentionRes {
 }
 
 @derive(std.Json)
-pub struct RewriteLinksReq {
-    pub content: str,
-    pub old_path: str,
-    pub new_path: str,
-}
-
-@derive(std.Json)
-pub struct BuildGraphReq {
-    pub notes: Vec<VaultNoteInput>,
-    pub links: Vec<StoredLinkInput>,
-    pub has_space_filter: bool,
-    pub space_filter: str,
-    pub include_connected: bool,
-    pub center_note_id: str,
-    pub depth: u64,
-    pub include_ghosts: bool,
-    pub include_orphans: bool,
-    pub tag_filter: str,
-    pub type_filter: str,
-}
-
-// --- Stateful VaultIndex JSON request/response structs ---
-
-@derive(std.Json)
 pub struct IdxSyncReq {
     pub notes: Vec<VaultNoteInput>,
     pub links: Vec<StoredLinkInput>,
 }
 
-@derive(Copy, std.Json)
+@derive(std.Json, Copy)
 pub struct CountRes {
     pub count: u64,
 }
@@ -209,7 +111,7 @@ pub struct IdxRemoveReq {
     pub note_id: str,
 }
 
-@derive(Copy, std.Json)
+@derive(std.Json, Copy)
 pub struct BoolRes {
     pub ok: bool,
 }
@@ -301,20 +203,6 @@ pub struct IdxExtractEmbedReq {
 }
 
 @derive(std.Json)
-pub struct IdxRenameLinksReq {
-    pub restrict_spaces: bool,
-    pub allowed_spaces: Vec<str>,
-    pub target_note_id: str,
-    pub old_path: str,
-    pub new_path: str,
-}
-
-@derive(std.Json)
-pub struct IdxRenameLinksRes {
-    pub rewritten: Vec<RewrittenNote>,
-}
-
-@derive(std.Json)
 pub struct IdxSearchReq {
     pub restrict_spaces: bool,
     pub allowed_spaces: Vec<str>,
@@ -363,12 +251,6 @@ pub fn dispatch_op(op: u32, input: str) -> str {
             }
             std.json.encode<ParsedNote>(parse_note(req.path, req.content))
         },
-        2 => {
-            let req: UpdateFrontmatterReq = std.json.decode<UpdateFrontmatterReq>(input) catch {
-                std.json.Bad { .. } => return err_json("invalid update_frontmatter request"),
-            }
-            std.json.encode<TextRes>(TextRes { text: update_frontmatter(req.content, req.patches) })
-        },
         3 => {
             let req: ResolveDailyReq = std.json.decode<ResolveDailyReq>(input) catch {
                 std.json.Bad { .. } => return err_json("invalid resolve_daily request"),
@@ -383,90 +265,6 @@ pub fn dispatch_op(op: u32, input: str) -> str {
             let p: str = daily_path_for(req.folder, iso)
             std.json.encode<ResolveDailyRes>(ResolveDailyRes { ok: true, date: iso, path: p })
         },
-        4 => {
-            let req: ExtractEmbedReq = std.json.decode<ExtractEmbedReq>(input) catch {
-                std.json.Bad { .. } => return err_json("invalid extract_embed request"),
-            }
-            let (found, title, md) = extract_embed_slice(EmbedQuery {
-                path: req.path,
-                content: req.content,
-                subpath: req.subpath,
-                subpath_kind: req.subpath_kind,
-            })
-            std.json.encode<ExtractEmbedRes>(ExtractEmbedRes { found: found, title: title, markdown: md })
-        },
-        5 => {
-            let req: BuildLinksReq = std.json.decode<BuildLinksReq>(input) catch {
-                std.json.Bad { .. } => return err_json("invalid build_links request"),
-            }
-            let src_idx: u64 = std.u64.MAX
-            let i: u64 = 0
-            while i < req.notes.len() {
-                if req.notes[i].id == req.source_id {
-                    src_idx = i
-                    break
-                }
-                i += 1
-            }
-            if src_idx == std.u64.MAX {
-                return std.json.encode<BuildLinksRes>(BuildLinksRes { links: [] })
-            }
-            let src: VaultNoteInput = req.notes[src_idx]
-            let rows: Vec<ResolvedLinkRow> = build_links_for_note(src, req.notes)
-            std.json.encode<BuildLinksRes>(BuildLinksRes { links: rows })
-        },
-        6 => {
-            let req: ResolveTargetReq = std.json.decode<ResolveTargetReq>(input) catch {
-                std.json.Bad { .. } => return err_json("invalid resolve_target request"),
-            }
-            let idx: u64 = resolve_note_index(req.source_space, req.source_path, req.target_raw, req.notes, req.kind)
-            if idx == std.u64.MAX {
-                return std.json.encode<ResolveTargetRes>(ResolveTargetRes {
-                    found: false,
-                    note_id: "",
-                    suggested_path: normalize_note_path(req.target_raw),
-                })
-            }
-            std.json.encode<ResolveTargetRes>(ResolveTargetRes {
-                found: true,
-                note_id: req.notes[idx].id.clone(),
-                suggested_path: req.notes[idx].path.clone(),
-            })
-        },
-        7 => {
-            let req: DiagnoseReq = std.json.decode<DiagnoseReq>(input) catch {
-                std.json.Bad { .. } => return err_json("invalid diagnose request"),
-            }
-            std.json.encode<DiagnoseRes>(DiagnoseRes {
-                diagnostics: diagnose_notes(req.notes, req.note_id),
-            })
-        },
-        8 => {
-            let req: UnlinkedReq = std.json.decode<UnlinkedReq>(input) catch {
-                std.json.Bad { .. } => return err_json("invalid unlinked_mentions request"),
-            }
-            std.json.encode<UnlinkedRes>(UnlinkedRes {
-                mentions: find_unlinked_mentions(req.notes, req.note_id),
-            })
-        },
-        9 => {
-            let req: CompleteReq = std.json.decode<CompleteReq>(input) catch {
-                std.json.Bad { .. } => return err_json("invalid complete request"),
-            }
-            std.json.encode<CompleteRes>(CompleteRes {
-                items: compute_completions(
-                    CompleteQuery {
-                        query: req.query,
-                        mode: req.mode,
-                        from_note_id: req.from_note_id,
-                        source_space: req.source_space,
-                        today_iso: req.today,
-                        daily_folder: req.daily_folder,
-                    },
-                    req.notes,
-                ),
-            })
-        },
         10 => {
             let req: LinkMentionReq = std.json.decode<LinkMentionReq>(input) catch {
                 std.json.Bad { .. } => return err_json("invalid link_mention request"),
@@ -479,34 +277,6 @@ pub fn dispatch_op(op: u32, input: str) -> str {
             })
             std.json.encode<LinkMentionRes>(LinkMentionRes { linked: linked, text: text })
         },
-        11 => {
-            let req: RewriteLinksReq = std.json.decode<RewriteLinksReq>(input) catch {
-                std.json.Bad { .. } => return err_json("invalid rewrite_links request"),
-            }
-            std.json.encode<TextRes>(TextRes {
-                text: rewrite_wikilinks(req.content, req.old_path, req.new_path),
-            })
-        },
-        12 => {
-            let req: BuildGraphReq = std.json.decode<BuildGraphReq>(input) catch {
-                std.json.Bad { .. } => return err_json("invalid build_graph request"),
-            }
-            std.json.encode<GraphOut>(build_graph(
-                req.notes,
-                req.links,
-                GraphQuery {
-                    has_space_filter: req.has_space_filter,
-                    space_filter: req.space_filter,
-                    include_connected: req.include_connected,
-                    center_note_id: req.center_note_id,
-                    depth: req.depth,
-                    include_ghosts: req.include_ghosts,
-                    include_orphans: req.include_orphans,
-                    tag_filter: req.tag_filter,
-                    type_filter: req.type_filter,
-                },
-            ))
-        },
         _ => err_json("unknown op id"),
     }
 }
@@ -517,17 +287,8 @@ pub fn dispatch(input: str) -> str {
     }
     let op: u32 = match env.op {
         "parse_note" => OP_PARSE_NOTE,
-        "update_frontmatter" => OP_UPDATE_FRONTMATTER,
         "resolve_daily" => OP_RESOLVE_DAILY,
-        "extract_embed" => OP_EXTRACT_EMBED,
-        "build_links" => OP_BUILD_LINKS,
-        "resolve_target" => OP_RESOLVE_TARGET,
-        "diagnose" => OP_DIAGNOSE,
-        "unlinked_mentions" => OP_UNLINKED_MENTIONS,
-        "complete" => OP_COMPLETE,
         "link_mention" => OP_LINK_MENTION,
-        "rewrite_links" => OP_REWRITE_LINKS,
-        "build_graph" => OP_BUILD_GRAPH,
         _ => return err_json("unknown op: ${env.op}"),
     }
     dispatch_op(op, input)
@@ -688,23 +449,6 @@ pub fn dispatch_index_read(idx: VaultIndex, op: u32, input: str) -> str {
                     subpath_kind: req.subpath_kind,
                 },
             ))
-        },
-        114 => {
-            let req: IdxRenameLinksReq = std.json.decode<IdxRenameLinksReq>(input) catch {
-                std.json.Bad { .. } => return err_json("invalid idx_rename_links request"),
-            }
-            let scope: SpaceScope = SpaceScope { restrict: req.restrict_spaces, allowed: req.allowed_spaces }
-            std.json.encode<IdxRenameLinksRes>(IdxRenameLinksRes {
-                rewritten: index_rename_links(
-                    idx,
-                    scope,
-                    RenameLinksQuery {
-                        target_note_id: req.target_note_id,
-                        old_path: req.old_path,
-                        new_path: req.new_path,
-                    },
-                ),
-            })
         },
         115 => {
             let req: IdxSearchReq = std.json.decode<IdxSearchReq>(input) catch {

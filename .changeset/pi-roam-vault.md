@@ -2,10 +2,10 @@
 "@howaboua/pi-roam-vault": minor
 ---
 
-**First release.** A visual knowledge vault inside Pi Roam with zero separate database: it automatically indexes your existing Roam Documents, Workspaces, and project Markdown files on disk, stores spatial canvases as native Roam Things, follows your active Roam theme, and runs a Roam-native Markdown Oxide engine written in Blood and compiled to WebAssembly (`oxide/oxide.wasm`).
+**First release.** A lean, Roam-native visual knowledge vault and constellation graph over your existing Roam workspaces, documents, and project Markdown files, powered by a Blood-compiled Markdown Oxide engine (`529 KB` `oxide/oxide.wasm`) with zero separate database.
 
-- Opens as a full multi-space Vault from the Coding sidebar and Home, showing every readable workspace (Global, Projects, Bots, Sessions) along with an interactive force-directed graph, folder tree, tag explorer, daily notes, quick switcher (`Ctrl/Cmd+K`), refresh control, and Markdown import and export.
-- Focuses on the current place plus connected cross-space notes inside project tabs and the session or bot side pane, with a live mini graph and one-click jump to the full Vault. When creating a note in a project space, choose between a Roam Page or a project `.md` file.
-- Runs a stateful, ACL-aware Blood Oxide index in WASM memory for `#Heading` and `^block-id` references, live `![[embed]]` transclusion cards, broken-link diagnostics, unlinked mentions with one-click linking, smart `[[` completions, vault-wide link rewrites, full-text search, and natural-language daily notes (`today`, `tomorrow`, `next friday`, `in 3 days`).
-- Supports `@`-mentioning Vault notes in chats, YAML frontmatter properties (including `pinned: true`), spatial canvases stored as native Roam Things (`howaboua.vault.canvas`), and per-place Vault settings.
+- Opens as a full multi-space Vault from the Coding sidebar and Home, automatically listing every readable workspace (Global, Projects, Bots, Sessions), Roam Document, and project `.md`/`.markdown` file on disk alongside a force-directed graph, folder tree, tag explorer, daily notes, quick switcher (`Ctrl/Cmd+K`), and refresh button.
+- Focuses on the current place plus connected cross-space notes inside project tabs and the session or bot side pane, with a live mini graph, wikilink-aware reader, and one-click jump into Roam or the full Vault.
+- Renders wikilinks, `#Heading` and `^block-id` anchors, live `![[embed]]` transclusion, broken-link diagnostics, backlinks, unlinked mentions with one-click linking, and YAML frontmatter properties (`pinned: true`), and embeds Roam's native collaborative CRDT editor for editing Roam Documents instead of duplicating an editor or canvas.
+- Exposes graph-focused agent tools (`list`, `search`, `graph`, `diagnose`, `unlinked_mentions`, `link_mention`, `complete`, `embed`, `daily`) with `read` and `write` switches; normal CRUD and `@` mentions stay in Roam's native document and file plugins.
 - Uses Roam's semantic Elanor theme tokens everywhere, including dynamically resolved colors on the HTML5 graph canvas.

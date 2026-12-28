@@ -100,14 +100,9 @@ export function VaultRailButton({ root }: { readonly root: WorkspaceId }) {
 	);
 }
 
-const SWITCH_LABELS: Record<
-	VaultSwitch,
-	"toolRead" | "toolWrite" | "toolDelete" | "toolCanvas"
-> = {
+const SWITCH_LABELS: Record<VaultSwitch, "toolRead" | "toolWrite"> = {
 	read: "toolRead",
 	write: "toolWrite",
-	delete: "toolDelete",
-	canvas: "toolCanvas",
 };
 
 export function VaultSettings({

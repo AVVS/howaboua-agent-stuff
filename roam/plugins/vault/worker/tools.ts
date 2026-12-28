@@ -1,7 +1,8 @@
 // Compact single-tool Vault surface with {} deferred discovery and switch gating.
+// Covers graph/knowledge intelligence only; normal reading, writing, editing, and deleting
+// live in Roam's native document and file tools.
 import {
 	agentTool,
-	arr,
 	bool,
 	int,
 	obj,
@@ -18,15 +19,9 @@ import {
 	defineTool,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import {
-	CanvasEdge,
-	CanvasNode,
-	CanvasViewport,
 	type DefaultWriteScope,
-	MAX_CANVAS_EDGES,
-	MAX_CANVAS_NODES,
 	MAX_NOTE_BYTES,
 	MAX_NOTE_ID_LENGTH,
-	NotePatch,
 	VaultKind,
 	type VaultSwitch,
 	VaultWorkerApi,
@@ -37,7 +32,6 @@ export const VAULT_TOOL = agentTool(VaultKind.name, "vault");
 
 const VaultAction = oneOf(
 	"list",
-	"read",
 	"search",
 	"graph",
 	"diagnose",
@@ -45,36 +39,19 @@ const VaultAction = oneOf(
 	"link_mention",
 	"complete",
 	"embed",
-	"write",
-	"edit",
-	"append",
 	"daily",
-	"delete",
-	"canvas_list",
-	"canvas_read",
-	"canvas_save",
-	"canvas_delete",
 );
 
 const ACTION_SWITCH: Readonly<Record<string, VaultSwitch>> = {
 	list: "read",
-	read: "read",
 	search: "read",
 	graph: "read",
 	diagnose: "read",
 	unlinked_mentions: "read",
 	complete: "read",
 	embed: "read",
-	write: "write",
-	edit: "write",
-	append: "write",
 	daily: "write",
 	link_mention: "write",
-	delete: "delete",
-	canvas_list: "canvas",
-	canvas_read: "canvas",
-	canvas_save: "canvas",
-	canvas_delete: "canvas",
 };
 
 function resolveSpaceArg(
@@ -97,6 +74,30 @@ function resolveSpaceArg(
 	return defaultScope === "global" ? "" : (hereWorkspace() ?? "");
 }
 
+async function resolveNoteIdByPath<C>(
+	api: {
+		overview(
+			args: { space?: string; includeConnected?: boolean },
+			ctx: C,
+		): Promise<{ notes: readonly { id: string; path: string }[] }>;
+	},
+	ctx: C,
+	path: string,
+	space: string | undefined,
+): Promise<string | undefined> {
+	const overview = await api.overview(
+		{ ...(space !== undefined ? { space } : {}), includeConnected: false },
+		ctx,
+	);
+	const needle = path.trim().toLowerCase();
+	const found = overview.notes.find(
+		(n) =>
+			n.path.toLowerCase() === needle ||
+			n.path.toLowerCase().replace(/\.(?:md|markdown|txt)$/u, "") === needle,
+	);
+	return found?.id;
+}
+
 export function buildVaultTool(
 	disabled: ReadonlySet<string>,
 	defaultScope: DefaultWriteScope,
@@ -112,10 +113,6 @@ export function buildVaultTool(
 			path: opt(str({ max: 512 })),
 			space: opt(str({ max: 128 })),
 			include_connected: opt(bool()),
-			content: opt(str({ max: MAX_NOTE_BYTES })),
-			text: opt(str({ max: MAX_NOTE_BYTES })),
-			edits: opt(arr(NotePatch, { min: 1, max: 50 })),
-			pinned: opt(bool()),
 			query: opt(str({ max: 300 })),
 			tag: opt(str({ max: 120 })),
 			type: opt(str({ max: 120 })),
@@ -126,11 +123,6 @@ export function buildVaultTool(
 			depth: opt(int({ min: 1, max: 3 })),
 			include_ghosts: opt(bool()),
 			include_orphans: opt(bool()),
-			canvas_id: opt(str({ max: MAX_NOTE_ID_LENGTH })),
-			name: opt(str({ max: 200 })),
-			nodes: opt(arr(CanvasNode, { max: MAX_CANVAS_NODES })),
-			edges: opt(arr(CanvasEdge, { max: MAX_CANVAS_EDGES })),
-			viewport: opt(CanvasViewport),
 			mode: opt(oneOf("link", "tag")),
 			from_note_id: opt(str({ max: MAX_NOTE_ID_LENGTH })),
 			target: opt(str({ max: 512 })),
@@ -187,35 +179,12 @@ export function buildVaultTool(
 								...(n.pinned ? { pinned: true } : {}),
 								links: n.outLinkCount,
 								backlinks: n.backlinkCount,
+								...(n.source ? { source: n.source } : {}),
 							})),
 							spaces: overview.spaces,
 							tags: overview.tags.slice(0, 30),
 							types: overview.types,
-							canvases: overview.canvases.length,
 						};
-					}
-
-					case "read": {
-						if (!args.id && !args.path) {
-							throw new Error('read requires "id" or "path"');
-						}
-						const space =
-							args.space !== undefined
-								? resolveSpaceArg(
-										args.space,
-										"read",
-										hereWorkspace,
-										defaultScope,
-									)
-								: undefined;
-						return api.getNote(
-							{
-								...(args.id ? { id: args.id } : {}),
-								...(args.path ? { path: args.path } : {}),
-								...(space !== undefined ? { space } : {}),
-							},
-							ctx,
-						);
 					}
 
 					case "search": {
@@ -285,12 +254,7 @@ export function buildVaultTool(
 							.filter((n) => n.ghost)
 							.slice(0, 20)
 							.map((n) => ({ target: n.label, mentions: n.degree }));
-						return {
-							stats: data.stats,
-							hubs,
-							orphans,
-							unresolved,
-						};
+						return { stats: data.stats, hubs, orphans, unresolved };
 					}
 
 					case "diagnose": {
@@ -305,14 +269,8 @@ export function buildVaultTool(
 									)
 								: undefined;
 						if (!noteId && args.path) {
-							const loaded = await api.getNote(
-								{
-									path: args.path,
-									...(space !== undefined ? { space } : {}),
-								},
-								ctx,
-							);
-							noteId = loaded.id;
+							noteId = await resolveNoteIdByPath(api, ctx, args.path, space);
+							if (!noteId) throw new Error(`Note not found: ${args.path}`);
 						}
 						return api.diagnose(
 							{
@@ -335,14 +293,7 @@ export function buildVaultTool(
 											defaultScope,
 										)
 									: undefined;
-							const loaded = await api.getNote(
-								{
-									path: args.path,
-									...(space !== undefined ? { space } : {}),
-								},
-								ctx,
-							);
-							noteId = loaded.id;
+							noteId = await resolveNoteIdByPath(api, ctx, args.path, space);
 						}
 						if (!noteId) {
 							throw new Error('unlinked_mentions requires "id" or "path"');
@@ -417,100 +368,6 @@ export function buildVaultTool(
 						);
 					}
 
-					case "write": {
-						if (!args.path) throw new Error('write requires "path"');
-						if (args.content === undefined) {
-							throw new Error('write requires "content"');
-						}
-						const space = resolveSpaceArg(
-							args.space,
-							"write",
-							hereWorkspace,
-							defaultScope,
-						);
-						const note = await api.saveNote(
-							{
-								...(args.id ? { id: args.id } : {}),
-								space: space ?? "",
-								path: args.path,
-								content: args.content,
-								...(args.pinned !== undefined ? { pinned: args.pinned } : {}),
-							},
-							ctx,
-						);
-						return {
-							id: note.id,
-							path: note.path,
-							title: note.title,
-							space: note.space || "global",
-							spaceName: note.spaceName,
-							tags: note.tags,
-							outgoing: note.outgoing,
-							backlinks: note.backlinks.length,
-						};
-					}
-
-					case "edit": {
-						if (!args.id && !args.path) {
-							throw new Error('edit requires "id" or "path"');
-						}
-						if (!args.edits?.length) {
-							throw new Error('edit requires "edits"');
-						}
-						const space =
-							args.space !== undefined
-								? resolveSpaceArg(
-										args.space,
-										"write",
-										hereWorkspace,
-										defaultScope,
-									)
-								: undefined;
-						const note = await api.editNote(
-							{
-								...(args.id ? { id: args.id } : {}),
-								...(args.path ? { path: args.path } : {}),
-								...(space !== undefined ? { space } : {}),
-								edits: args.edits,
-							},
-							ctx,
-						);
-						return {
-							id: note.id,
-							path: note.path,
-							title: note.title,
-							outgoing: note.outgoing,
-							backlinks: note.backlinks.length,
-						};
-					}
-
-					case "append": {
-						if (!args.id && !args.path) {
-							throw new Error('append requires "id" or "path"');
-						}
-						const text = args.text ?? args.content ?? args.append;
-						if (!text) throw new Error('append requires "text"');
-						const space =
-							args.space !== undefined
-								? resolveSpaceArg(
-										args.space,
-										"write",
-										hereWorkspace,
-										defaultScope,
-									)
-								: undefined;
-						const note = await api.appendNote(
-							{
-								...(args.id ? { id: args.id } : {}),
-								...(args.path ? { path: args.path } : {}),
-								...(space !== undefined ? { space } : {}),
-								text,
-							},
-							ctx,
-						);
-						return { id: note.id, path: note.path, title: note.title };
-					}
-
 					case "daily": {
 						const space = resolveSpaceArg(
 							args.space,
@@ -529,81 +386,6 @@ export function buildVaultTool(
 						);
 					}
 
-					case "delete": {
-						if (!args.id && !args.path) {
-							throw new Error('delete requires "id" or "path"');
-						}
-						const space =
-							args.space !== undefined
-								? resolveSpaceArg(
-										args.space,
-										"write",
-										hereWorkspace,
-										defaultScope,
-									)
-								: undefined;
-						const deleted = await api.deleteNote(
-							{
-								...(args.id ? { id: args.id } : {}),
-								...(args.path ? { path: args.path } : {}),
-								...(space !== undefined ? { space } : {}),
-							},
-							ctx,
-						);
-						return { deleted };
-					}
-
-					case "canvas_list": {
-						const space =
-							args.space !== undefined
-								? resolveSpaceArg(
-										args.space,
-										"read",
-										hereWorkspace,
-										defaultScope,
-									)
-								: undefined;
-						return api.listCanvases(
-							{ ...(space !== undefined ? { space } : {}) },
-							ctx,
-						);
-					}
-
-					case "canvas_read": {
-						if (!args.canvas_id) {
-							throw new Error('canvas_read requires "canvas_id"');
-						}
-						return api.getCanvas({ id: args.canvas_id }, ctx);
-					}
-
-					case "canvas_save": {
-						if (!args.name) throw new Error('canvas_save requires "name"');
-						const space = resolveSpaceArg(
-							args.space,
-							"write",
-							hereWorkspace,
-							defaultScope,
-						);
-						return api.saveCanvas(
-							{
-								...(args.canvas_id ? { id: args.canvas_id } : {}),
-								space: space ?? "",
-								name: args.name,
-								nodes: args.nodes ?? [],
-								edges: args.edges ?? [],
-								...(args.viewport ? { viewport: args.viewport } : {}),
-							},
-							ctx,
-						);
-					}
-
-					case "canvas_delete": {
-						if (!args.canvas_id) {
-							throw new Error('canvas_delete requires "canvas_id"');
-						}
-						const deleted = await api.deleteCanvas({ id: args.canvas_id }, ctx);
-						return { deleted };
-					}
 					default: {
 						throw new Error(`Unknown action "${String(args.action)}"`);
 					}

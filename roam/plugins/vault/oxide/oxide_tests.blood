@@ -50,7 +50,7 @@ test "path normalization and relative resolution" {
     assert(oxide.stem_of_path("concepts/roam-design.md") == "roam-design")
 }
 
-test "frontmatter parse and update" {
+test "frontmatter parse" {
     let md: str = "---\ntype: Concept\ntitle: My Note\ntags: [alpha, beta]\naliases:\n  - Alias One\n  - Alias Two\nstatus: active\n---\n\n# Heading\n\nBody text with #gamma and #ff00aa.\n"
     let parsed: oxide.ParsedNote = oxide.parse_note("my-note.md", md)
     assert(parsed.has_frontmatter)
@@ -61,21 +61,6 @@ test "frontmatter parse and update" {
     assert(parsed.tags.contains("beta"))
     assert(parsed.tags.contains("gamma"))
     assert(!parsed.tags.contains("ff00aa"))
-
-    let updated: str = oxide.update_frontmatter(md, [
-        oxide.PropPair { key: "status", value: "done" },
-        oxide.PropPair { key: "owner", value: "igor" },
-    ])
-    let p2: oxide.ParsedNote = oxide.parse_note("my-note.md", updated)
-    let found_owner: bool = false
-    let i: u64 = 0
-    while i < p2.properties.len() {
-        if p2.properties[i].key == "owner" && p2.properties[i].value == "igor" {
-            found_owner = true
-        }
-        i += 1
-    }
-    assert(found_owner)
 }
 
 test "code fences and inline code skip links and tags" {
@@ -146,8 +131,10 @@ test "transclusion extracts heading section and block anchor" {
 }
 
 test "diagnostics catch unresolved note and missing heading" {
-    let notes: Vec<oxide.VaultNoteInput> = sample_notes()
-    let diags: Vec<oxide.DiagnosticItem> = oxide.diagnose_notes(notes, "n1")
+    let idx: oxide.VaultIndex = oxide.VaultIndex.new()
+    idx.sync_vault(sample_notes(), [])
+    let scope: oxide.SpaceScope = oxide.SpaceScope { restrict: false, allowed: [] }
+    let diags: Vec<oxide.DiagnosticItem> = oxide.index_diagnose(idx, scope, "n1", "", false)
     assert(diags.len() == 2)
     let has_missing_note: bool = false
     let has_missing_heading: bool = false
@@ -163,7 +150,10 @@ test "diagnostics catch unresolved note and missing heading" {
 
 test "unlinked mentions find alias and plain title without matching code" {
     let notes: Vec<oxide.VaultNoteInput> = sample_notes()
-    let mentions: Vec<oxide.UnlinkedMention> = oxide.find_unlinked_mentions(notes, "n2")
+    let idx: oxide.VaultIndex = oxide.VaultIndex.new()
+    idx.sync_vault(notes, [])
+    let scope: oxide.SpaceScope = oxide.SpaceScope { restrict: false, allowed: [] }
+    let mentions: Vec<oxide.UnlinkedMention> = oxide.index_unlinked_mentions(idx, scope, "n2")
     assert(mentions.len() == 2)
     assert(mentions[0].source_id == "n1")
     assert(mentions[0].matched_text == "Shared Brain")
@@ -181,9 +171,13 @@ test "unlinked mentions find alias and plain title without matching code" {
 }
 
 test "completions cover headings, blocks, tags, and natural daily dates" {
-    let notes: Vec<oxide.VaultNoteInput> = sample_notes()
+    let idx: oxide.VaultIndex = oxide.VaultIndex.new()
+    idx.sync_vault(sample_notes(), [])
+    let scope: oxide.SpaceScope = oxide.SpaceScope { restrict: false, allowed: [] }
 
-    let h_items: Vec<oxide.CompletionItem> = oxide.compute_completions(
+    let h_items: Vec<oxide.CompletionItem> = oxide.index_complete(
+        idx,
+        scope,
         oxide.CompleteQuery {
             query: "Roam Design#Princ",
             mode: "link",
@@ -192,13 +186,14 @@ test "completions cover headings, blocks, tags, and natural daily dates" {
             today_iso: "2026-12-28",
             daily_folder: "daily",
         },
-        notes,
     )
     assert(h_items.len() >= 1)
     assert(h_items[0].kind == "heading")
     assert(h_items[0].insert_text == "Roam Design#Principles")
 
-    let b_items: Vec<oxide.CompletionItem> = oxide.compute_completions(
+    let b_items: Vec<oxide.CompletionItem> = oxide.index_complete(
+        idx,
+        scope,
         oxide.CompleteQuery {
             query: "Roam Design#^key",
             mode: "link",
@@ -207,13 +202,14 @@ test "completions cover headings, blocks, tags, and natural daily dates" {
             today_iso: "2026-12-28",
             daily_folder: "daily",
         },
-        notes,
     )
     assert(b_items.len() == 1)
     assert(b_items[0].kind == "block")
     assert(b_items[0].insert_text == "Roam Design#^key-law")
 
-    let d_items: Vec<oxide.CompletionItem> = oxide.compute_completions(
+    let d_items: Vec<oxide.CompletionItem> = oxide.index_complete(
+        idx,
+        scope,
         oxide.CompleteQuery {
             query: "tomorrow",
             mode: "link",
@@ -222,13 +218,14 @@ test "completions cover headings, blocks, tags, and natural daily dates" {
             today_iso: "2026-12-28",
             daily_folder: "daily",
         },
-        notes,
     )
     assert(d_items.len() >= 1)
     assert(d_items[0].kind == "daily")
     assert(d_items[0].insert_text == "daily/2026-12-29|2026-12-29")
 
-    let t_items: Vec<oxide.CompletionItem> = oxide.compute_completions(
+    let t_items: Vec<oxide.CompletionItem> = oxide.index_complete(
+        idx,
+        scope,
         oxide.CompleteQuery {
             query: "arch",
             mode: "tag",
@@ -237,31 +234,22 @@ test "completions cover headings, blocks, tags, and natural daily dates" {
             today_iso: "2026-12-28",
             daily_folder: "daily",
         },
-        notes,
     )
     assert(t_items.len() == 1)
     assert(t_items[0].label == "#architecture")
 }
 
-test "wikilink rewrite preserves heading, block, and alias" {
-    let src: str = "See [[roam-design#Principles|Core]] and [[concepts/roam-design#^key-law]]."
-    let next: str = oxide.rewrite_wikilinks(src, "concepts/roam-design.md", "concepts/vault-design.md")
-    assert(next == "See [[vault-design#Principles|Core]] and [[concepts/vault-design#^key-law]].")
-
-    let with_code: str = "---\ntitle: \"[[Plan]]\"\n---\nReal [[Plan]] and inline `[[Plan]]`.\n\n```md\n[[Plan]]\n```\n"
-    let rewritten: str = oxide.rewrite_wikilinks(with_code, "plan.md", "roadmap.md")
-    assert(rewritten == "---\ntitle: \"[[Plan]]\"\n---\nReal [[roadmap]] and inline `[[Plan]]`.\n\n```md\n[[Plan]]\n```\n")
-}
-
 test "space slice graph includes connected cross-space neighbor and ghost" {
-    let notes: Vec<oxide.VaultNoteInput> = sample_notes()
+    let idx: oxide.VaultIndex = oxide.VaultIndex.new()
     let links: Vec<oxide.StoredLinkInput> = [
         oxide.StoredLinkInput { source_id: "n1", target_raw: "Roam Design", target_id: "n2", target_label: "Roam Design" },
         oxide.StoredLinkInput { source_id: "n1", target_raw: "Missing Page", target_id: "", target_label: "Missing Page" },
     ]
-    let g: oxide.GraphOut = oxide.build_graph(
-        notes,
-        links,
+    idx.sync_vault(sample_notes(), links)
+    let scope: oxide.SpaceScope = oxide.SpaceScope { restrict: false, allowed: [] }
+    let g: oxide.GraphOut = oxide.index_build_graph(
+        idx,
+        scope,
         oxide.GraphQuery {
             has_space_filter: true,
             space_filter: "bot-disca",
@@ -331,124 +319,6 @@ test "stateful VaultIndex supports incremental upsert, ACL isolation, rename, an
     let diags: Vec<oxide.DiagnosticItem> = oxide.index_diagnose(idx, open_scope, "n1", "", false)
     assert(diags.len() == 2)
 
-    // Vault-wide rename only returns affected notes
-    let _slot_ref = idx.upsert_note(oxide.VaultNoteInput {
-        id: "n_ref",
-        space: "",
-        space_name: "Global",
-        path: "refs.md",
-        title: "Refs",
-        note_type: "note",
-        tags: [],
-        aliases: [],
-        pinned: false,
-        content: "Links to [[roam-design#Principles|Core]] and [[concepts/roam-design#^key-law]].\n",
-    })
-    let rewrites: Vec<oxide.RewrittenNote> = oxide.index_rename_links(
-        idx,
-        open_scope,
-        oxide.RenameLinksQuery {
-            target_note_id: "n2",
-            old_path: "concepts/roam-design.md",
-            new_path: "concepts/vault-design.md",
-        },
-    )
-    assert(rewrites.len() == 1 && rewrites[0].note_id == "n_ref")
-    assert(rewrites[0].content.contains("[[vault-design#Principles|Core]]"))
-    assert(idx.remove_note("n_ref"))
-
-    // Rename ACL isolation & local shadowing: renaming Global `plan.md` must NOT touch
-    // an unauthorized space or a project note whose `[[plan]]` resolves to its own `plan.md`.
-    let _s1 = idx.upsert_note(oxide.VaultNoteInput {
-        id: "gp",
-        space: "",
-        space_name: "Global",
-        path: "plan.md",
-        title: "Global Plan",
-        note_type: "note",
-        tags: [],
-        aliases: [],
-        pinned: false,
-        content: "# Global Plan\n",
-    })
-    let _s2 = idx.upsert_note(oxide.VaultNoteInput {
-        id: "pp",
-        space: "proj-a",
-        space_name: "Proj A",
-        path: "plan.md",
-        title: "Local Plan",
-        note_type: "note",
-        tags: [],
-        aliases: [],
-        pinned: false,
-        content: "# Local Plan\n",
-    })
-    let _s3 = idx.upsert_note(oxide.VaultNoteInput {
-        id: "pa_ref",
-        space: "proj-a",
-        space_name: "Proj A",
-        path: "notes.md",
-        title: "Proj A Notes",
-        note_type: "note",
-        tags: [],
-        aliases: [],
-        pinned: false,
-        content: "Refers to local [[plan]].\n",
-    })
-    let _s4 = idx.upsert_note(oxide.VaultNoteInput {
-        id: "priv_ref",
-        space: "secret",
-        space_name: "Secret",
-        path: "secret.md",
-        title: "Secret Note",
-        note_type: "note",
-        tags: [],
-        aliases: [],
-        pinned: false,
-        content: "Refers to global [[plan]].\n",
-    })
-    let global_and_a: oxide.SpaceScope = oxide.SpaceScope { restrict: true, allowed: ["", "proj-a"] }
-    let plan_rewrites: Vec<oxide.RewrittenNote> = oxide.index_rename_links(
-        idx,
-        global_and_a,
-        oxide.RenameLinksQuery {
-            target_note_id: "gp",
-            old_path: "plan.md",
-            new_path: "roadmap.md",
-        },
-    )
-    assert(plan_rewrites.len() == 0)
-
-    // Code literals and frontmatter must stay untouched during indexed wikilink rewrites.
-    let _s5 = idx.upsert_note(oxide.VaultNoteInput {
-        id: "g_code",
-        space: "",
-        space_name: "Global",
-        path: "examples.md",
-        title: "Examples",
-        note_type: "note",
-        tags: [],
-        aliases: [],
-        pinned: false,
-        content: "---\ntitle: \"[[Plan]]\"\n---\nReal [[Plan]] and inline `[[Plan]]`.\n\n```md\n[[Plan]]\n```\n",
-    })
-    let code_rewrites: Vec<oxide.RewrittenNote> = oxide.index_rename_links(
-        idx,
-        global_and_a,
-        oxide.RenameLinksQuery {
-            target_note_id: "gp",
-            old_path: "plan.md",
-            new_path: "roadmap.md",
-        },
-    )
-    assert(code_rewrites.len() == 1 && code_rewrites[0].note_id == "g_code")
-    assert(code_rewrites[0].content == "---\ntitle: \"[[Plan]]\"\n---\nReal [[roadmap]] and inline `[[Plan]]`.\n\n```md\n[[Plan]]\n```\n")
-    assert(idx.remove_note("g_code"))
-    assert(idx.remove_note("gp"))
-    assert(idx.remove_note("pp"))
-    assert(idx.remove_note("pa_ref"))
-    assert(idx.remove_note("priv_ref"))
-
     // Incremental upsert updates search & completions immediately
     let _slot = idx.upsert_note(oxide.VaultNoteInput {
         id: "n4",
@@ -482,14 +352,4 @@ test "stateful VaultIndex supports incremental upsert, ACL isolation, rename, an
         kind: "wikilink",
     })
     assert(!found_after)
-}
-
-test "update_frontmatter preserves nested YAML mappings and multiline scalars" {
-    let md: str = "---\ntitle: Imported Note\n# keep comment\nmetadata:\n  nested: ok\n  owner: igor\nsummary: |\n  line one\n  line two\n---\n\n# Body\n"
-    let updated: str = oxide.update_frontmatter(md, [oxide.PropPair { key: "type", value: "concept" }])
-    assert(updated.contains("# keep comment"))
-    assert(updated.contains("metadata:\n  nested: ok\n  owner: igor"))
-    assert(updated.contains("summary: |\n  line one\n  line two"))
-    assert(updated.contains("type: concept"))
-    assert(updated.contains("# Body"))
 }

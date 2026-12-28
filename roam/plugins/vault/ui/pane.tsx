@@ -1,9 +1,13 @@
-// Focused Vault side pane inside a bot or session chat: shows this slice + connected notes & mini graph.
+// Lean Vault side pane inside a bot or session chat: slice graph, filterable list, and wikilink reader.
+// Editing opens directly in Roam's native Document or Project view.
+import type {
+	SessionId,
+	ThingId,
+	WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
 import {
-	AddIcon,
 	ArrowBackIcon,
 	CalendarMonthIcon,
-	EditIcon,
 	ErrorLine,
 	homePath,
 	inEffectOf,
@@ -12,13 +16,12 @@ import {
 	OpenInNewIcon,
 	useAction,
 	useHeld,
+	useLinks,
 	useMessages,
 	useThings,
 	useWatch,
 	useWorkspace,
-	VisibilityIcon,
 } from "@earendil-works/pi-roam/v1/web";
-import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	type NoteDetail,
@@ -74,7 +77,6 @@ export function VaultPane({ session }: { readonly session: SessionId }) {
 	const dailyFolder = useWatch(vaultSource?.dailyFolder);
 	const parentWs =
 		wsHold.kind === "ready" ? wsHold.held.data.info.parent : null;
-	// If the session belongs to a project, slice by that project; standalone bots slice by their own session.
 	const defaultSliceSpace = (parentWs ?? session) as string;
 
 	if (hold.kind === "loading") return null;
@@ -108,6 +110,7 @@ function VaultPaneInner({
 	readonly title: string;
 }) {
 	const { t } = useMessages(messages);
+	const links = useLinks();
 	const revision = useWatch(apiHeld.plain.revision) ?? 0;
 	const { overlap } = useAction(apiHeld);
 
@@ -116,26 +119,15 @@ function VaultPaneInner({
 	const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
 	const [activeNote, setActiveNote] = useState<NoteDetail | null>(null);
 	const [pendingAnchor, setPendingAnchor] = useState<string | null>(null);
-	const [editing, setEditing] = useState(false);
-	const [draft, setDraft] = useState("");
 	const [filter, setFilter] = useState("");
-	const [creatingPath, setCreatingPath] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
-	const createInputRef = useRef<HTMLInputElement | null>(null);
 	const noteBodyRef = useRef<HTMLDivElement | null>(null);
-
-	const isCreating = creatingPath !== null;
-
-	useEffect(() => {
-		if (isCreating) createInputRef.current?.focus();
-	}, [isCreating]);
 
 	const spaceArg = sliceMode === "slice" ? sliceSpace : undefined;
 
 	const clearActiveNote = () => {
 		setActiveNoteId(null);
 		setActiveNote(null);
-		setEditing(false);
 	};
 
 	useEffect(() => {
@@ -170,10 +162,7 @@ function VaultPaneInner({
 		void overlap(async (ctx) => {
 			try {
 				const loaded = await apiHeld.plain.getNote({ id: activeNoteId }, ctx);
-				if (!cancelled) {
-					setActiveNote(loaded);
-					setDraft(loaded.content);
-				}
+				if (!cancelled) setActiveNote(loaded);
 			} catch {
 				if (!cancelled) {
 					setActiveNoteId(null);
@@ -227,13 +216,13 @@ function VaultPaneInner({
 	}, []);
 
 	useEffect(() => {
-		if (!pendingAnchor || !activeNote || editing) return;
+		if (!pendingAnchor || !activeNote) return;
 		const raf = requestAnimationFrame(() => {
 			scrollToAnchor(pendingAnchor);
 			setPendingAnchor(null);
 		});
 		return () => cancelAnimationFrame(raf);
-	}, [activeNote, editing, pendingAnchor, scrollToAnchor]);
+	}, [activeNote, pendingAnchor, scrollToAnchor]);
 
 	const openOrCreate = async (raw: string, subpath?: string) => {
 		await overlap(async (ctx) => {
@@ -260,25 +249,6 @@ function VaultPaneInner({
 			);
 			setPendingAnchor(null);
 			setActiveNoteId(created.id);
-			setEditing(true);
-		});
-	};
-
-	const saveEdit = async () => {
-		if (!activeNote) return;
-		await overlap(async (ctx) => {
-			const saved = await apiHeld.plain.saveNote(
-				{
-					id: activeNote.id,
-					space: activeNote.space,
-					path: activeNote.path,
-					content: draft,
-					pinned: activeNote.pinned,
-				},
-				ctx,
-			);
-			setActiveNote(saved);
-			setEditing(false);
 		});
 	};
 
@@ -312,6 +282,28 @@ function VaultPaneInner({
 			? vaultRoute.format({ kind: "note", noteId: activeNoteId })
 			: vaultRoute.format({ kind: "graph" });
 		navigate(homePath(target, VaultApp));
+	};
+
+	const openActiveInRoam = () => {
+		if (!activeNote) return;
+		if (
+			activeNote.source !== "file" &&
+			activeNote.workspaceId &&
+			activeNote.thingId
+		) {
+			links.open({
+				kind: "thing",
+				workspace: activeNote.workspaceId as WorkspaceId,
+				thing: activeNote.thingId as ThingId,
+			});
+			return;
+		}
+		if (activeNote.workspaceId) {
+			links.open({
+				kind: "workspace",
+				workspace: activeNote.workspaceId as WorkspaceId,
+			});
+		}
 	};
 
 	return (
@@ -358,15 +350,6 @@ function VaultPaneInner({
 						<CalendarMonthIcon />
 					</button>
 					<button
-						aria-label={t("newNote")}
-						className={styles["iconBtn"]}
-						onClick={() => setCreatingPath("")}
-						title={t("newNote")}
-						type="button"
-					>
-						<AddIcon />
-					</button>
-					<button
 						aria-label={t("openFullVault")}
 						className={styles["iconBtn"]}
 						onClick={openFull}
@@ -380,34 +363,6 @@ function VaultPaneInner({
 
 			{error ? <ErrorLine text={error} /> : null}
 
-			{creatingPath !== null ? (
-				<form
-					className={styles["sideCreateForm"]}
-					onSubmit={(e) => {
-						e.preventDefault();
-						const title = creatingPath.trim();
-						if (!title) return;
-						setCreatingPath(null);
-						void openOrCreate(title);
-					}}
-				>
-					<input
-						className={styles["filterInput"]}
-						onChange={(e) => setCreatingPath(e.target.value)}
-						onKeyDown={(e) => {
-							if (e.key === "Escape") setCreatingPath(null);
-						}}
-						placeholder="New note title or path…"
-						ref={createInputRef}
-						value={creatingPath}
-					/>
-					<button className={styles["primaryBtnSmall"]} type="submit">
-						{t("create")}
-					</button>
-				</form>
-			) : null}
-
-			{/* Compact interactive slice graph */}
 			<div className={styles["sideGraphBox"]}>
 				<GraphCanvas
 					apiOverride={apiHeld}
@@ -444,76 +399,101 @@ function VaultPaneInner({
 							</span>
 						</div>
 						<button
-							aria-label={editing ? t("read") : t("edit")}
+							aria-label={
+								activeNote.source === "file"
+									? t("openProject")
+									: t("openInRoam")
+							}
 							className={styles["iconBtn"]}
-							onClick={() => {
-								if (editing) void saveEdit();
-								else setEditing(true);
-							}}
-							title={editing ? "Save & read" : t("edit")}
+							onClick={openActiveInRoam}
+							title={
+								activeNote.source === "file"
+									? t("openProject")
+									: t("openInRoam")
+							}
 							type="button"
 						>
-							{editing ? <VisibilityIcon /> : <EditIcon />}
+							<OpenInNewIcon />
 						</button>
 					</div>
 
 					<div className={styles["sideNoteBody"]} ref={noteBodyRef}>
-						{editing ? (
-							<div className={styles["sideEditorWrap"]}>
-								<textarea
-									aria-label="Edit note"
-									className={styles["sideTextarea"]}
-									onChange={(e) => setDraft(e.target.value)}
-									value={draft}
-								/>
-								<div className={styles["sideEditorActions"]}>
-									<button
-										className={styles["primaryBtnSmall"]}
-										onClick={() => void saveEdit()}
-										type="button"
-									>
-										{t("save")}
-									</button>
-									<button
-										className={styles["ghostBtnSmall"]}
-										onClick={() => {
-											setDraft(activeNote.content);
-											setEditing(false);
-										}}
-										type="button"
-									>
-										{t("cancel")}
-									</button>
-								</div>
+						<MarkdownView
+							content={activeNote.content}
+							onOpenLink={(raw, id, subpath, fromId) => {
+								if (!raw && subpath) {
+									if (fromId && fromId !== activeNote.id) {
+										setPendingAnchor(subpath);
+										setActiveNoteId(fromId);
+									} else {
+										scrollToAnchor(subpath);
+									}
+									return;
+								}
+								if (id) {
+									if (id === activeNote.id && subpath) {
+										scrollToAnchor(subpath);
+									} else {
+										setPendingAnchor(subpath?.trim() || null);
+										setActiveNoteId(id);
+									}
+									return;
+								}
+								void openOrCreate(raw, subpath);
+							}}
+							outgoing={activeNote.outgoing}
+							resolveEmbed={resolveEmbed}
+						/>
+
+						{activeNote.backlinks.length > 0 ||
+						activeNote.outgoing.length > 0 ? (
+							<div className={styles["sideLinksSummary"]}>
+								{activeNote.backlinks.length > 0 ? (
+									<div className={styles["sideLinksGroup"]}>
+										<span className={styles["sectionLabel"]}>
+											{t("backlinks")} ({activeNote.backlinks.length})
+										</span>
+										{activeNote.backlinks.slice(0, 8).map((bl, idx) => (
+											<button
+												className={styles["outgoingRow"]}
+												key={`${bl.sourceId}-${idx}`}
+												onClick={() => setActiveNoteId(bl.sourceId)}
+												type="button"
+											>
+												<span className={styles["outgoingDot"]} />
+												<span className={styles["treeLabel"]}>
+													{bl.sourceTitle}
+												</span>
+											</button>
+										))}
+									</div>
+								) : null}
+								{activeNote.outgoing.length > 0 ? (
+									<div className={styles["sideLinksGroup"]}>
+										<span className={styles["sectionLabel"]}>
+											{t("outgoingLinks")} ({activeNote.outgoing.length})
+										</span>
+										{activeNote.outgoing.slice(0, 8).map((out, idx) => (
+											<button
+												className={styles["outgoingRow"]}
+												data-unresolved={!out.resolved ? "true" : undefined}
+												key={`${out.targetRaw}-${idx}`}
+												onClick={() => {
+													if (out.targetId) setActiveNoteId(out.targetId);
+													else void openOrCreate(out.targetRaw);
+												}}
+												type="button"
+											>
+												<span className={styles["outgoingDot"]} />
+												<span className={styles["treeLabel"]}>
+													{out.targetTitle}
+												</span>
+											</button>
+										))}
+									</div>
+								) : null}
 							</div>
-						) : (
-							<MarkdownView
-								content={activeNote.content}
-								onOpenLink={(raw, id, subpath, fromId) => {
-									if (!raw && subpath) {
-										if (fromId && fromId !== activeNote.id) {
-											setPendingAnchor(subpath);
-											setActiveNoteId(fromId);
-										} else {
-											scrollToAnchor(subpath);
-										}
-										return;
-									}
-									if (id) {
-										if (id === activeNote.id && subpath) {
-											scrollToAnchor(subpath);
-										} else {
-											setPendingAnchor(subpath?.trim() || null);
-											setActiveNoteId(id);
-										}
-										return;
-									}
-									void openOrCreate(raw, subpath);
-								}}
-								outgoing={activeNote.outgoing}
-								resolveEmbed={resolveEmbed}
-							/>
-						)}
+						) : null}
 					</div>
 				</div>
 			) : (

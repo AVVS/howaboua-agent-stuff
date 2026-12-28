@@ -34,19 +34,11 @@ import {
 } from "@earendil-works/pi-roam/v1/server/files";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import {
-	type CanvasEdge,
-	type CanvasNode,
-	type CanvasViewport,
-	MAX_NOTE_BYTES,
-	type SpaceInfo,
-	VaultCanvasKind,
-} from "../contract.ts";
+import { MAX_NOTE_BYTES, type SpaceInfo } from "../contract.ts";
 import { normalizeNotePath } from "../markdown.ts";
 import { oxideParseNote } from "../oxide/bridge.ts";
 import type { RoamContext } from "../plugin.ts";
 import type { AccessChecker } from "./access.ts";
-import { DEFAULT_CANVAS_VIEWPORT } from "./canvas-kind.ts";
 import type { NoteRow } from "./links.ts";
 
 const MAX_WORKSPACES = 300;
@@ -70,19 +62,6 @@ const EXCLUDED_DIRS = [
 ] as const;
 const EXCLUDED_DIR_SET = new Set<string>(EXCLUDED_DIRS);
 
-export type CanvasRow = {
-	readonly id: string;
-	readonly thingId: ThingId;
-	readonly space: string;
-	readonly workspaceId: WorkspaceId;
-	readonly name: string;
-	readonly nodes: CanvasNode[];
-	readonly edges: CanvasEdge[];
-	readonly viewport: CanvasViewport;
-	readonly createdAt: EpochMs;
-	readonly updatedAt: EpochMs;
-};
-
 export interface DiscoveredWorkspace {
 	readonly space: string; // "" for Global (Pi root), else workspaceId
 	readonly workspaceId: WorkspaceId;
@@ -96,7 +75,6 @@ export interface DiscoveredSnapshot {
 	readonly workspaces: DiscoveredWorkspace[];
 	readonly workspaceMap: Map<string, DiscoveredWorkspace>;
 	readonly notes: NoteRow[];
-	readonly canvases: CanvasRow[];
 }
 
 export interface ProjectFileCacheEntry {
@@ -655,75 +633,6 @@ async function discoverProjectFilesInWorkspace(
 		.catch(() => []);
 }
 
-async function discoverCanvasesInWorkspace(
-	runtime: ServerRuntime,
-	access: AccessChecker,
-	ws: DiscoveredWorkspace,
-	ctx: RoamContext,
-): Promise<CanvasRow[]> {
-	return runtime.host
-		.root(async (root) => {
-			const listed = await root.get(ThingsList, {
-				workspace: ws.workspaceId,
-				kind: VaultCanvasKind.name,
-				from: "",
-			});
-			const watch = await listed.list.watch(root);
-			let rows;
-			try {
-				rows = watch.value.rows
-					.filter((r) => r.from === null && !r.hidden && r.available)
-					.map((r) => ({ thing: r.thing, name: r.name }));
-			} finally {
-				await watch.stop();
-			}
-			if (rows.length === 0) return [];
-
-			const things = await root.get(Things, {});
-			const factsList = await things
-				.factsOf({ rows: rows.map((r) => r.thing) }, root)
-				.catch(() => []);
-			const touchedByThing = new Map<string, EpochMs>();
-			for (const fact of factsList) {
-				touchedByThing.set(fact.row, fact.touchedAt);
-			}
-
-			const out: CanvasRow[] = [];
-			for (const row of rows) {
-				if (!(await access.canReadThing(ws.workspaceId, row.thing))) continue;
-				try {
-					const held = await root.get(VaultCanvasKind.contract, {
-						workspace: ws.workspaceId,
-						thing: row.thing,
-					});
-					if (!held.nodes || !held.edges || !held.viewport) continue;
-					const [nodes, edges, viewport] = await Promise.all([
-						until(held.nodes, () => true, root),
-						until(held.edges, () => true, root),
-						until(held.viewport, () => true, root),
-					]);
-					const ts = touchedByThing.get(row.thing) ?? epochNow();
-					out.push({
-						id: row.thing,
-						thingId: row.thing,
-						space: ws.space,
-						workspaceId: ws.workspaceId,
-						name: row.name || "Untitled Canvas",
-						nodes: nodes ?? [],
-						edges: edges ?? [],
-						viewport: viewport ?? DEFAULT_CANVAS_VIEWPORT,
-						createdAt: ts,
-						updatedAt: ts,
-					});
-				} catch {
-					// Skip unreadable canvases.
-				}
-			}
-			return out;
-		}, ctx)
-		.catch(() => []);
-}
-
 export async function discoverSnapshot(
 	runtime: ServerRuntime,
 	keep: MachineKeep,
@@ -737,13 +646,12 @@ export async function discoverSnapshot(
 
 	// Cap concurrency gently across workspaces.
 	const notes: NoteRow[] = [];
-	const canvases: CanvasRow[] = [];
 	const BATCH = 6;
 	for (let i = 0; i < workspaces.length; i += BATCH) {
 		const slice = workspaces.slice(i, i + BATCH);
 		const results = await Promise.all(
 			slice.map(async (ws) => {
-				const [docs, files, wsCanvases] = await Promise.all([
+				const [docs, files] = await Promise.all([
 					discoverDocumentsInWorkspace(runtime, access, ws, ctx),
 					discoverProjectFilesInWorkspace(
 						runtime,
@@ -753,21 +661,18 @@ export async function discoverSnapshot(
 						fileCache,
 						ctx,
 					),
-					discoverCanvasesInWorkspace(runtime, access, ws, ctx),
 				]);
-				return { docs, files, wsCanvases };
+				return { docs, files };
 			}),
 		);
 		for (const res of results) {
 			notes.push(...res.docs, ...res.files);
-			canvases.push(...res.wsCanvases);
 		}
 	}
 
 	notes.sort((a, b) => Number(b.updatedAt) - Number(a.updatedAt));
-	canvases.sort((a, b) => Number(b.updatedAt) - Number(a.updatedAt));
 
-	return { piId, workspaces, workspaceMap, notes, canvases };
+	return { piId, workspaces, workspaceMap, notes };
 }
 
 export async function getPiWorkspaceId(
@@ -881,56 +786,6 @@ export async function writeDocumentNote(
 	};
 }
 
-export async function renameDocumentNote(
-	runtime: ServerRuntime,
-	access: AccessChecker,
-	note: NoteRow,
-	nextPath: string,
-	ctx: RoamContext,
-): Promise<NoteRow> {
-	if (!note.thingId) throw invalid("args", "Invalid document note");
-	if (!(await access.canWriteThing(note.workspaceId, note.thingId))) {
-		throw invalid("args", "You do not have permission to rename this document");
-	}
-	const nextName = documentNameFromPath(nextPath);
-	await runtime.host.root(async (root) => {
-		const things = await root.get(Things, {});
-		await things.rename({ thing: note.thingId!, name: nextName }, root);
-	}, ctx);
-	const now = epochNow();
-	const meta = parseNoteMeta(nextPath, note.content);
-	return {
-		...note,
-		path: nextPath,
-		spacePath: spacePathKey(note.space, nextPath),
-		title: meta.title,
-		description: meta.description,
-		noteType: meta.noteType,
-		tagsJson: meta.tagsJson,
-		aliasesJson: meta.aliasesJson,
-		propertiesJson: meta.propertiesJson,
-		pinned: meta.pinned,
-		updatedBy: access.authorLabel(),
-		updatedAt: now,
-	};
-}
-
-export async function deleteDocumentNote(
-	runtime: ServerRuntime,
-	access: AccessChecker,
-	note: NoteRow,
-	ctx: RoamContext,
-): Promise<void> {
-	if (!note.thingId) throw invalid("args", "Invalid document note");
-	if (!(await access.canDeleteThing(note.workspaceId, note.thingId))) {
-		throw invalid("args", "You do not have permission to delete this document");
-	}
-	await runtime.host.root(async (root) => {
-		const things = await root.get(Things, {});
-		await things.remove({ thing: note.thingId! }, root);
-	}, ctx);
-}
-
 export async function writeProjectFile(
 	runtime: ServerRuntime,
 	keep: MachineKeep,
@@ -1030,225 +885,4 @@ export async function writeProjectFile(
 		createdAt: ts,
 		updatedAt: ts,
 	};
-}
-
-export async function renameProjectFile(
-	runtime: ServerRuntime,
-	keep: MachineKeep,
-	access: AccessChecker,
-	note: NoteRow,
-	nextRelPathRaw: string,
-	fileCache: Map<string, ProjectFileCacheEntry>,
-	ctx: RoamContext,
-): Promise<NoteRow> {
-	const nextRelPath = normalizeProjectRelPath(nextRelPathRaw);
-	const machine = note.machine;
-	const projectRoot = note.projectRoot;
-	if (!machine || !projectRoot) {
-		throw invalid("args", "Project file metadata is missing");
-	}
-	if (!(await access.canWriteProjectFiles(note.workspaceId, machine))) {
-		throw invalid(
-			"args",
-			"You do not have permission to rename files in this project",
-		);
-	}
-
-	const { mtimeMs, size } = await runtime.host.root(async (root) => {
-		const things = await root.get(Things, {});
-		const host = await reachMachine(
-			things,
-			keep,
-			note.workspaceId,
-			machine,
-			root,
-		);
-		if (!host) throw invalid("args", "Project machine is unreachable");
-		const src = await ensurePathContained(host, projectRoot, note.path, root);
-		const dst = await ensurePathContained(host, projectRoot, nextRelPath, root);
-		if (src !== dst) {
-			const exists = await host.env.exists(dst, root);
-			if (exists.ok && exists.value) {
-				throw invalid("args", `A file already exists at ${nextRelPath}`);
-			}
-			const parent = parentDirOf(dst);
-			if (parent && parent !== projectRoot) {
-				await host.env.createDir(parent, { recursive: true }, root);
-			}
-			const mv = await host.env.renameFile(src, dst, root);
-			if (!mv.ok) {
-				throw invalid("args", mv.error.message || "Could not rename file");
-			}
-		}
-		const info = await host.env.fileInfo(dst, root);
-		return {
-			mtimeMs: info.ok ? info.value.mtimeMs : Date.now(),
-			size: info.ok ? info.value.size : Buffer.byteLength(note.content, "utf8"),
-		};
-	}, ctx);
-
-	fileCache.delete(`${note.workspaceId}\t${note.path}`);
-	const meta = parseNoteMeta(nextRelPath, note.content);
-	fileCache.set(`${note.workspaceId}\t${nextRelPath}`, {
-		mtimeMs,
-		size,
-		content: note.content,
-		meta,
-	});
-	const ts = Math.round(mtimeMs) as EpochMs;
-	return {
-		...note,
-		id: fileNoteId(note.workspaceId, nextRelPath),
-		path: nextRelPath,
-		spacePath: spacePathKey(note.space, nextRelPath),
-		title: meta.title,
-		description: meta.description,
-		noteType: meta.noteType,
-		tagsJson: meta.tagsJson,
-		aliasesJson: meta.aliasesJson,
-		propertiesJson: meta.propertiesJson,
-		pinned: meta.pinned,
-		updatedBy: access.authorLabel(),
-		updatedAt: ts,
-	};
-}
-
-export async function deleteProjectFile(
-	runtime: ServerRuntime,
-	keep: MachineKeep,
-	access: AccessChecker,
-	note: NoteRow,
-	fileCache: Map<string, ProjectFileCacheEntry>,
-	ctx: RoamContext,
-): Promise<void> {
-	const machine = note.machine;
-	const projectRoot = note.projectRoot;
-	if (!machine || !projectRoot) {
-		throw invalid("args", "Project file metadata is missing");
-	}
-	if (!(await access.canWriteProjectFiles(note.workspaceId, machine))) {
-		throw invalid(
-			"args",
-			"You do not have permission to delete files in this project",
-		);
-	}
-	await runtime.host.root(async (root) => {
-		const things = await root.get(Things, {});
-		const host = await reachMachine(
-			things,
-			keep,
-			note.workspaceId,
-			machine,
-			root,
-		);
-		if (!host) throw invalid("args", "Project machine is unreachable");
-		const target = await ensurePathContained(
-			host,
-			projectRoot,
-			note.path,
-			root,
-		);
-		const rm = await host.env.remove(target, { force: true }, root);
-		if (!rm.ok) {
-			throw invalid("args", rm.error.message || "Could not delete file");
-		}
-	}, ctx);
-	fileCache.delete(`${note.workspaceId}\t${note.path}`);
-}
-
-export async function createCanvasThing(
-	runtime: ServerRuntime,
-	access: AccessChecker,
-	workspaceId: WorkspaceId,
-	space: string,
-	name: string,
-	nodes: CanvasNode[],
-	edges: CanvasEdge[],
-	viewport: CanvasViewport,
-	ctx: RoamContext,
-): Promise<CanvasRow> {
-	if (!(await access.canMakeInWorkspace(workspaceId))) {
-		throw invalid("args", "You do not have permission to create canvases here");
-	}
-	const cleanName = name.trim().slice(0, ROAM_NAME_MAX) || "Untitled Canvas";
-	const created = await runtime.host.root(async (root) => {
-		const things = await root.get(Things, {});
-		return makeThing(
-			things,
-			VaultCanvasKind,
-			{
-				workspace: workspaceId,
-				name: cleanName,
-				input: { nodes, edges, viewport },
-				by: access.sourceOfCaller(),
-			},
-			root,
-		);
-	}, ctx);
-	const now = epochNow();
-	return {
-		id: created.thing,
-		thingId: created.thing,
-		space,
-		workspaceId,
-		name: cleanName,
-		nodes,
-		edges,
-		viewport,
-		createdAt: now,
-		updatedAt: now,
-	};
-}
-
-export async function saveCanvasThing(
-	runtime: ServerRuntime,
-	access: AccessChecker,
-	existing: CanvasRow,
-	name: string,
-	nodes: CanvasNode[],
-	edges: CanvasEdge[],
-	viewport: CanvasViewport,
-	ctx: RoamContext,
-): Promise<CanvasRow> {
-	if (!(await access.canWriteThing(existing.workspaceId, existing.thingId))) {
-		throw invalid("args", "You do not have permission to edit this canvas");
-	}
-	const cleanName = name.trim().slice(0, ROAM_NAME_MAX) || "Untitled Canvas";
-	await runtime.host.root(async (root) => {
-		const held = await root.get(VaultCanvasKind.contract, {
-			workspace: existing.workspaceId,
-			thing: existing.thingId,
-		});
-		if (!held.save) {
-			throw invalid("args", "Canvas cannot be saved");
-		}
-		await held.save({ nodes, edges, viewport }, root);
-		if (cleanName !== existing.name) {
-			const things = await root.get(Things, {});
-			await things.rename({ thing: existing.thingId, name: cleanName }, root);
-		}
-	}, ctx);
-	return {
-		...existing,
-		name: cleanName,
-		nodes,
-		edges,
-		viewport,
-		updatedAt: epochNow(),
-	};
-}
-
-export async function deleteCanvasThing(
-	runtime: ServerRuntime,
-	access: AccessChecker,
-	existing: CanvasRow,
-	ctx: RoamContext,
-): Promise<void> {
-	if (!(await access.canDeleteThing(existing.workspaceId, existing.thingId))) {
-		throw invalid("args", "You do not have permission to delete this canvas");
-	}
-	await runtime.host.root(async (root) => {
-		const things = await root.get(Things, {});
-		await things.remove({ thing: existing.thingId }, root);
-	}, ctx);
 }

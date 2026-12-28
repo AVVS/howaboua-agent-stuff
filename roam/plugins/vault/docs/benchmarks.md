@@ -5,7 +5,7 @@ Vault ships its own Markdown Oxide engine written in Blood (`oxide/`) and compil
 ## Test setup
 
 - **Baseline:** upstream Rust [`markdown-oxide`](https://github.com/Feel-ix-343/markdown-oxide) v0.26.0 built with `cargo build --release` (`7.95 MB` native Linux ELF), driven over stdio JSON-RPC LSP with a warm workspace index.
-- **Candidate:** Roam Vault's Blood-compiled `oxide.wasm` (`651 KB`, `--opt 3`, zero WASM imports) driven through `OxideVaultIndex` (`oxide/bridge.ts`) with reusable scratch memory buffers and numeric op dispatch.
+- **Candidate:** Roam Vault's Blood-compiled `oxide.wasm` (`529 KB` after removing unused stateless ops and rename helpers; `651 KB` at benchmark time, `--opt 3`, zero WASM imports) driven through `OxideVaultIndex` (`oxide/bridge.ts`) with reusable scratch memory buffers and numeric op dispatch.
 - **Workload:** synthetic Obsidian-style vaults of 500 and 2,000 Markdown notes across 8 folders and 4 spaces, each containing YAML frontmatter, tags, aliases, headings, `^block-id` anchors, wikilinks, heading links, fenced code blocks, and periodic unresolved links.
 - **Measurements:** median and p95 wall-clock latency in the same Linux environment after warmup iterations.
 

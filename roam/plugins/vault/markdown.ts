@@ -337,28 +337,6 @@ export function extractHeadings(content: string): ExtractedHeading[] {
 	return headings;
 }
 
-export function applyNoteEdits(
-	content: string,
-	edits: readonly { readonly old: string; readonly new: string }[],
-): string {
-	let next = content;
-	for (let i = 0; i < edits.length; i++) {
-		const { old: target, new: replacement } = edits[i]!;
-		const first = next.indexOf(target);
-		if (first < 0) {
-			throw new Error(`Edit #${i + 1}: target text not found in note`);
-		}
-		if (next.indexOf(target, first + 1) >= 0) {
-			throw new Error(
-				`Edit #${i + 1}: target text matches multiple places; include more surrounding context`,
-			);
-		}
-		next =
-			next.slice(0, first) + replacement + next.slice(first + target.length);
-	}
-	return next;
-}
-
 export function defaultDailyTemplate(date: string): string {
 	return [
 		"---",

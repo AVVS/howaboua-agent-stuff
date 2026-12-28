@@ -55,7 +55,6 @@ const IDX_UNLINKED_MENTIONS = 110;
 const IDX_BUILD_LINKS_BATCH = 111;
 const IDX_BUILD_GRAPH = 112;
 const IDX_EXTRACT_EMBED = 113;
-const IDX_RENAME_LINKS = 114;
 const IDX_SEARCH = 115;
 
 export interface OxidePropPair {
@@ -207,11 +206,6 @@ export interface OxideIndexEmbedOut {
 	readonly path: string;
 	readonly space_name: string;
 	readonly markdown: string;
-}
-
-export interface OxideRewrittenNote {
-	readonly note_id: string;
-	readonly content: string;
 }
 
 export interface OxideSearchHit {
@@ -562,21 +556,6 @@ export class OxideVaultIndex {
 			subpath: opts.subpath,
 			subpath_kind: opts.subpathKind,
 		});
-	}
-
-	renameLinks(
-		targetNoteId: string,
-		oldPath: string,
-		newPath: string,
-		scope: OxideSpaceScope = UNRESTRICTED_SCOPE,
-	): OxideRewrittenNote[] {
-		return this.call<{ rewritten: OxideRewrittenNote[] }>(IDX_RENAME_LINKS, {
-			restrict_spaces: scope.restrictSpaces,
-			allowed_spaces: scope.allowedSpaces,
-			target_note_id: targetNoteId,
-			old_path: oldPath,
-			new_path: newPath,
-		}).rewritten;
 	}
 
 	search(opts: {

@@ -10,7 +10,6 @@ import {
 import { VaultApi, VaultWorkerApi } from "./contract.ts";
 import { vaultPlugin } from "./plugin.ts";
 import { VaultBridge } from "./registries.ts";
-import { serveVaultCanvasKind } from "./server/canvas-kind.ts";
 import { serveVaultKind } from "./server/kind.ts";
 import {
 	serveVaultService,
@@ -52,7 +51,6 @@ export default defineFacet((host, _self) => {
 	});
 
 	serveVaultKind(host);
-	serveVaultCanvasKind(host);
 	serveVaultService(host, {
 		onReady: (ready) => {
 			service = ready;
@@ -107,10 +105,6 @@ export default defineFacet((host, _self) => {
 				getNoteByPath: ({ space, path }, ctx) =>
 					requireService().getNoteByPath(caller, space, path, ctx),
 				saveNote: (input, ctx) => requireService().saveNote(caller, input, ctx),
-				renameNote: (args, ctx) =>
-					requireService().renameNote(caller, args, ctx),
-				deleteNote: ({ id }, ctx) =>
-					requireService().deleteNote(caller, { id }, ctx),
 				togglePin: ({ id, pinned }, ctx) =>
 					requireService().togglePin(caller, id, pinned, ctx),
 				openDaily: (args, ctx) => requireService().openDaily(caller, args, ctx),
@@ -118,19 +112,6 @@ export default defineFacet((host, _self) => {
 					hits: await requireService().search(caller, args, ctx),
 				}),
 				graph: (args, ctx) => requireService().graph(caller, args, ctx),
-				listCanvases: async ({ space }, ctx) => ({
-					canvases: await requireService().listCanvases(caller, space, ctx),
-				}),
-				getCanvas: ({ id }, ctx) => requireService().getCanvas(caller, id, ctx),
-				saveCanvas: (input, ctx) =>
-					requireService().saveCanvas(caller, input, ctx),
-				deleteCanvas: ({ id }, ctx) =>
-					requireService().deleteCanvas(caller, id, ctx),
-				importNotes: (args, ctx) =>
-					requireService().importNotes(caller, args, ctx),
-				exportNotes: async ({ space }, ctx) => ({
-					notes: await requireService().exportNotes(caller, space, ctx),
-				}),
 				resolveTarget: (args, ctx) =>
 					requireService().resolveTarget(caller, args, ctx),
 				diagnose: async (args, ctx) => ({
@@ -145,9 +126,6 @@ export default defineFacet((host, _self) => {
 				}),
 				linkMention: (args, ctx) =>
 					requireService().linkMention(caller, args, ctx),
-				complete: async (args, ctx) => ({
-					items: await requireService().complete(caller, args, ctx),
-				}),
 				embed: (args, ctx) => requireService().embed(caller, args, ctx),
 			};
 		},
@@ -170,29 +148,12 @@ export default defineFacet((host, _self) => {
 			object.get(VaultServiceHost, {});
 			const caller = { kind: "session" as const, session };
 			return {
-				checkNote: ({ id }, ctx) => requireService().checkNote(caller, id, ctx),
 				overview: (args, ctx) => requireService().overview(caller, args, ctx),
-				getNote: (args, ctx) => requireService().getNote(caller, args, ctx),
-				saveNote: (input, ctx) => requireService().saveNote(caller, input, ctx),
-				editNote: ({ edits, ...ref }, ctx) =>
-					requireService().editNote(caller, ref, edits, ctx),
-				appendNote: ({ text, ...ref }, ctx) =>
-					requireService().appendNote(caller, ref, text, ctx),
-				deleteNote: (args, ctx) =>
-					requireService().deleteNote(caller, args, ctx),
 				openDaily: (args, ctx) => requireService().openDaily(caller, args, ctx),
 				search: async (args, ctx) => ({
 					hits: await requireService().search(caller, args, ctx),
 				}),
 				graph: (args, ctx) => requireService().graph(caller, args, ctx),
-				listCanvases: async ({ space }, ctx) => ({
-					canvases: await requireService().listCanvases(caller, space, ctx),
-				}),
-				getCanvas: ({ id }, ctx) => requireService().getCanvas(caller, id, ctx),
-				saveCanvas: (input, ctx) =>
-					requireService().saveCanvas(caller, input, ctx),
-				deleteCanvas: ({ id }, ctx) =>
-					requireService().deleteCanvas(caller, id, ctx),
 				diagnose: async (args, ctx) => ({
 					diagnostics: await requireService().diagnose(caller, args, ctx),
 				}),

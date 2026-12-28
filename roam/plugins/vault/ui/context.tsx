@@ -1,4 +1,3 @@
-import type { Static } from "@earendil-works/pi-roam/v1";
 import { type Held, useAction, useWatch } from "@earendil-works/pi-roam/v1/web";
 import {
 	createContext,
@@ -10,13 +9,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import type {
-	NoteDetail,
-	OverviewResult,
-	SaveCanvasInput,
-	SaveNoteInput,
-	VaultApi,
-} from "../contract.ts";
+import type { NoteDetail, OverviewResult, VaultApi } from "../contract.ts";
 import type { VaultRoute } from "./route.ts";
 
 export const VAULT_READ = ["revision"] as const;
@@ -50,8 +43,6 @@ export interface VaultContextValue {
 	readonly openNote: (noteId: string, anchor?: string) => void;
 	readonly pendingAnchor: string | null;
 	readonly consumePendingAnchor: () => void;
-	readonly flushSaveNote: (payload: Static<typeof SaveNoteInput>) => void;
-	readonly flushSaveCanvas: (payload: Static<typeof SaveCanvasInput>) => void;
 	readonly openOrCreateLink: (
 		targetRaw: string,
 		fromNote?: { id: string; space: string },
@@ -60,7 +51,6 @@ export interface VaultContextValue {
 	readonly openTodayDaily: (spaceOverride?: string) => Promise<void>;
 	readonly openQuickSwitcher: () => void;
 	readonly openNewNoteModal: (req?: NewNoteRequest) => void;
-	readonly openImportExport: () => void;
 	readonly defaultWriteSpace: string;
 	readonly dailyFolder: string | undefined;
 }
@@ -82,7 +72,6 @@ export function VaultProvider({
 	dailyFolder,
 	onOpenQuickSwitcher,
 	onOpenNewNote,
-	onOpenImportExport,
 	children,
 }: {
 	readonly apiHeld: VaultApiHeld;
@@ -93,7 +82,6 @@ export function VaultProvider({
 	readonly dailyFolder?: string;
 	readonly onOpenQuickSwitcher: () => void;
 	readonly onOpenNewNote: (req?: NewNoteRequest) => void;
-	readonly onOpenImportExport: () => void;
 	readonly children: ReactNode;
 }) {
 	const revision = useWatch(apiHeld.plain.revision) ?? 0;
@@ -166,34 +154,6 @@ export function VaultProvider({
 	const consumePendingAnchor = useCallback(() => {
 		setPendingAnchor(null);
 	}, []);
-
-	// Fire-and-forget save executed in VaultProvider's scope so edits survive NoteView unmount.
-	const flushSaveNote = useCallback(
-		(payload: Static<typeof SaveNoteInput>) => {
-			void overlap(async (ctx) => {
-				try {
-					await apiHeld.plain.saveNote(payload, ctx);
-				} catch {
-					// If the background flush fails, the next revision keeps the stored copy intact.
-				}
-			});
-		},
-		[apiHeld, overlap],
-	);
-
-	// Fire-and-forget save executed in VaultProvider's scope so edits survive CanvasBoardView unmount.
-	const flushSaveCanvas = useCallback(
-		(payload: Static<typeof SaveCanvasInput>) => {
-			void overlap(async (ctx) => {
-				try {
-					await apiHeld.plain.saveCanvas(payload, ctx);
-				} catch {
-					// If the background flush fails, the next revision keeps the stored copy intact.
-				}
-			});
-		},
-		[apiHeld, overlap],
-	);
 
 	const openOrCreateLink = useCallback(
 		async (
@@ -283,13 +243,10 @@ export function VaultProvider({
 			openNote,
 			pendingAnchor,
 			consumePendingAnchor,
-			flushSaveNote,
-			flushSaveCanvas,
 			openOrCreateLink,
 			openTodayDaily,
 			openQuickSwitcher: onOpenQuickSwitcher,
 			openNewNoteModal: onOpenNewNote,
-			openImportExport: onOpenImportExport,
 			defaultWriteSpace,
 			dailyFolder,
 		}),
@@ -298,12 +255,9 @@ export function VaultProvider({
 			consumePendingAnchor,
 			dailyFolder,
 			defaultWriteSpace,
-			flushSaveCanvas,
-			flushSaveNote,
 			go,
 			includeConnected,
 			loadingOverview,
-			onOpenImportExport,
 			onOpenNewNote,
 			onOpenQuickSwitcher,
 			openNote,

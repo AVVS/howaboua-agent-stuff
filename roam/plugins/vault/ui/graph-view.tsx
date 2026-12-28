@@ -6,7 +6,6 @@ import {
 	LanIcon,
 	RefreshIcon,
 	SettingsIcon,
-	UploadFileIcon,
 	useAction,
 } from "@earendil-works/pi-roam/v1/web";
 import {
@@ -851,14 +850,6 @@ export function GraphCanvas({
 							>
 								<CalendarMonthIcon />
 								<span>Today&apos;s daily note</span>
-							</button>
-							<button
-								className={styles["secondaryBtn"]}
-								onClick={vaultCtx.openImportExport}
-								type="button"
-							>
-								<UploadFileIcon />
-								<span>Import Markdown</span>
 							</button>
 						</div>
 					) : null}

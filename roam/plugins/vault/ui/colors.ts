@@ -1,6 +1,5 @@
-// Theme-native Elanor semantic color tokens for graph nodes, notes, and canvases.
+// Theme-native Elanor semantic color tokens for graph nodes and notes.
 // Zero hardcoded hex colors: respects every Roam theme (light, dark, and custom).
-import type { CanvasColor } from "../contract.ts";
 
 const PALETTE = [
 	"var(--semantic-color-text-link)",
@@ -74,43 +73,3 @@ export function resolveCssColor(
 	if (fallback) return resolveCssColor(computed, fallback);
 	return "currentColor";
 }
-
-export const CANVAS_CARD_COLORS: Readonly<
-	Record<CanvasColor, { border: string; tint: string; dot: string }>
-> = {
-	default: {
-		border: "var(--semantic-color-border-primary)",
-		tint: "var(--semantic-color-background-surface)",
-		dot: "var(--semantic-color-icon-secondary)",
-	},
-	blue: {
-		border: "var(--semantic-color-border-information)",
-		tint: "var(--semantic-color-background-fill-secondary-information)",
-		dot: "var(--semantic-color-text-information)",
-	},
-	green: {
-		border: "var(--semantic-color-border-positive)",
-		tint: "var(--semantic-color-background-fill-secondary-positive)",
-		dot: "var(--semantic-color-text-positive)",
-	},
-	amber: {
-		border: "var(--semantic-color-border-warning)",
-		tint: "var(--semantic-color-background-fill-secondary-warning)",
-		dot: "var(--semantic-color-text-on-secondary-fill-warning)",
-	},
-	coral: {
-		border: "var(--semantic-color-border-negative)",
-		tint: "var(--semantic-color-background-fill-secondary-negative)",
-		dot: "var(--semantic-color-text-negative)",
-	},
-	violet: {
-		border: "var(--semantic-color-border-primary)",
-		tint: "var(--semantic-color-background-fill-selected)",
-		dot: "var(--semantic-color-text-link)",
-	},
-	teal: {
-		border: "var(--semantic-color-border-information)",
-		tint: "var(--semantic-color-background-fill-secondary)",
-		dot: "var(--semantic-color-text-message-sender-3)",
-	},
-};

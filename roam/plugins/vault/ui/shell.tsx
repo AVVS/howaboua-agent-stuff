@@ -1,5 +1,6 @@
-// Main Obsidian-style Vault shell used by the standalone App, Coding sidebar Thing view, and Workspace tab.
+// Lean Roam-native Vault shell used by the standalone App, Coding sidebar Thing view, and Workspace tab.
 import { Tooltip } from "@earendil-works/elanor-react";
+import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	type AppProps,
 	CalendarMonthIcon,
@@ -7,12 +8,10 @@ import {
 	FolderOpenIcon,
 	inEffectOf,
 	LanIcon,
-	LayersIcon,
 	NotAvailable,
 	SearchIcon,
 	Settings,
 	type ThingViewProps,
-	UploadFileIcon,
 	useHeld,
 	useMessages,
 	useThings,
@@ -20,11 +19,9 @@ import {
 	type ViewRoute,
 	type WorkspaceViewProps,
 } from "@earendil-works/pi-roam/v1/web";
-import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { useEffect, useState } from "react";
 import { VaultApi, VaultKind } from "../contract.ts";
 import { messages } from "../messages.ts";
-import { CanvasBoardView, CanvasGalleryView } from "./canvas-view.tsx";
 import {
 	type NewNoteRequest,
 	useVault,
@@ -33,11 +30,7 @@ import {
 } from "./context.tsx";
 import { VaultExplorer } from "./explorer.tsx";
 import { GraphCanvas } from "./graph-view.tsx";
-import {
-	ImportExportModal,
-	NewNoteModal,
-	QuickSwitcherModal,
-} from "./modals.tsx";
+import { NewNoteModal, QuickSwitcherModal } from "./modals.tsx";
 import { NoteView } from "./note-view.tsx";
 import { SETTINGS_ROUTE, type VaultRoute } from "./route.ts";
 import styles from "./vault.module.css";
@@ -54,10 +47,6 @@ function VaultStage({ route }: { readonly route: VaultRoute }) {
 			);
 		case "note":
 			return <NoteView key={route.noteId} noteId={route.noteId} />;
-		case "canvases":
-			return <CanvasGalleryView />;
-		case "canvas":
-			return <CanvasBoardView key={route.canvasId} canvasId={route.canvasId} />;
 		case "settings":
 			return null;
 	}
@@ -65,11 +54,9 @@ function VaultStage({ route }: { readonly route: VaultRoute }) {
 
 function VaultShellBody({ route }: { readonly route: VaultRoute }) {
 	const { t } = useMessages(messages);
-	const { go, openTodayDaily, openQuickSwitcher, openImportExport } =
-		useVault();
+	const { go, openTodayDaily, openQuickSwitcher } = useVault();
 	const [explorerOpen, setExplorerOpen] = useState(true);
 
-	// Cmd/Ctrl+K or Cmd/Ctrl+O opens Quick Switcher
 	useEffect(() => {
 		const onKeyDown = (e: KeyboardEvent) => {
 			if (
@@ -86,7 +73,6 @@ function VaultShellBody({ route }: { readonly route: VaultRoute }) {
 
 	return (
 		<div className={styles["vaultShell"]}>
-			{/* Left Obsidian-style activity ribbon */}
 			<nav aria-label="Vault navigation" className={styles["ribbon"]}>
 				<button
 					aria-label={t("explorer")}
@@ -110,20 +96,6 @@ function VaultShellBody({ route }: { readonly route: VaultRoute }) {
 					<LanIcon />
 				</button>
 				<button
-					aria-label={t("canvas")}
-					className={styles["ribbonBtn"]}
-					data-active={
-						route.kind === "canvases" || route.kind === "canvas"
-							? "true"
-							: undefined
-					}
-					onClick={() => go({ kind: "canvases" })}
-					title={t("canvas")}
-					type="button"
-				>
-					<LayersIcon />
-				</button>
-				<button
 					aria-label={t("dailyNote")}
 					className={styles["ribbonBtn"]}
 					onClick={() => void openTodayDaily()}
@@ -140,16 +112,6 @@ function VaultShellBody({ route }: { readonly route: VaultRoute }) {
 					type="button"
 				>
 					<SearchIcon />
-				</button>
-				<div className={styles["ribbonSpacer"]} />
-				<button
-					aria-label={t("importExport")}
-					className={styles["ribbonBtn"]}
-					onClick={openImportExport}
-					title={t("importExport")}
-					type="button"
-				>
-					<UploadFileIcon />
 				</button>
 			</nav>
 
@@ -203,7 +165,6 @@ function VaultExperience({
 	const hold = useHeld(VaultApi, {}, VAULT_READ);
 	const [switcherOpen, setSwitcherOpen] = useState(false);
 	const [newNoteReq, setNewNoteReq] = useState<NewNoteRequest | null>(null);
-	const [ioOpen, setIoOpen] = useState(false);
 
 	switch (hold.kind) {
 		case "loading":
@@ -229,7 +190,6 @@ function VaultExperience({
 						go={route.go}
 						{...(initialSpace !== undefined ? { initialSpace } : {})}
 						key={initialSpace ?? "__all"}
-						onOpenImportExport={() => setIoOpen(true)}
 						onOpenNewNote={(req) => setNewNoteReq(req ?? {})}
 						onOpenQuickSwitcher={() => setSwitcherOpen(true)}
 						replace={route.replace}
@@ -244,7 +204,6 @@ function VaultExperience({
 							onClose={() => setNewNoteReq(null)}
 							request={newNoteReq}
 						/>
-						<ImportExportModal onClose={() => setIoOpen(false)} open={ioOpen} />
 					</VaultProvider>
 				</Tooltip.Provider>
 			);

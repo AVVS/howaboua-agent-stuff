@@ -173,18 +173,6 @@ export class AccessChecker {
 		return ticks.includes("make");
 	}
 
-	async canDeleteThing(
-		workspace: WorkspaceId,
-		thing: ThingId,
-	): Promise<boolean> {
-		if (this.caller.kind === "server") return true;
-		const [docTicks, wsTicks] = await Promise.all([
-			this.thingTicks(workspace, thing),
-			this.thingTicks(workspace, workspace),
-		]);
-		return docTicks.includes("write") || wsTicks.includes("move");
-	}
-
 	async projectFileAccess(
 		workspace: WorkspaceId,
 		machine: MachineId,

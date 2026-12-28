@@ -3,8 +3,6 @@ import type { RouteShape } from "@earendil-works/pi-roam/v1/web";
 export type VaultRoute =
 	| { readonly kind: "graph" }
 	| { readonly kind: "note"; readonly noteId: string }
-	| { readonly kind: "canvases" }
-	| { readonly kind: "canvas"; readonly canvasId: string }
 	| { readonly kind: "settings" };
 
 const GRAPH_ROUTE: VaultRoute = { kind: "graph" };
@@ -30,20 +28,12 @@ export const vaultRoute: RouteShape<VaultRoute> = {
 		switch (head) {
 			case "~graph":
 				return { value: GRAPH_ROUTE, inner: segments.slice(1) };
-			case "~canvases":
-				return { value: { kind: "canvases" }, inner: segments.slice(1) };
 			case "~settings":
 				return { value: SETTINGS_ROUTE, inner: segments.slice(1) };
 			case "~note": {
 				const noteId = second ? safeDecode(second) : undefined;
 				return noteId
 					? { value: { kind: "note", noteId }, inner: rest }
-					: undefined;
-			}
-			case "~canvas": {
-				const canvasId = second ? safeDecode(second) : undefined;
-				return canvasId
-					? { value: { kind: "canvas", canvasId }, inner: rest }
 					: undefined;
 			}
 			default:
@@ -54,14 +44,10 @@ export const vaultRoute: RouteShape<VaultRoute> = {
 		switch (value.kind) {
 			case "graph":
 				return ["~graph"];
-			case "canvases":
-				return ["~canvases"];
 			case "settings":
 				return ["~settings"];
 			case "note":
 				return ["~note", safeEncode(value.noteId)];
-			case "canvas":
-				return ["~canvas", safeEncode(value.canvasId)];
 		}
 	},
 };

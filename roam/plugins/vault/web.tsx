@@ -21,7 +21,6 @@ import {
 	VaultThingView,
 	VaultWorkspaceView,
 } from "./plugin.ts";
-import { mentionVaultNotes } from "./ui/mentions.tsx";
 import { VaultPane } from "./ui/pane.tsx";
 import {
 	VaultHomeTile,
@@ -38,7 +37,6 @@ import {
 
 export default defineFacet((_host, self) => {
 	self.contribute(Translations, messages.translations);
-	mentionVaultNotes(self);
 
 	self.contribute(ShareParts, [
 		{

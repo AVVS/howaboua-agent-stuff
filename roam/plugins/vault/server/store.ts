@@ -1,5 +1,5 @@
-// VaultServiceHost: zero-SQLite native Roam adapter over Documents, Workspaces, Project .md files,
-// and VaultCanvasKind Things, indexed in-memory by the Blood-compiled Oxide WASM engine.
+// VaultServiceHost: zero-SQLite native Roam adapter over Documents, Workspaces, and Project .md files,
+// indexed in-memory by the Blood-compiled Oxide WASM engine.
 import {
 	callerKeyOf,
 	int,
@@ -10,20 +10,14 @@ import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import type {
 	Backlink,
-	CanvasDetail,
-	CanvasSummary,
 	CompletionItem,
 	DiagnosticItem,
 	EmbedResult,
-	ExportedNote,
 	GraphData,
-	ImportFileInput,
 	NoteDetail,
-	NotePatch,
 	NoteSummary,
 	OutgoingLink,
 	OverviewResult,
-	SaveCanvasInput,
 	SaveNoteInput,
 	SearchHit,
 	SpaceInfo,
@@ -31,7 +25,6 @@ import type {
 } from "../contract.ts";
 import { MAX_NOTE_BYTES } from "../contract.ts";
 import {
-	applyNoteEdits,
 	defaultDailyTemplate,
 	normalizeNotePath,
 	updateFrontmatter,
@@ -54,7 +47,6 @@ import {
 	type VaultCaller,
 	workspaceOfSession,
 } from "./access.ts";
-import { DEFAULT_CANVAS_VIEWPORT } from "./canvas-kind.ts";
 import { normalizeDailyFolder, readDailyFolderForSpace } from "./kind.ts";
 import {
 	type DecodedNoteMeta,
@@ -67,21 +59,13 @@ import {
 	toStoredLinks,
 } from "./links.ts";
 import {
-	type CanvasRow,
-	createCanvasThing,
 	createDocumentNote,
-	deleteCanvasThing,
-	deleteDocumentNote,
-	deleteProjectFile,
 	type DiscoveredWorkspace,
 	discoverSnapshot,
 	getPiWorkspaceId,
 	normalizeProjectRelPath,
 	type ProjectFileCacheEntry,
-	renameDocumentNote,
-	renameProjectFile,
 	resolveWorkspaceId,
-	saveCanvasThing,
 	spacePathKey,
 	writeDocumentNote,
 	writeProjectFile,
@@ -110,11 +94,6 @@ function stemOfNotePath(path: string): string {
 	return stripNoteExtension(base);
 }
 
-/**
- * Picks the cleanest wikilink target string that resolves strictly to `target.id`
- * from `source` under the caller's readable scope.
- * Returns `undefined` when no wikilink can unambiguously target `target.id`.
- */
 function resolveUnambiguousMentionTarget(
 	oxideIndex: OxideVaultIndex,
 	source: { readonly space: string; readonly path: string },
@@ -164,11 +143,6 @@ export const VaultServiceHost = vaultPlugin.local("service-host", {
 export interface VaultService {
 	getRevision(): number;
 	subscribeRevision(listener: (rev: number) => void): () => void;
-	checkNote(
-		caller: VaultCaller,
-		id: string,
-		ctx: RoamContext,
-	): Promise<boolean>;
 	overview(
 		caller: VaultCaller,
 		opts: { space?: string; includeConnected?: boolean; refresh?: boolean },
@@ -191,28 +165,6 @@ export interface VaultService {
 		ctx: RoamContext,
 		authorOverride?: string,
 	): Promise<NoteDetail>;
-	editNote(
-		caller: VaultCaller,
-		ref: { id?: string; space?: string; path?: string },
-		edits: readonly Static<typeof NotePatch>[],
-		ctx: RoamContext,
-	): Promise<NoteDetail>;
-	appendNote(
-		caller: VaultCaller,
-		ref: { id?: string; space?: string; path?: string },
-		text: string,
-		ctx: RoamContext,
-	): Promise<NoteDetail>;
-	renameNote(
-		caller: VaultCaller,
-		opts: { id: string; path: string; space?: string; updateLinks?: boolean },
-		ctx: RoamContext,
-	): Promise<NoteDetail>;
-	deleteNote(
-		caller: VaultCaller,
-		ref: { id?: string; space?: string; path?: string },
-		ctx: RoamContext,
-	): Promise<boolean>;
 	togglePin(
 		caller: VaultCaller,
 		id: string,
@@ -250,40 +202,6 @@ export interface VaultService {
 		},
 		ctx: RoamContext,
 	): Promise<GraphData>;
-	listCanvases(
-		caller: VaultCaller,
-		space: string | undefined,
-		ctx: RoamContext,
-	): Promise<CanvasSummary[]>;
-	getCanvas(
-		caller: VaultCaller,
-		id: string,
-		ctx: RoamContext,
-	): Promise<CanvasDetail>;
-	saveCanvas(
-		caller: VaultCaller,
-		input: Static<typeof SaveCanvasInput>,
-		ctx: RoamContext,
-	): Promise<CanvasDetail>;
-	deleteCanvas(
-		caller: VaultCaller,
-		id: string,
-		ctx: RoamContext,
-	): Promise<boolean>;
-	importNotes(
-		caller: VaultCaller,
-		opts: {
-			space?: string;
-			overwrite?: boolean;
-			files: readonly Static<typeof ImportFileInput>[];
-		},
-		ctx: RoamContext,
-	): Promise<{ created: number; updated: number; skipped: number }>;
-	exportNotes(
-		caller: VaultCaller,
-		space: string | undefined,
-		ctx: RoamContext,
-	): Promise<ExportedNote[]>;
 	resolveTarget(
 		caller: VaultCaller,
 		opts: { fromNoteId?: string; space?: string; targetRaw: string },
@@ -359,7 +277,6 @@ interface CallerSnapshot {
 	links: LinkRow[];
 	linksBySource: Map<string, LinkRow[]>;
 	linksByTarget: Map<string, LinkRow[]>;
-	canvases: CanvasRow[];
 }
 
 function indexLinkLists(links: readonly LinkRow[]): {
@@ -511,7 +428,6 @@ export function serveVaultService(
 				decodedMeta.set(n.id, decodeNoteMeta(n));
 			}
 
-			// Compute links live in Blood WASM over the caller's exact readable note set.
 			const links = computeLinksWithOxide(
 				oxideIndex,
 				discovered.notes,
@@ -534,7 +450,6 @@ export function serveVaultService(
 				links,
 				linksBySource,
 				linksByTarget,
-				canvases: discovered.canvases,
 			};
 
 			if (snapshots.size >= MAX_CACHED_CALLERS && !snapshots.has(cKey)) {
@@ -632,6 +547,8 @@ export function serveVaultService(
 				outgoing,
 				backlinks,
 				source: note.source,
+				workspaceId: note.workspaceId,
+				...(note.thingId ? { thingId: note.thingId } : {}),
 			};
 		};
 
@@ -709,11 +626,6 @@ export function serveVaultService(
 				};
 			},
 
-			async checkNote(caller, id, ctx) {
-				const { found } = await resolveNoteRef(caller, { id }, ctx);
-				return Boolean(found);
-			},
-
 			async overview(caller, opts, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
 				const snap = await getSnapshot(
@@ -739,7 +651,6 @@ export function serveVaultService(
 				);
 				const { outCount, backCount } = linkCounts(snap.links);
 
-				// Include ALL readable discovered Roam workspaces (even empty Projects, Bots, Sessions).
 				const spaceCounts = new Map<string, number>();
 				for (const ws of snap.workspaces) {
 					spaceCounts.set(ws.space, 0);
@@ -781,21 +692,6 @@ export function serveVaultService(
 					}
 				}
 
-				const canvases: CanvasSummary[] = snap.canvases
-					.filter(
-						(c) => requestedSpace === undefined || c.space === requestedSpace,
-					)
-					.map((c) => ({
-						id: c.id,
-						space: c.space,
-						spaceName: snap.spaceNames.get(c.space) ?? (c.space || "Global"),
-						name: c.name,
-						nodeCount: c.nodes.length,
-						edgeCount: c.edges.length,
-						updatedAt: c.updatedAt,
-						createdAt: c.createdAt,
-					}));
-
 				return {
 					notes: slicedNotes.map((n) =>
 						toSummary(n, snap, outCount, backCount),
@@ -810,7 +706,6 @@ export function serveVaultService(
 							(a, b) =>
 								b.count - a.count || a.noteType.localeCompare(b.noteType),
 						),
-					canvases,
 				};
 			},
 
@@ -847,7 +742,6 @@ export function serveVaultService(
 				if (input.id) {
 					const existing = snap.notesById.get(input.id);
 					if (!existing) {
-						// Preserve stale-ID resurrection guard (commit 2b6de843).
 						throw invalid("args", "Note no longer exists");
 					}
 					if (input.pinned !== undefined && input.pinned !== existing.pinned) {
@@ -923,142 +817,6 @@ export function serveVaultService(
 				return hydrateDetail(hydrated, freshSnap);
 			},
 
-			async editNote(caller, ref, edits, ctx) {
-				const existing = await service.getNote(caller, ref, ctx);
-				let nextContent: string;
-				try {
-					nextContent = applyNoteEdits(existing.content, edits);
-				} catch (err) {
-					throw invalid(
-						"args",
-						err instanceof Error ? err.message : "Could not apply edits",
-					);
-				}
-				return service.saveNote(
-					caller,
-					{
-						id: existing.id,
-						space: existing.space,
-						path: existing.path,
-						content: nextContent,
-					},
-					ctx,
-				);
-			},
-
-			async appendNote(caller, ref, text, ctx) {
-				const existing = await service.getNote(caller, ref, ctx);
-				const sep =
-					existing.content && !existing.content.endsWith("\n") ? "\n" : "";
-				return service.saveNote(
-					caller,
-					{
-						id: existing.id,
-						space: existing.space,
-						path: existing.path,
-						content: `${existing.content}${sep}${text}`,
-					},
-					ctx,
-				);
-			},
-
-			async renameNote(caller, opts, ctx) {
-				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const snap = await getSnapshot(caller, access, ctx);
-				const target = snap.notesById.get(opts.id);
-				if (!target) throw invalid("args", "Note not found");
-
-				const nextPath =
-					target.source === "file"
-						? normalizeProjectRelPath(opts.path)
-						: normalizeNotePath(opts.path);
-				const nextSpace =
-					opts.space !== undefined
-						? resolveCallerSpace(caller, opts.space)
-						: target.space;
-				if (nextSpace !== target.space) {
-					throw invalid(
-						"args",
-						"Moving notes across Roam workspaces is not supported directly",
-					);
-				}
-
-				const nextKey = spacePathKey(nextSpace, nextPath);
-				const clash = snap.notes.find(
-					(n) =>
-						n.spacePath === nextKey &&
-						n.id !== target.id &&
-						n.source === target.source,
-				);
-				if (clash) {
-					throw invalid("args", `A note already exists at ${nextPath}`);
-				}
-
-				const oldPath = target.path;
-				const renamed =
-					target.source === "file"
-						? await renameProjectFile(
-								runtimeReg.value,
-								machineKeepReg.value,
-								access,
-								target,
-								nextPath,
-								projectFileCache,
-								ctx,
-							)
-						: await renameDocumentNote(
-								runtimeReg.value,
-								access,
-								target,
-								nextPath,
-								ctx,
-							);
-
-				if (opts.updateLinks !== false && oldPath !== nextPath) {
-					ensureOxideSynced(snap);
-					const rewrites = oxideIndex.renameLinks(
-						target.id,
-						oldPath,
-						nextPath,
-						UNRESTRICTED_SCOPE,
-					);
-					for (const rw of rewrites) {
-						if (rw.note_id === target.id) continue;
-						const other = snap.notesById.get(rw.note_id);
-						if (!other) continue;
-						try {
-							await writeNoteContent(access, other, rw.content, ctx);
-						} catch {
-							// Skip read-only notes during automatic wikilink rewrite.
-						}
-					}
-				}
-
-				invalidateAll();
-				const freshSnap = await getSnapshot(caller, access, ctx, true);
-				const hydrated = freshSnap.notesById.get(renamed.id) ?? renamed;
-				return hydrateDetail(hydrated, freshSnap);
-			},
-
-			async deleteNote(caller, ref, ctx) {
-				const { access, found } = await resolveNoteRef(caller, ref, ctx);
-				if (!found) return false;
-				if (found.source === "file") {
-					await deleteProjectFile(
-						runtimeReg.value,
-						machineKeepReg.value,
-						access,
-						found,
-						projectFileCache,
-						ctx,
-					);
-				} else {
-					await deleteDocumentNote(runtimeReg.value, access, found, ctx);
-				}
-				invalidateAll();
-				return true;
-			},
-
 			async togglePin(caller, id, pinned, ctx) {
 				const { access, found } = await resolveNoteRef(caller, { id }, ctx);
 				if (!found) throw invalid("args", "Note not found");
@@ -1091,22 +849,30 @@ export function serveVaultService(
 						'Unrecognized daily date. Use YYYY-MM-DD or a phrase like "today", "tomorrow", "next friday", or "in 3 days".',
 					);
 				}
-				const existing = await service.getNoteByPath(
+				const existing = await resolveNoteRef(
 					caller,
-					space,
-					resolved.path,
+					{ space, path: resolved.path },
 					ctx,
 				);
-				if (existing) {
+				if (existing.found) {
 					if (opts.append?.trim()) {
-						return service.appendNote(
-							caller,
-							{ id: existing.id },
-							opts.append,
+						const sep =
+							existing.found.content && !existing.found.content.endsWith("\n")
+								? "\n"
+								: "";
+						await writeNoteContent(
+							access,
+							existing.found,
+							`${existing.found.content}${sep}${opts.append}`,
 							ctx,
 						);
+						invalidateAll();
+						const freshSnap = await getSnapshot(caller, access, ctx, true);
+						const hydrated = freshSnap.notesById.get(existing.found.id);
+						if (!hydrated) throw invalid("args", "Note not found");
+						return hydrateDetail(hydrated, freshSnap);
 					}
-					return existing;
+					return hydrateDetail(existing.found, existing.snap);
 				}
 				const initial = defaultDailyTemplate(resolved.date);
 				const content = opts.append?.trim()
@@ -1179,197 +945,6 @@ export function serveVaultService(
 						scope: UNRESTRICTED_SCOPE,
 					}),
 				);
-			},
-
-			async listCanvases(caller, space, ctx) {
-				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const requestedSpace =
-					space !== undefined ? resolveCallerSpace(caller, space) : undefined;
-				const snap = await getSnapshot(caller, access, ctx);
-				return snap.canvases
-					.filter(
-						(c) => requestedSpace === undefined || c.space === requestedSpace,
-					)
-					.map((c) => ({
-						id: c.id,
-						space: c.space,
-						spaceName: snap.spaceNames.get(c.space) ?? (c.space || "Global"),
-						name: c.name,
-						nodeCount: c.nodes.length,
-						edgeCount: c.edges.length,
-						updatedAt: c.updatedAt,
-						createdAt: c.createdAt,
-					}));
-			},
-
-			async getCanvas(caller, id, ctx) {
-				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const snap = await getSnapshot(caller, access, ctx);
-				const row = snap.canvases.find((c) => c.id === id);
-				if (!row) throw invalid("args", "Canvas not found");
-				const { outCount, backCount } = linkCounts(snap.links);
-				const resolvedNotes: Record<string, NoteSummary> = {};
-				for (const node of row.nodes) {
-					if (node.kind === "note" && node.noteId) {
-						const found = snap.notesById.get(node.noteId);
-						if (found) {
-							resolvedNotes[found.id] = toSummary(
-								found,
-								snap,
-								outCount,
-								backCount,
-							);
-						}
-					}
-				}
-				return {
-					id: row.id,
-					space: row.space,
-					spaceName: snap.spaceNames.get(row.space) ?? (row.space || "Global"),
-					name: row.name,
-					nodes: row.nodes,
-					edges: row.edges,
-					viewport: row.viewport,
-					resolvedNotes,
-					updatedAt: row.updatedAt,
-					createdAt: row.createdAt,
-				};
-			},
-
-			async saveCanvas(caller, input, ctx) {
-				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const snap = await getSnapshot(caller, access, ctx);
-				const viewport = input.viewport ?? DEFAULT_CANVAS_VIEWPORT;
-				let saved: CanvasRow;
-				if (input.id) {
-					const existing = snap.canvases.find((c) => c.id === input.id);
-					if (!existing) {
-						throw invalid("args", "Canvas no longer exists");
-					}
-					saved = await saveCanvasThing(
-						runtimeReg.value,
-						access,
-						existing,
-						input.name,
-						[...input.nodes],
-						[...input.edges],
-						viewport,
-						ctx,
-					);
-				} else {
-					const space = resolveCallerSpace(caller, input.space);
-					if (!(await access.canReadSpace(space))) {
-						throw invalid("args", "You do not have access to this space");
-					}
-					const piId =
-						(snap.piId as (typeof snap.workspaces)[number]["workspaceId"]) ||
-						(await getPiWorkspaceId(runtimeReg.value, ctx));
-					const wsId = resolveWorkspaceId(space, piId);
-					saved = await createCanvasThing(
-						runtimeReg.value,
-						access,
-						wsId,
-						space,
-						input.name,
-						[...input.nodes],
-						[...input.edges],
-						viewport,
-						ctx,
-					);
-				}
-
-				invalidateAll();
-				return service.getCanvas(caller, saved.id, ctx);
-			},
-
-			async deleteCanvas(caller, id, ctx) {
-				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const snap = await getSnapshot(caller, access, ctx);
-				const existing = snap.canvases.find((c) => c.id === id);
-				if (!existing) return false;
-				await deleteCanvasThing(runtimeReg.value, access, existing, ctx);
-				invalidateAll();
-				return true;
-			},
-
-			async importNotes(caller, opts, ctx) {
-				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const snap = await getSnapshot(caller, access, ctx);
-				const space = normalizeSpace(opts.space);
-				if (!(await access.canReadSpace(space))) {
-					throw invalid("args", "You do not have access to this space");
-				}
-				const overwrite = opts.overwrite ?? false;
-				const piId =
-					(snap.piId as (typeof snap.workspaces)[number]["workspaceId"]) ||
-					(await getPiWorkspaceId(runtimeReg.value, ctx));
-				const wsId = resolveWorkspaceId(space, piId);
-
-				let created = 0;
-				let updated = 0;
-				let skipped = 0;
-
-				for (const file of opts.files) {
-					const path = normalizeNotePath(file.path);
-					if (Buffer.byteLength(file.content, "utf8") > MAX_NOTE_BYTES) {
-						skipped += 1;
-						continue;
-					}
-					const key = spacePathKey(space, path);
-					const existing = snap.notes.find(
-						(n) => n.spacePath === key && n.source === "document",
-					);
-					if (existing && !overwrite) {
-						skipped += 1;
-						continue;
-					}
-					if (existing) {
-						await writeDocumentNote(
-							runtimeReg.value,
-							access,
-							existing,
-							file.content,
-							ctx,
-						);
-						updated += 1;
-					} else {
-						await createDocumentNote(
-							runtimeReg.value,
-							access,
-							wsId,
-							space,
-							path,
-							file.content,
-							ctx,
-						);
-						created += 1;
-					}
-				}
-
-				if (created > 0 || updated > 0) invalidateAll();
-				return { created, updated, skipped };
-			},
-
-			async exportNotes(caller, space, ctx) {
-				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const snap = await getSnapshot(caller, access, ctx);
-				const requestedSpace =
-					space !== undefined ? normalizeSpace(space) : undefined;
-				return snap.notes
-					.filter(
-						(n) => requestedSpace === undefined || n.space === requestedSpace,
-					)
-					.sort(
-						(a, b) =>
-							a.space.localeCompare(b.space) || a.path.localeCompare(b.path),
-					)
-					.map((n) => ({
-						space: n.space,
-						spaceName: snap.spaceNames.get(n.space) ?? (n.space || "Global"),
-						path: n.path,
-						content: n.content,
-						updatedAt: n.updatedAt,
-					}));
 			},
 
 			async resolveTarget(caller, opts, ctx) {

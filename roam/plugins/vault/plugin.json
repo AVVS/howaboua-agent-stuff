@@ -3,11 +3,10 @@
 	"name": "howaboua.vault",
 	"version": "0.0.0",
 	"title": "Vault",
-	"description": "An Obsidian-style visual knowledge vault in Roam with wikilinks, graph view, daily notes and spatial canvases.",
+	"description": "Visual knowledge vault and constellation graph over your Roam workspaces, documents, and project Markdown files.",
 	"icon": "neurology",
 	"requires": [
 		"pi.harness",
-		"pi.mentions",
 		"pi.sessions",
 		"pi.transcript",
 		"pi.markdown-documents",
