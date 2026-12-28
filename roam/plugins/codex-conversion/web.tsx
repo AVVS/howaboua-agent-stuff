@@ -36,7 +36,6 @@ import {
 import { useState } from "react";
 import { registerExecutionCards } from "./ui/execution-cards.tsx";
 import { registerNotebook } from "./notebook/pane.tsx";
-import { backFromPlugins } from "./ui/back-from-plugins.tsx";
 import { persistent } from "./persistent.ts";
 import { persistentControl } from "./shared/roam-persistent/web.tsx";
 import { ToolExposureSettings } from "./ui/tool-exposure-settings.tsx";
@@ -98,7 +97,6 @@ export default defineFacet((host, self) => {
 	entryRenderer(self, TimeReminderEntry, () => null);
 	persistentControl(host, self, pccPlugin, persistent);
 	registerNotebook(self);
-	backFromPlugins(self);
 	thingPage(self, PccSettingsKind, {
 		title: messages.message("kindTitle"),
 		icon: CodeIcon,

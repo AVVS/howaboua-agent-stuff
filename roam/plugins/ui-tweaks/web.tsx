@@ -1,5 +1,5 @@
 import { IconButton } from "@earendil-works/elanor-react";
-import type { FacetSelf } from "@earendil-works/pi-roam/v1";
+import { defineFacet, plugin, Translations } from "@earendil-works/pi-roam/v1";
 import {
 	ArrowBackIcon,
 	navigate,
@@ -9,9 +9,9 @@ import {
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { useEffect, useRef } from "react";
-import { messages } from "../messages.ts";
-import { pccPlugin } from "../plugin.ts";
 
+const tweaks = plugin("howaboua.ui-tweaks");
+const messages = tweaks.messages({ en: { back: "Back" } });
 const PLUGINS = "pi.chrome.plugins";
 
 /** The Plugins page only offers Home. This goes back to the chat it was opened from. */
@@ -29,7 +29,7 @@ function BackFromPlugins() {
 		if (!here) from.current = address;
 	}, [address, here]);
 	return here ? (
-		<TitleBarItem id={pccPlugin.id("back-from-plugins")}>
+		<TitleBarItem id={tweaks.id("back-from-plugins")}>
 			<IconButton
 				aria-label={t("back")}
 				density="compact"
@@ -44,6 +44,7 @@ function BackFromPlugins() {
 	) : null;
 }
 
-export function backFromPlugins(self: FacetSelf) {
+export default defineFacet((_host, self) => {
+	self.contribute(Translations, messages.translations);
 	pageHold(self, BackFromPlugins);
-}
+});
