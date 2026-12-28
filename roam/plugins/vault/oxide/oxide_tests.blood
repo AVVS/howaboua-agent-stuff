@@ -247,6 +247,10 @@ test "wikilink rewrite preserves heading, block, and alias" {
     let src: str = "See [[roam-design#Principles|Core]] and [[concepts/roam-design#^key-law]]."
     let next: str = oxide.rewrite_wikilinks(src, "concepts/roam-design.md", "concepts/vault-design.md")
     assert(next == "See [[vault-design#Principles|Core]] and [[concepts/vault-design#^key-law]].")
+
+    let with_code: str = "---\ntitle: \"[[Plan]]\"\n---\nReal [[Plan]] and inline `[[Plan]]`.\n\n```md\n[[Plan]]\n```\n"
+    let rewritten: str = oxide.rewrite_wikilinks(with_code, "plan.md", "roadmap.md")
+    assert(rewritten == "---\ntitle: \"[[Plan]]\"\n---\nReal [[roadmap]] and inline `[[Plan]]`.\n\n```md\n[[Plan]]\n```\n")
 }
 
 test "space slice graph includes connected cross-space neighbor and ghost" {
@@ -414,6 +418,32 @@ test "stateful VaultIndex supports incremental upsert, ACL isolation, rename, an
         },
     )
     assert(plan_rewrites.len() == 0)
+
+    // Code literals and frontmatter must stay untouched during indexed wikilink rewrites.
+    let _s5 = idx.upsert_note(oxide.VaultNoteInput {
+        id: "g_code",
+        space: "",
+        space_name: "Global",
+        path: "examples.md",
+        title: "Examples",
+        note_type: "note",
+        tags: [],
+        aliases: [],
+        pinned: false,
+        content: "---\ntitle: \"[[Plan]]\"\n---\nReal [[Plan]] and inline `[[Plan]]`.\n\n```md\n[[Plan]]\n```\n",
+    })
+    let code_rewrites: Vec<oxide.RewrittenNote> = oxide.index_rename_links(
+        idx,
+        global_and_a,
+        oxide.RenameLinksQuery {
+            target_note_id: "gp",
+            old_path: "plan.md",
+            new_path: "roadmap.md",
+        },
+    )
+    assert(code_rewrites.len() == 1 && code_rewrites[0].note_id == "g_code")
+    assert(code_rewrites[0].content == "---\ntitle: \"[[Plan]]\"\n---\nReal [[roadmap]] and inline `[[Plan]]`.\n\n```md\n[[Plan]]\n```\n")
+    assert(idx.remove_note("g_code"))
     assert(idx.remove_note("gp"))
     assert(idx.remove_note("pp"))
     assert(idx.remove_note("pa_ref"))

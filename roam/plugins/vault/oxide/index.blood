@@ -1106,57 +1106,93 @@ priv fn rewrite_wikilinks_for_target(
     let new_stem: str = stem_of_path(q.new_path)
 
     let content: str = note.content
+    let normalized: str = content.replace("\r\n", "\n")
+    let norm_lines: Vec<str> = normalized.lines()
+    let fm_lines: u64 = frontmatter_line_count(norm_lines, normalized)
+    let body_lines: Vec<str> = Vec.with_capacity(if norm_lines.len() > fm_lines { norm_lines.len() - fm_lines } else { 0 })
+    let bi: u64 = fm_lines
+    while bi < norm_lines.len() {
+        body_lines.push(norm_lines[bi].clone())
+        bi += 1
+    }
+    let fence_mask: Vec<bool> = code_fence_mask(body_lines)
+
     let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(content.len() + 32)
-    let b: [u8] = content
-    let i: u64 = 0
-    while i < b.len {
-        if b[i] == '[' && i + 1 < b.len && b[i + 1] == '[' {
-            let close: u64 = find_sub(content, "]]", i + 2)
-            if close != std.u64.MAX {
-                let inner: str = content[i + 2..close]
-                if !inner.contains("\n") {
-                    let bar: u64 = find_byte(inner, 0, '|')
-                    let target_part: str = (if bar == std.u64.MAX { inner } else { inner[0..bar] }).trim()
-                    let alias_suffix: str = if bar == std.u64.MAX { "" } else { inner[bar..inner.len()].clone() }
-                    let hash: u64 = find_byte(target_part, 0, '#')
-                    let target: str = (if hash == std.u64.MAX { target_part } else { target_part[0..hash] }).trim()
-                    let sub_suffix: str = if hash == std.u64.MAX { "" } else { target_part[hash..target_part.len()].clone() }
-                    let tl: str = to_ascii_lower(target)
-                    if tl == old_l || tl == old_no_ext || tl == old_stem {
-                        let resolved: u64 = index_resolve_slot(
-                            idx,
-                            scope,
-                            ResolveQuery {
-                                source_space: note.space.clone(),
-                                source_path: note.path.clone(),
-                                target_raw: target.clone(),
-                                kind: "wikilink",
-                            },
-                        )
-                        if resolved == target_slot {
-                            out.push_str("[[")
-                            if tl == old_l || tl == old_no_ext {
-                                out.push_str(new_no_ext)
-                            } else {
-                                let moved_folder: bool = q.new_path.contains("/") && q.old_path.contains("/") && folder_of_path(q.old_path) != folder_of_path(q.new_path)
-                                if moved_folder {
-                                    out.push_str(new_no_ext)
-                                } else {
-                                    out.push_str(new_stem)
+    let pos: u64 = 0
+    let line_idx: u64 = 0
+    while pos <= content.len() {
+        let nl: u64 = find_byte(content, pos, '\n')
+        let line_end: u64 = if nl == std.u64.MAX { content.len() } else { nl }
+        let raw_line: str = content[pos..line_end].clone()
+
+        let in_fm: bool = line_idx < fm_lines
+        let in_fence: bool = !in_fm && (line_idx - fm_lines) < fence_mask.len() && fence_mask[line_idx - fm_lines]
+
+        if in_fm || in_fence {
+            out.push_str(raw_line)
+        } else {
+            let masked: str = mask_inline_code(raw_line)
+            let mb: [u8] = masked
+            let rb: [u8] = raw_line
+            let i: u64 = 0
+            while i < mb.len {
+                if mb[i] == '[' && i + 1 < mb.len && mb[i + 1] == '[' {
+                    let close: u64 = find_sub(masked, "]]", i + 2)
+                    if close != std.u64.MAX {
+                        let inner: str = raw_line[i + 2..close]
+                        if !inner.contains("\n") {
+                            let bar: u64 = find_byte(inner, 0, '|')
+                            let target_part: str = (if bar == std.u64.MAX { inner } else { inner[0..bar] }).trim()
+                            let alias_suffix: str = if bar == std.u64.MAX { "" } else { inner[bar..inner.len()].clone() }
+                            let hash: u64 = find_byte(target_part, 0, '#')
+                            let target: str = (if hash == std.u64.MAX { target_part } else { target_part[0..hash] }).trim()
+                            let sub_suffix: str = if hash == std.u64.MAX { "" } else { target_part[hash..target_part.len()].clone() }
+                            let tl: str = to_ascii_lower(target)
+                            if tl == old_l || tl == old_no_ext || tl == old_stem {
+                                let resolved: u64 = index_resolve_slot(
+                                    idx,
+                                    scope,
+                                    ResolveQuery {
+                                        source_space: note.space.clone(),
+                                        source_path: note.path.clone(),
+                                        target_raw: target.clone(),
+                                        kind: "wikilink",
+                                    },
+                                )
+                                if resolved == target_slot {
+                                    out.push_str("[[")
+                                    if tl == old_l || tl == old_no_ext {
+                                        out.push_str(new_no_ext)
+                                    } else {
+                                        let moved_folder: bool = q.new_path.contains("/") && q.old_path.contains("/") && folder_of_path(q.old_path) != folder_of_path(q.new_path)
+                                        if moved_folder {
+                                            out.push_str(new_no_ext)
+                                        } else {
+                                            out.push_str(new_stem)
+                                        }
+                                    }
+                                    out.push_str(sub_suffix)
+                                    out.push_str(alias_suffix)
+                                    out.push_str("]]")
+                                    i = close + 2
+                                    continue
                                 }
                             }
-                            out.push_str(sub_suffix)
-                            out.push_str(alias_suffix)
-                            out.push_str("]]")
-                            i = close + 2
-                            continue
                         }
                     }
                 }
+                out.push_byte(rb[i])
+                i += 1
             }
         }
-        out.push_byte(b[i])
-        i += 1
+
+        if nl != std.u64.MAX {
+            out.push_byte('\n')
+            pos = nl + 1
+            line_idx += 1
+        } else {
+            break
+        }
     }
     out.to_str() catch { std.Malformed { .. } => content.clone() }
 }
