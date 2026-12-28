@@ -1,39 +1,25 @@
-// Roam-native note view: Vault wikilink/embed reader + Knowledge Inspector + direct live CRDT TextEditor.
+// Roam-native note view: native collaborative DocumentView (Comment, Edit, Done) + non-destructive wikilink overlay + Knowledge Inspector.
 import type { ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { DocumentView } from "@earendil-works/pi-roam/v1/markdown-documents";
 import {
-	DocumentKind,
-	DocumentText,
-} from "@earendil-works/pi-roam/v1/markdown-documents";
-import {
-	CheckIcon,
-	type CollabText,
 	DockToRightIcon,
-	EditIcon,
 	ErrorLine,
+	HostedView,
 	KeepIcon,
 	KeepOffIcon,
 	LanIcon,
 	LinkIcon,
 	OpenInNewIcon,
 	RefreshIcon,
-	TextEditor,
 	useAction,
-	useCollabText,
-	useHeld,
 	useLinks,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
-import {
-	useCallback,
-	useEffect,
-	useMemo,
-	useRef,
-	useState,
-	useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
 	DiagnosticItem,
 	NoteDetail,
+	OutgoingLink,
 	UnlinkedMention,
 } from "../contract.ts";
 import { extractHeadings } from "../markdown.ts";
@@ -41,29 +27,15 @@ import { messages } from "../messages.ts";
 import { colorForSpace, colorForType } from "./colors.ts";
 import { useVault } from "./context.tsx";
 import { GraphCanvas } from "./graph-view.tsx";
-import {
-	type EmbedResolver,
-	MarkdownView,
-	slugifyAnchor,
-} from "./markdown-view.tsx";
+import { slugifyAnchor } from "./markdown-view.tsx";
 import styles from "./vault.module.css";
+import {
+	hitTestWikilink,
+	useDocumentWikilinkOverlay,
+} from "./wikilink-overlay.ts";
 
-type OpenText = Extract<CollabText, { readonly kind: "open" }>;
-
-const DOC_READ = [] as const;
-const NOOP_UNSUB = () => {};
-
-function useLiveText(session: OpenText["session"] | undefined): string | null {
-	const subscribe = useCallback(
-		(onChange: () => void) => (session ? session.follow(onChange) : NOOP_UNSUB),
-		[session],
-	);
-	const getSnapshot = useCallback(
-		() => (session ? session.text.toString() : null),
-		[session],
-	);
-	return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-}
+const NOOP_PIECE = () => {};
+const EMPTY_OUTGOING: readonly OutgoingLink[] = [];
 
 export function NoteView({ noteId }: { readonly noteId: string }) {
 	const { t } = useMessages(messages);
@@ -85,8 +57,6 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 	const [note, setNote] = useState<NoteDetail | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
-	const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
-	const [flushing, setFlushing] = useState(false);
 	const [reloadSeq, setReloadSeq] = useState(0);
 	const [inspectorOpen, setInspectorOpen] = useState(true);
 	const [localDepth, setLocalDepth] = useState<1 | 2>(1);
@@ -96,7 +66,7 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 		[],
 	);
 
-	const readerPaneRef = useRef<HTMLDivElement | null>(null);
+	const docStageRef = useRef<HTMLDivElement | null>(null);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -124,7 +94,7 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 	}, [refreshOverview]);
 
 	const scrollToAnchor = useCallback((anchor: string) => {
-		const container = readerPaneRef.current;
+		const container = docStageRef.current;
 		if (!container) return;
 		const trimmed = anchor.trim();
 		if (!trimmed) return;
@@ -148,7 +118,8 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 		for (const h of container.querySelectorAll<HTMLElement>(
 			"h1, h2, h3, h4, h5, h6",
 		)) {
-			if ((h.textContent ?? "").trim().toLowerCase() === want) {
+			const text = (h.textContent ?? "").trim();
+			if (slugifyAnchor(text) === slug || text.toLowerCase() === want) {
 				h.scrollIntoView({ behavior: "smooth", block: "start" });
 				return;
 			}
@@ -213,64 +184,88 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 		});
 	};
 
-	const resolveEmbed = useCallback<EmbedResolver>(
-		(targetRaw, subpath, subpathKind, fromNoteId) =>
-			new Promise((resolve, reject) => {
-				void overlap(async (ctx) => {
-					try {
-						const res = await api.plain.embed(
-							{
-								fromNoteId: fromNoteId ?? noteId,
-								...(note ? { space: note.space } : {}),
-								targetRaw,
-								subpath,
-								subpathKind,
-							},
-							ctx,
-						);
-						resolve(res);
-					} catch (err) {
-						reject(err);
-					}
-				});
-			}),
-		[api, note, noteId, overlap],
-	);
+	const spansRef = useDocumentWikilinkOverlay({
+		containerRef: docStageRef,
+		outgoing: note?.outgoing ?? EMPTY_OUTGOING,
+		noteId,
+		onExitEdit: reloadNote,
+	});
 
-	const docParams = useMemo(
-		() =>
-			note?.workspaceId && note?.thingId
-				? {
-						workspace: note.workspaceId as WorkspaceId,
-						thing: note.thingId as ThingId,
-					}
-				: undefined,
-		[note],
-	);
-	const docHold = useHeld(DocumentKind.contract, docParams, DOC_READ);
-	const docRead = docHold.kind === "ready" ? docHold.held.can.read : undefined;
-	const docWrite =
-		docHold.kind === "ready" ? docHold.held.can.write : undefined;
-	const collabText = useCollabText(DocumentText, docRead, docWrite);
-	const liveText = useLiveText(
-		collabText.kind === "open" ? collabText.session : undefined,
-	);
-	const activeMarkdown = liveText ?? note?.content ?? "";
-	const canEdit = collabText.kind === "open" && collabText.writable;
-	const isEditing = editingNoteId === noteId && canEdit;
+	const hasNote = Boolean(note);
+	useEffect(() => {
+		const stage = docStageRef.current;
+		if (!stage || !hasNote) return;
+
+		const isInteractive = (target: EventTarget | null) =>
+			target instanceof Element &&
+			Boolean(
+				target.closest(
+					"a, button, input, textarea, [data-markdown-documents-editing]",
+				),
+			);
+
+		const onPointerMove = (e: PointerEvent) => {
+			if (isInteractive(e.target)) {
+				stage.style.cursor = "";
+				return;
+			}
+			const hit = hitTestWikilink(spansRef.current, e.clientX, e.clientY);
+			stage.style.cursor = hit ? "pointer" : "";
+		};
+
+		const onClick = (e: MouseEvent) => {
+			if (e.defaultPrevented || isInteractive(e.target)) return;
+			const sel = window.getSelection();
+			if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
+			const hit = hitTestWikilink(spansRef.current, e.clientX, e.clientY);
+			if (!hit) return;
+			e.preventDefault();
+			if (!hit.targetRaw && hit.subpath) {
+				scrollToAnchor(hit.subpath);
+				return;
+			}
+			if (hit.targetId) {
+				if (hit.targetId === noteId && hit.subpath) {
+					scrollToAnchor(hit.subpath);
+				} else {
+					openNote(hit.targetId, hit.subpath);
+				}
+				return;
+			}
+			if (note) {
+				void openOrCreateLink(hit.targetRaw, note, hit.subpath);
+			}
+		};
+
+		stage.addEventListener("pointermove", onPointerMove);
+		stage.addEventListener("click", onClick);
+		return () => {
+			stage.removeEventListener("pointermove", onPointerMove);
+			stage.removeEventListener("click", onClick);
+			stage.style.cursor = "";
+		};
+	}, [
+		hasNote,
+		note,
+		noteId,
+		openNote,
+		openOrCreateLink,
+		scrollToAnchor,
+		spansRef,
+	]);
 
 	useEffect(() => {
-		if (!pendingAnchor || !note || isEditing) return;
+		if (!pendingAnchor || !note) return;
 		const raf = requestAnimationFrame(() => {
 			scrollToAnchor(pendingAnchor);
 			consumePendingAnchor();
 		});
 		return () => cancelAnimationFrame(raf);
-	}, [consumePendingAnchor, isEditing, note, pendingAnchor, scrollToAnchor]);
+	}, [consumePendingAnchor, note, pendingAnchor, scrollToAnchor]);
 
 	const headings = useMemo(
-		() => extractHeadings(activeMarkdown),
-		[activeMarkdown],
+		() => extractHeadings(note?.content ?? ""),
+		[note?.content],
 	);
 
 	const propEntries = useMemo(
@@ -280,14 +275,14 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 
 	const docTarget = useMemo(
 		() =>
-			docParams
+			note?.workspaceId && note?.thingId
 				? {
 						kind: "thing" as const,
-						workspace: docParams.workspace,
-						thing: docParams.thing,
+						workspace: note.workspaceId as WorkspaceId,
+						thing: note.thingId as ThingId,
 					}
 				: null,
-		[docParams],
+		[note],
 	);
 
 	const openNative = () => {
@@ -300,23 +295,6 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 				kind: "workspace",
 				workspace: note.workspaceId as WorkspaceId,
 			});
-		}
-	};
-
-	const handleDoneEditing = async () => {
-		if (collabText.kind !== "open") {
-			setEditingNoteId(null);
-			return;
-		}
-		setFlushing(true);
-		try {
-			await collabText.session.flush();
-			setEditingNoteId(null);
-			reloadNote();
-		} catch (err) {
-			setError(err instanceof Error ? err.message : "Could not finish editing");
-		} finally {
-			setFlushing(false);
 		}
 	};
 
@@ -354,32 +332,6 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 					</div>
 
 					<div className={styles["toolbarRight"]}>
-						{canEdit ? (
-							isEditing ? (
-								<button
-									aria-label={t("done")}
-									className={styles["iconBtn"]}
-									data-active="true"
-									disabled={flushing}
-									onClick={() => void handleDoneEditing()}
-									title={t("done")}
-									type="button"
-								>
-									<CheckIcon />
-								</button>
-							) : (
-								<button
-									aria-label={t("edit")}
-									className={styles["iconBtn"]}
-									onClick={() => setEditingNoteId(noteId)}
-									title={t("edit")}
-									type="button"
-								>
-									<EditIcon />
-								</button>
-							)
-						) : null}
-
 						<button
 							aria-label={t("refresh")}
 							className={styles["iconBtn"]}
@@ -432,20 +384,9 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 				) : null}
 
 				<div className={styles["noteBodyStage"]}>
-					{isEditing && collabText.kind === "open" ? (
-						<div className={styles["liveEditorPane"]}>
-							<TextEditor
-								{...(styles["liveEditor"]
-									? { className: styles["liveEditor"] }
-									: {})}
-								label={note.title}
-								language="markdown"
-								text={collabText}
-							/>
-						</div>
-					) : (
-						<div className={styles["readerPane"]} ref={readerPaneRef}>
-							<article className={styles["markdownBody"]}>
+					<div className={styles["documentStage"]} ref={docStageRef}>
+						<div className={styles["documentFrame"]}>
+							{note.noteType || note.tags.length > 0 ? (
 								<div className={styles["propsSummary"]}>
 									{note.noteType ? (
 										<span
@@ -469,34 +410,18 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 										</button>
 									))}
 								</div>
+							) : null}
 
-								<MarkdownView
-									content={activeMarkdown}
-									onOpenLink={(raw, id, subpath, fromId) => {
-										if (!raw && subpath) {
-											if (fromId && fromId !== note.id) {
-												openNote(fromId, subpath);
-											} else {
-												scrollToAnchor(subpath);
-											}
-											return;
-										}
-										if (id) {
-											if (id === note.id && subpath) {
-												scrollToAnchor(subpath);
-											} else {
-												openNote(id, subpath);
-											}
-											return;
-										}
-										void openOrCreateLink(raw, note, subpath);
-									}}
-									outgoing={note.outgoing}
-									resolveEmbed={resolveEmbed}
+							{docTarget ? (
+								<HostedView
+									onPiece={NOOP_PIECE}
+									piece={[]}
+									target={docTarget}
+									view={DocumentView}
 								/>
-							</article>
+							) : null}
 						</div>
-					)}
+					</div>
 				</div>
 			</div>
 
@@ -730,13 +655,7 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 										className={styles["outlineLink"]}
 										key={`${h.slug}-${h.line}`}
 										onClick={() => {
-											if (isEditing) {
-												void handleDoneEditing().then(() =>
-													requestAnimationFrame(() => scrollToAnchor(h.slug)),
-												);
-											} else {
-												requestAnimationFrame(() => scrollToAnchor(h.slug));
-											}
+											requestAnimationFrame(() => scrollToAnchor(h.slug));
 										}}
 										style={{ paddingInlineStart: `${(h.level - 1) * 10}px` }}
 										type="button"

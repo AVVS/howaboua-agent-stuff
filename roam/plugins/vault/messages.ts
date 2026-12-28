@@ -40,8 +40,6 @@ export const messages = vaultPlugin.messages({
 		outgoingLinks: "Outgoing links",
 		outline: "Outline",
 		localGraph: "Local graph",
-		edit: "Edit",
-		done: "Done",
 		openInRoam: "Open in Roam",
 		pin: "Pin note",
 		unpin: "Unpin note",
