@@ -169,7 +169,7 @@ export async function hydratePosts(
 			const postId = row.id;
 			const [reacts, votes, bmark, reposts, quotes, editRow] =
 				await Promise.all([
-					tallyReactions(env, tx, postId, viewerId),
+					tallyReactions(env, tx, row.repostOf || postId, viewerId),
 					row.pollJson ? tallyPoll(env, tx, postId, viewerId) : undefined,
 					tx.get(env.tables.bookmarks, { key: `${viewerId}:${postId}` }),
 					tx.page(
@@ -278,7 +278,10 @@ export async function hydratePosts(
 				);
 			}
 		}
-		const reactions = hydrated.reactionsMap.get(row.id) ?? [];
+		const reactions =
+			row.repostOf && (!repostedPost || repostedPost.deleted)
+				? []
+				: (hydrated.reactionsMap.get(row.id) ?? []);
 		const poll = row.deleted
 			? null
 			: safeJson<PollSpec | null>(row.pollJson, null);

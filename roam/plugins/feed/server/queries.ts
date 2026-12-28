@@ -158,6 +158,15 @@ export async function queryTimeline(
 			continue;
 		}
 		if (!(await access.canReadWorkspace(optWs(row.workspace)))) continue;
+		if (row.repostOf) {
+			const original = await env.tables.posts.get({ id: row.repostOf }, ctx);
+			if (
+				!original ||
+				original.deleted ||
+				!(await access.canReadWorkspace(optWs(original.workspace)))
+			)
+				continue;
+		}
 		matched.push(row);
 		if (matched.length > limit) break;
 	}
