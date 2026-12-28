@@ -42,16 +42,19 @@ async function formatSeed(
 		lines.push("");
 	}
 	lines.push("Started from a Roam Feed post.");
-	lines.push("");
-	if (parents.length > 0) {
-		lines.push("## Parent Thread");
-		for (const p of parents) {
-			lines.push(
+	// Only the selected post is explicitly shared. Automatic context needs recipient access.
+	const appendContext = async (heading: string, posts: readonly Post[]) => {
+		const visible: string[] = [];
+		for (const p of posts) {
+			if (!(await recipient.canReadWorkspace(p.workspace))) continue;
+			visible.push(
 				`- **${p.author.name}** (@${p.author.handle}): ${p.deleted ? "[deleted]" : p.text}`,
 			);
 		}
-		lines.push("");
-	}
+		if (visible.length) lines.push("", heading, ...visible);
+	};
+	await appendContext("## Parent Thread", parents);
+	lines.push("");
 	lines.push(
 		`## Post [${post.id}] by ${post.author.name} (@${post.author.handle})`,
 	);
@@ -70,15 +73,7 @@ async function formatSeed(
 					: null,
 		}),
 	);
-	if (replies.length > 0) {
-		lines.push("");
-		lines.push("## Replies");
-		for (const r of replies.slice(0, 20)) {
-			lines.push(
-				`- **${r.author.name}** (@${r.author.handle}): ${r.deleted ? "[deleted]" : r.text}`,
-			);
-		}
-	}
+	await appendContext("## Replies", replies.slice(0, 20));
 	return lines.join("\n");
 }
 
