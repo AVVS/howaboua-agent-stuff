@@ -99,7 +99,7 @@ export function Composer({
 		useFeed();
 	const submitAction = useAction(apiHeld);
 	const uploadAction = useAction(apiHeld);
-	const unfurlAction = useAction(apiHeld);
+	const { overlap: runUnfurl } = useAction(apiHeld);
 
 	const [storedDraft, setStoredDraft] = usePageSlot(
 		FeedDraftSlot,
@@ -335,9 +335,8 @@ export function Composer({
 		const seq = ++unfurlSeq.current;
 		const timer = window.setTimeout(() => {
 			setUnfurlingUrl(detectedUrl);
-			void unfurlAction
-				.overlap((ctx) => api.unfurl({ url: detectedUrl }, ctx))
-				.then((res) => {
+			void runUnfurl((ctx) => api.unfurl({ url: detectedUrl }, ctx)).then(
+				(res) => {
 					if (unfurlSeq.current !== seq) return;
 					setUnfurlingUrl(null);
 					if (res.kind === "done" && res.value?.preview) {
@@ -346,10 +345,11 @@ export function Composer({
 							attachment: res.value,
 						});
 					}
-				});
+				},
+			);
 		}, 350);
 		return () => window.clearTimeout(timer);
-	}, [api, detectedUrl, dismissedUrls, linkPreview?.sourceUrl, unfurlAction]);
+	}, [api, detectedUrl, dismissedUrls, linkPreview?.sourceUrl, runUnfurl]);
 
 	const canSubmit =
 		!submitAction.pending &&
