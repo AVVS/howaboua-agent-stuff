@@ -2,6 +2,6 @@
 "@howaboua/pi-roam-reactions": patch
 ---
 
-**FEATURES**
+**BREAKING**
 
-- When an agent answers with nothing but an emoji, it now sits on the corner of your message like a reaction, instead of taking up a line of its own.
+- An agent’s single-emoji answer now appears on the corner of the message it answers. It no longer has a separate timestamp or reply actions.

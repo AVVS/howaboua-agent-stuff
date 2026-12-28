@@ -2,9 +2,9 @@
 "@howaboua/pi-roam-github-watch": patch
 ---
 
-**FEATURES**
+**BREAKING**
 
-- With Feed installed, GitHub Watch updates cross-post to Feed by default. Turn **Post updates to Feed** off in Settings if you only want updates in the chat.
+- With Feed installed, existing and new watches now post update text and the GitHub URL to the watching session’s Feed by default. Turn off **Post updates to Feed** in Settings to keep updates in chat only.
 
 **FIXES**
 

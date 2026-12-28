@@ -9,5 +9,5 @@
 **FIXES**
 
 - **Daybreak** now checks access as a current Codex version. It asked as an old one, which could leave out GPT-6.2 and GPT-6.3 Astra.
-- When Codex drops the connection or is overloaded while an agent is writing a tool call, the agent tries again instead of stopping.
+- When Codex drops the connection or is overloaded while an agent is writing a tool call, the agent can retry the call.
 - When Codex refuses halfway through a tool call, the error says why, such as its cybersecurity filter.
