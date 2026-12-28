@@ -1,10 +1,16 @@
 import {
+	agentTool,
+	arr,
 	BACKGROUND_CONTEXT,
+	bool,
 	type Context,
 	contribute,
 	defineFacet,
 	forbidden,
+	int,
+	obj,
 	type SessionId,
+	str,
 	until,
 	withAbortSignal,
 	withTicks,
@@ -20,14 +26,16 @@ import {
 	WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
 import {
+	againWhen,
+	answered,
+	defineTool,
 	type InterfaceHeld,
 	type OpenHarness,
-	againWhen,
 	SessionHarness,
 	SessionSettings,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { authorizeVoice } from "./auth.ts";
+import { authorizeVoice, voiceReadiness } from "./auth.ts";
 import { voiceChannel } from "./channel.ts";
 import {
 	VoiceSettingsKind,
@@ -37,7 +45,11 @@ import {
 import { spokenPrompts, VoicePrompts } from "./ask-prompts.ts";
 import { callRecord, type SpokenTasks, taskDelivery } from "./conversation.ts";
 import { voicePlugin } from "./plugin.ts";
-import { alternateVoice, type VoiceSettings } from "./settings.ts";
+import {
+	alternateVoice,
+	defaultRecordings,
+	type VoiceSettings,
+} from "./settings.ts";
 import { PccToolPresentation } from "./shared/tool-presentation.ts";
 import {
 	toolbox,
@@ -64,6 +76,36 @@ import { start as grok } from "./grok.ts";
 import { start as gemini } from "./gemini.ts";
 import { recordClip, start as dictation } from "./dictation.ts";
 const adapters = { openai, grok, gemini, dictation };
+
+const STATUS_TOOL = agentTool(VoiceSettingsKind.name, "status");
+const ReadinessSchema = obj({ ready: bool(), required: str() });
+const StatusOutput = obj({
+	provider: str(),
+	voice: str(),
+	dictationMode: str(),
+	sendOnFinish: bool(),
+	recordings: obj({ enabled: bool(), keepDays: int() }),
+	customVocabulary: bool(),
+	vocabulary: arr(str()),
+	promptConfigured: bool(),
+	contextMode: str(),
+	readiness: obj({ call: ReadinessSchema, dictation: ReadinessSchema }),
+});
+
+function activeVoiceName(settings: VoiceSettings): string {
+	switch (settings.provider) {
+		case "openai":
+			return settings.openai.model === "codex-live-1.1"
+				? settings.openai.v3Voice
+				: settings.openai.model === "api-live-1.1"
+					? settings.openai.liveVoice
+					: settings.openai.realtimeVoice;
+		case "grok":
+			return settings.grok.voice;
+		case "gemini":
+			return settings.gemini.voice;
+	}
+}
 
 export default defineFacet((host, self) => {
 	let providers: readonly InterfaceHeld<typeof ModelProvider>[] = [];
@@ -99,8 +141,43 @@ export default defineFacet((host, self) => {
 		ownSettings = nearest.depth === 0;
 		const observe = againWhen([use.settings], JSON.stringify);
 		return {
-			description: "Voice calls: pass the caller to another agent.",
+			description:
+				"Voice calls and dictation: inspect status or pass the caller to another agent.",
 			tools: [
+				defineTool({
+					name: STATUS_TOOL,
+					description:
+						"Reads effective non-secret Live Voice settings and call/dictation provider readiness for this session.",
+					parameters: obj({}),
+					structuredOutputSchema: StatusOutput,
+					replay: "safe",
+					execute: async () => {
+						const now = use.settings.value;
+						const recordings = now.recordings ?? defaultRecordings;
+						const contextMode =
+							typeof now.context.model === "string"
+								? now.context.model
+								: `${now.context.model.provider}/${now.context.model.modelId}`;
+						return answered({
+							provider: now.provider,
+							voice: activeVoiceName(now),
+							dictationMode: now.dictationMode,
+							sendOnFinish: now.sendOnFinish ?? false,
+							recordings: {
+								enabled: recordings.enabled,
+								keepDays: recordings.keepDays,
+							},
+							customVocabulary: now.gemini.customVocabulary,
+							vocabulary: [...now.gemini.vocabulary],
+							promptConfigured: now.prompt !== null,
+							contextMode,
+							readiness: {
+								call: voiceReadiness(providers, now, "call"),
+								dictation: voiceReadiness(providers, now, "dictation"),
+							},
+						});
+					},
+				}),
 				transferTool({
 					session: here.info.value.workspace as SessionId,
 					sessionName: () => here.info.value.name,

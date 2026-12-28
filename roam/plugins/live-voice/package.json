@@ -25,6 +25,7 @@
     "*.css",
     "shared",
     "CHANGELOG.md",
+    "docs",
     "media",
     "dictation",
     "ui",

@@ -116,6 +116,18 @@ function voiceAuth(
 	return { token, headers, baseUrl, accountId };
 }
 
+export function voiceReadiness(
+	held: readonly HeldProvider[],
+	settings: VoiceSettings,
+	mode: VoiceMode,
+) {
+	const signIn = requiredSignIn(settings, mode);
+	return {
+		ready: held.some((item) => matches(item, signIn)),
+		required: signIn.label,
+	};
+}
+
 export async function authorizeVoice(
 	held: readonly HeldProvider[],
 	context: Context,
