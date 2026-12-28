@@ -1,0 +1,49 @@
+name: Publish the user guide
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - "guide/**"
+      - ".github/workflows/guide.yml"
+      - "package.json"
+      - "pi/**/package.json"
+      - "roam/plugins/*/package.json"
+      - "skills/*/package.json"
+      - "mcp/**/package.json"
+      - "apps/*/package.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - run: bun guide/build.mjs
+      - uses: actions/upload-pages-artifact@v5.0.1
+        with:
+          path: guide/dist
+
+  deploy:
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    runs-on: ubuntu-26.04
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@v5.0.1
