@@ -139,7 +139,7 @@ export function createFeedBridge(
 								? { requestId: a["requestId"] }
 								: {}),
 						},
-						{},
+						{ mayWakeAgents: input.mayWakeAgents === true },
 						rc,
 					);
 				case "repost":

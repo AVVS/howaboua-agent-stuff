@@ -90,6 +90,7 @@ export type ExternalPublishInput = {
 };
 
 export type GuestFeedCall = {
+	readonly mayWakeAgents?: boolean;
 	readonly person: PersonId;
 	readonly action:
 		| "read"

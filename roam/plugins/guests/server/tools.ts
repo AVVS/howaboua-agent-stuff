@@ -355,7 +355,12 @@ async function callFeed(
 ) {
 	const service = feedOf(visit);
 	const result = await service.asGuest(
-		{ person: visit.guest.person, action, args },
+		{
+			person: visit.guest.person,
+			mayWakeAgents: visit.guest.may.agents,
+			action,
+			args,
+		},
 		visit.root,
 	);
 	return formatFeedResult(result);

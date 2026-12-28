@@ -62,6 +62,7 @@ export const FeedActors = feed.registry<
 >("actors", { version: 1 });
 
 export type GuestFeedCall = {
+	readonly mayWakeAgents?: boolean;
 	readonly person: PersonId;
 	readonly action:
 		| "read"

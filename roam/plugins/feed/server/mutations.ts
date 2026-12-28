@@ -40,6 +40,7 @@ import { extractFirstUrl, unfurlLink } from "./unfurl.ts";
 import { FollowsTable, MutesTable, PollVotesTable } from "./tables.ts";
 import {
 	type ActorIdentity,
+	type ComposeMeta,
 	optWs,
 	type PostRow,
 	safeJson,
@@ -52,7 +53,7 @@ export async function composePost(
 	caller: FeedCaller,
 	author: ActorIdentity,
 	input: Static<typeof ComposeInput>,
-	meta: { sourceSession?: SessionId | null; sourceEntry?: number | null },
+	meta: ComposeMeta,
 	ctx: RoamContext,
 ): Promise<Post> {
 	const access = new AccessChecker(caller, env.runtime(), ctx);
@@ -269,7 +270,7 @@ export async function composePost(
 	}
 
 	const liveCtx = env.getLiveCtx();
-	if (wakeTargets.length > 0 && liveCtx) {
+	if (meta.mayWakeAgents !== false && wakeTargets.length > 0 && liveCtx) {
 		env.waker.enqueue(env, wakeTargets, row, author, liveCtx);
 	}
 

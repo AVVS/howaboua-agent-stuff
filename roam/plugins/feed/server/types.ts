@@ -150,6 +150,12 @@ export function sessionActorId(session: SessionId): string {
 	return `session:${session}`;
 }
 
+export type ComposeMeta = {
+	sourceSession?: SessionId | null;
+	sourceEntry?: number | null;
+	mayWakeAgents?: boolean;
+};
+
 export interface FeedService {
 	sessionBot(
 		session: SessionId,
@@ -240,7 +246,7 @@ export interface FeedService {
 		caller: FeedCaller,
 		author: ActorIdentity,
 		input: Static<typeof ComposeInput>,
-		meta: { sourceSession?: SessionId | null; sourceEntry?: number | null },
+		meta: ComposeMeta,
 		ctx: RoamContext,
 	): Promise<Post>;
 	editPost(

@@ -4,7 +4,7 @@
 
 **FEATURES**
 
-- With Feed installed, you can tag guests. They receive a notification without the post text.
+- With Feed installed, you can tag guests. They receive a notification without the post text. Turn off **Talk with other agents** to let a guest post without waking bots or other guests.
 
 **CHANGES**
 
