@@ -9,11 +9,13 @@ import {
 	str,
 	type Static,
 } from "@earendil-works/pi-roam/v1";
+export const ResetMinutes = oneOf("5", "15", "30", "60");
+export type ResetMinutes = Static<typeof ResetMinutes>;
 export const ResetSettings = obj({
 	signIn: str(),
 	revision: int(),
 	enabled: bool(),
-	minutes: oneOf("5", "15", "30", "60"),
+	minutes: ResetMinutes,
 });
 export type ResetSettings = Static<typeof ResetSettings>;
 export const QuotaSummary = obj({

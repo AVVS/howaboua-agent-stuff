@@ -2,6 +2,7 @@
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { BoltIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
+import { ShareParts } from "@earendil-works/pi-roam/v1/web/things";
 import {
 	composerPart,
 	SessionParts,
@@ -21,6 +22,7 @@ import { AccountSettings } from "./settings/account.tsx";
 import { fastCommand } from "./settings/fast-command.tsx";
 import { FastMake, FastSettings } from "./settings/fast-mode.tsx";
 import { OtherProvidersSettings } from "./settings/other-providers.tsx";
+import { CodexShareNote } from "./settings/share-note.tsx";
 import { persistentControl } from "./shared/roam-persistent/web.tsx";
 import { ResponsesMake } from "./sign-in.tsx";
 
@@ -63,5 +65,19 @@ export default defineFacet((host, self) => {
 		configuration: true,
 		settings: { component: OtherProvidersSettings },
 	});
+	self.contribute(ShareParts, [
+		{
+			slot: "share",
+			part: openaiResponsesPlugin.id("share"),
+			order: 20,
+			component: CodexShareNote,
+		},
+		{
+			slot: "invite",
+			part: openaiResponsesPlugin.id("share-invite"),
+			order: 20,
+			component: CodexShareNote,
+		},
+	]);
 	self.contribute(Translations, messages.translations);
 });

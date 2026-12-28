@@ -201,8 +201,8 @@ export default defineFacet((host, self) => {
 		relationshipBySessionId.set(sessionId, rel);
 	};
 
-	const { isCodex } = installPersistent(host, self);
 	let fastRules: () => FastRules = () => [];
+	const { isCodex } = installPersistent(host, self, () => fastRules());
 	thingHarness(self, FastModeKind, (things) => {
 		const use = withTicks(things.at(-1)?.ref, "use");
 		fastRules = () => use?.rules.value ?? [];

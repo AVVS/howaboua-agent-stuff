@@ -9,6 +9,8 @@
 - With ChatGPT, `/fast` switches Fast mode for this session and its subagents. `/fast ultrafast` selects the fastest tier on supported models.
 - **Latest models only** is off by default for ChatGPT and API key accounts. Turn it on to hide older versions from the picker and subagents. Chats, subagents and defaults using a hidden model need a new selection before they can run.
 - Choose **Codex Fast mode** per model for a project or a single session. Your ChatGPT account’s settings still apply unless you override them. Thanks @PurpleMyst.
+- Agents can inspect non-secret Codex account options, effective Fast tier, and cached quota (`status`).
+- Sharing a Codex provider or a place using one now shows a reminder about shared account access and quota.
 
 **CHANGES**
 

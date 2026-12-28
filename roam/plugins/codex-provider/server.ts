@@ -4,12 +4,15 @@ import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { UsageLine } from "./quota/preference.ts";
 import { randomUUID } from "node:crypto";
 import {
+	allow,
 	BACKGROUND_CONTEXT,
 	bool,
 	type Caller,
 	callerKeyOf,
+	constant,
 	type Credential,
 	defineFacet,
+	deny,
 	type EpochMs,
 	forbidden,
 	int,
@@ -19,6 +22,7 @@ import {
 	nullable,
 	obj,
 	oneOf,
+	opt,
 	str,
 	type ThingId,
 	type WorkspaceId,
@@ -33,6 +37,7 @@ import {
 	type RequestAuth,
 } from "@earendil-works/pi-roam/v1/providers";
 import {
+	callerKey,
 	callerOf,
 	loadProvider,
 	ServerRuntime,
@@ -67,10 +72,11 @@ import {
 	FastRules,
 	NativeSignIn,
 	OpenAIOptions,
-	type OpenAIResponsesId,
+	OpenAIResponsesId,
 	OpenAIResponsesKind,
 	ResponsesMode,
 } from "./contract.ts";
+import { CodexStatus, CodexStatusSnapshot } from "./status/contract.ts";
 import { encodeKeepalive, KEEPALIVE_HEADER } from "./cache/plan.ts";
 import { COMPACTION_HEADER, encodeCompaction } from "./compaction/policy.ts";
 import { subscriptionModels } from "./responses/subscription-models.ts";
@@ -475,10 +481,101 @@ function providerAccess(objSelf: RoamSelf, thing: OpenAIResponsesId) {
 
 	return { config, options, authorize };
 }
+const CodexStatusReader = openaiResponsesPlugin.local("codex-status-reader", {
+	version: 1,
+	params: { thing: OpenAIResponsesId },
+	members: {
+		read: method(obj({ refreshQuota: opt(bool()) }), CodexStatusSnapshot),
+	},
+});
+
+function serveCodexStatus(host: RoamFacetHost) {
+	host.serve(CodexStatusReader, ({ thing }, localSelf) => {
+		const source = NativeSource.at(localSelf, thing).value;
+		const config = StoredConfig.at(localSelf, thing).value;
+		const options = OptionsValue.at(localSelf, thing).value;
+		const registry = localSelf.get(QuotaRegistry, {});
+		const runner = localSelf.get(QuotaRunner, { thing });
+		return {
+			read: async ({ refreshQuota }, ctx) => {
+				const cfg = config.value;
+				const native = source.value;
+				const resets = currentResets(thing, cfg, registry.settings.value);
+				const isDirectSubscription =
+					native === null &&
+					cfg.mode === "codex" &&
+					cfg.method === "oauth" &&
+					Boolean(cfg.secretToken) &&
+					cfg.failedAt === 0;
+				const quota =
+					refreshQuota === true && isDirectSubscription
+						? await runner.refresh({}, ctx)
+						: await runner.cached({}, ctx);
+				return {
+					mode: cfg.mode,
+					status:
+						native || (cfg.secretToken && cfg.failedAt === 0)
+							? ("signedIn" as const)
+							: ("signInAgain" as const),
+					linked: native !== null,
+					options: options.value,
+					resets: { enabled: resets.enabled, minutes: resets.minutes },
+					quota,
+				};
+			},
+		};
+	});
+
+	host.serve(
+		CodexStatus,
+		(_params, principal, { session }, localSelf) => {
+			const runtime = localSelf.registry(ServerRuntime);
+			return {
+				inspect: ({ provider, refreshQuota }, ctx) =>
+					runtime.value.host.root(async (rootCtx) => {
+						const things = await rootCtx.get(Things, {});
+						const answer = await things.answerOf(
+							{
+								workspace: session,
+								thing: provider,
+								callerKey: callerKey(principal),
+							},
+							rootCtx,
+						);
+						if (
+							answer?.kind !== OpenAIResponsesKind.name ||
+							!answer.ticks.includes("route")
+						) {
+							throw forbidden(
+								"This session does not have access to that Codex provider.",
+							);
+						}
+						const reader = await rootCtx.get(CodexStatusReader, {
+							thing: provider,
+						});
+						return reader.read(
+							refreshQuota !== undefined ? { refreshQuota } : {},
+							rootCtx,
+						);
+					}, ctx),
+			};
+		},
+		{
+			admit: (_params, principal) =>
+				constant(
+					principal.kind === "worker"
+						? allow({ session: principal.session })
+						: deny("A session's own worker only"),
+				),
+		},
+	);
+}
+
 export default defineFacet((host, self) => {
 	serveFastMode(host);
 	serveCustomRoutes(host);
 	serveQuota(host);
+	serveCodexStatus(host);
 	host.serve(QuotaRunner, ({ thing }, localSelf) => {
 		const { config, authorize } = providerAccess(localSelf, thing);
 		return runQuota(

@@ -164,5 +164,7 @@ export const messages = openaiResponsesPlugin.messages({
 		signedIn: "Signed in",
 		signInAgain: "Sign in required",
 		personRequired: "A person must sign in to Howaboua Codex.",
+		shareWarning:
+			"People and agents in this place share the connected ChatGPT subscription or OpenAI API billing and quota.",
 	},
 });

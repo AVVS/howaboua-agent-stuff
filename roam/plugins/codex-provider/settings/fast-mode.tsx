@@ -58,9 +58,12 @@ function Form({
 	workspace,
 	onState,
 	blocked,
+	prefill,
 	start,
 }: Props & { start: FastRules }) {
-	const [rules, setRules] = useState(start);
+	const [rules, setRules] = useState(() =>
+		prefill?.rules ? prefill.rules.reduce(changeFast, start) : start,
+	);
 	useMakeState(onState, () => ({ kind: "ready", input: { rules } }), [rules]);
 	return (
 		<Accounts
