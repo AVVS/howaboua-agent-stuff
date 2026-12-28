@@ -92,14 +92,14 @@ export default defineFacet((host, self) => {
 	serveResidents(host);
 
 	contribute(host, botsPlugin.id("feed-actors"), (part) => {
-		const store = part.get(BotStore, {});
 		const runtime = part.registry(ServerRuntime);
 		part.contribute(FeedActors, {
 			kind: "bot",
 			async list(ctx) {
-				const { bots, work, own, jobs } = store.known.value;
-				if (!bots.length) return [];
 				return runtime.value.host.root(async (root) => {
+					const store = await root.get(BotStore, {});
+					const { bots, work, own, jobs } = store.known.value;
+					if (!bots.length) return [];
 					const things = await root.get(Things, {});
 					const archived = await things.archivedOf(
 						{ workspaces: bots.map(({ session }) => placeOf(session)) },
@@ -138,22 +138,26 @@ export default defineFacet((host, self) => {
 			async wake(actorId, event, ctx) {
 				if (!actorId.startsWith("bot:")) return "skipped";
 				const session = actorId.slice("bot:".length) as SessionId;
-				const bot = store.known.value.bots.find(
-					(item) => item.session === session,
-				);
-				if (!bot) return "skipped";
-				if (event.authorKind !== "person" && !bot.may.agents) return "skipped";
-				const alive = await runtime.value.host.root(async (root) => {
+				return runtime.value.host.root(async (root) => {
+					const store = await root.get(BotStore, {});
+					const bot = store.known.value.bots.find(
+						(item) => item.session === session,
+					);
+					if (!bot) return "skipped" as const;
+					if (event.authorKind !== "person" && !bot.may.agents)
+						return "skipped" as const;
 					const things = await root.get(Things, {});
 					const [state] = await things.archivedOf(
 						{ workspaces: [placeOf(session)] },
 						root,
 					);
-					return !!state && !state.archived;
+					if (!state || state.archived) return "skipped" as const;
+					const id = `feed:${event.postId}:${event.reason}:${event.authorId}`;
+					return store.feedWake(
+						{ bot: session, event: { ...event, id } },
+						root,
+					);
 				}, ctx);
-				if (!alive) return "skipped";
-				const id = `feed:${event.postId}:${event.reason}:${event.authorId}`;
-				return store.feedWake({ bot: session, event: { ...event, id } }, ctx);
 			},
 		});
 	});

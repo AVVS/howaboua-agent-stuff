@@ -254,14 +254,14 @@ export default defineFacet((host, self) => {
 	});
 
 	contribute(host, discaPlugin.id("feed-actors"), (part) => {
-		const awake = part.get(AwakeSessions, {});
 		const runtime = part.registry(ServerRuntime);
 		part.contribute(FeedActors, {
 			kind: "bot",
 			async list(ctx) {
-				const items = awake.known.value.items;
-				if (!items.length) return [];
 				return runtime.value.host.root(async (root) => {
+					const awake = await root.get(AwakeSessions, {});
+					const items = awake.known.value.items;
+					if (!items.length) return [];
 					const things = await root.get(Things, {});
 					const archived = await things.archivedOf(
 						{
@@ -299,9 +299,10 @@ export default defineFacet((host, self) => {
 			async wake(actorId, event, ctx) {
 				if (!actorId.startsWith("bot:")) return "skipped";
 				const session = actorId.slice("bot:".length) as SessionId;
-				if (!awake.known.value.items.some((item) => item.session === session))
-					return "skipped";
 				const delivered = await runtime.value.host.root(async (root) => {
+					const awake = await root.get(AwakeSessions, {});
+					if (!awake.known.value.items.some((item) => item.session === session))
+						return false;
 					const things = await root.get(Things, {});
 					const [state] = await things.archivedOf(
 						{ workspaces: [session as unknown as WorkspaceId] },

@@ -47,30 +47,41 @@ export default defineFacet((host, self) => {
 	serveService(host, () => feedBridge);
 	serveGuests(host);
 	contribute(host, guestsPlugin.id("feed-actors"), (part) => {
-		const store = part.get(GuestStore, {});
-		const reachability = part.get(Reachability, {});
+		const runtime = part.registry(ServerRuntime);
 		part.contribute(FeedActors, {
 			kind: "guest",
-			async list() {
-				const { guests } = store.known.value;
-				const listening = reachability.listening.value;
-				return guests.map((guest) => ({
-					id: `guest:${guest.guest}`,
-					kind: "guest" as const,
-					handle: guest.name,
-					name: guest.name,
-					about: guest.about,
-					face: guest.face,
-					person: guest.person,
-					workspace: guest.place,
-					connected: listening.includes(guest.guest),
-					acceptsAuto: false,
-				}));
+			async list(ctx) {
+				return runtime.value.host.root(async (root) => {
+					const [store, reachability] = await Promise.all([
+						root.get(GuestStore, {}),
+						root.get(Reachability, {}),
+					]);
+					const { guests } = store.known.value;
+					const listening = reachability.listening.value;
+					return guests.map((guest) => ({
+						id: `guest:${guest.guest}`,
+						kind: "guest" as const,
+						handle: guest.name,
+						name: guest.name,
+						about: guest.about,
+						face: guest.face,
+						person: guest.person,
+						workspace: guest.place,
+						connected: listening.includes(guest.guest),
+						acceptsAuto: false,
+					}));
+				}, ctx);
 			},
 			async wake(actorId, event, ctx) {
 				if (!actorId.startsWith("guest:")) return "skipped";
 				const id = actorId.slice("guest:".length) as ThingId;
-				return store.feedWake({ guest: id, authorKind: event.authorKind }, ctx);
+				return runtime.value.host.root(async (root) => {
+					const store = await root.get(GuestStore, {});
+					return store.feedWake(
+						{ guest: id, authorKind: event.authorKind },
+						root,
+					);
+				}, ctx);
 			},
 		});
 	});
