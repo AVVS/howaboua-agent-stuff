@@ -48,7 +48,7 @@ import { RecordingMention } from "./recording-mention.ts";
 import { CallWindow } from "./ui/call-window.tsx";
 import { VoiceIcon } from "./ui/icons.tsx";
 import { VoiceControls } from "./ui/controls.tsx";
-import { VoiceRing } from "./ui/ring.ts";
+import { VoiceRing } from "./shared/roam-voice/ring.ts";
 
 export default defineFacet((host, self) => {
 	host.serve(VoiceRing, { compose: (table) => table[0]?.value });

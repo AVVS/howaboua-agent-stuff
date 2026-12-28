@@ -22,7 +22,7 @@ import {
 	googleProviderId,
 	isInteractionsModelId,
 } from "./shared/model.ts";
-import { PccToolPresentation } from "./shared/tool-presentation.ts";
+import { PccToolPresentation } from "./shared/roam-pcc/tool-presentation.ts";
 
 const name = agentTool(GoogleKind.name, "view-media");
 

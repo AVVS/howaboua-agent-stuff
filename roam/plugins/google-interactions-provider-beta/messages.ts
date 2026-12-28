@@ -30,6 +30,8 @@ export const messages = googlePlugin.messages({
 		ultraClientSecretPlaceholder: "Paste new client secret",
 		save: "Save",
 		clearCredentials: "Clear Vault credentials",
+		viewedMedia: "Viewed media",
+		viewingMedia: "Viewing media",
 		shareWarning:
 			"Access here uses this Howaboua Google account and shares its API or Google AI Ultra quota.",
 	},

@@ -1,5 +1,6 @@
 import { Stack, Tabs } from "@earendil-works/elanor-react";
 import {
+	agentTool,
 	defineFacet,
 	type InputOf,
 	Translations,
@@ -33,6 +34,10 @@ import {
 	ShareParts,
 	type SharePartProps,
 } from "@earendil-works/pi-roam/v1/web/things";
+import {
+	type CardCall,
+	toolCard,
+} from "@earendil-works/pi-roam/v1/web/transcript";
 import { useState } from "react";
 import { GoogleKind } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -40,8 +45,26 @@ import { googlePlugin } from "./plugin.ts";
 import { UltraSettingsRow } from "./ultra-settings.tsx";
 import type { UltraUsage } from "./usage.ts";
 
+function pathArg(call: CardCall): string | undefined {
+	if (call.args.kind !== "object") return undefined;
+	const value = call.args.value["path"];
+	return typeof value === "string" && value.trim() ? value : undefined;
+}
+
 const flow = flowOf(GoogleKind);
 export default defineFacet((_host, self) => {
+	toolCard(self, agentTool(GoogleKind.name, "view-media"), {
+		describe: () => ({
+			kind: "file",
+			verb: messages.message("viewedMedia"),
+		}),
+		running: () => ({
+			kind: "file",
+			verb: messages.message("viewingMedia"),
+		}),
+		file: pathArg,
+		description: pathArg,
+	});
 	self.contribute(PiSettings, [
 		{
 			slot: "this-pi",

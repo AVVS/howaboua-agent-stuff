@@ -1,20 +1,13 @@
-import { plugin, type SessionRequestRow } from "@earendil-works/pi-roam/v1";
+import type { SessionRequestRow } from "@earendil-works/pi-roam/v1";
 import type { VoiceSession } from "./provider.ts";
+import type { VoicePromptReport } from "./shared/roam-voice/prompts.ts";
 
-type Report = { id: string; active: boolean; prompt: string };
-type Listener = (report: Report) => void;
 type WaitingEntry = {
 	readonly prompt: string;
 	readonly source: "voice" | "request";
 };
 
 const MAX_ANNOUNCED = 500;
-
-/** Shared token only, so voice works without Ask. It never carries the question. */
-export const VoicePrompts = plugin("howaboua.ask").registry<
-	Listener,
-	readonly Listener[]
->("realtime-voice-prompt", { version: 1 });
 
 /** Concise non-secret spoken announcement for a native Inbox `SessionRequestRow.type`. */
 function spokenPromptForRequestType(type: string): string {
@@ -73,7 +66,7 @@ export function spokenPrompts(options?: { readonly startedAt?: number }) {
 		setActiveObserver(observer: ((active: boolean) => void) | undefined) {
 			onActiveChange = observer;
 		},
-		report({ id, active, prompt }: Report) {
+		report({ id, active, prompt }: VoicePromptReport) {
 			if (!active || !prompt.trim()) {
 				waiting.delete(id);
 				return;

@@ -32,11 +32,14 @@ import {
 	SessionSettings,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { recordingInput } from "./responses/recordings.ts";
+import { isAstraAudioModel } from "./shared/codex-audio/inline-audio.ts";
+import { PccInlineAudio } from "./shared/roam-pcc/inline-audio.ts";
 import {
-	recordingInput,
+	AudioInputProviders,
 	Recordings,
 	type RecordingSource,
-} from "./responses/recordings.ts";
+} from "./shared/roam-recordings/recordings.ts";
 import { ModelProviderCode } from "@earendil-works/pi-roam/v1/worker/providers";
 import {
 	applyCodexBody,
@@ -222,6 +225,14 @@ export default defineFacet((host, self) => {
 	/** Each session's keepalive, as its last request was allowed it. */
 	const plans = new Map<string, KeepalivePlan>();
 
+	self.contribute(PccInlineAudio, {
+		kind: OpenAIResponsesKind.name,
+		supportsInlineAudio: isAstraAudioModel,
+	});
+	self.contribute(AudioInputProviders, {
+		kind: OpenAIResponsesKind.name,
+		hearsAudio: isAstraAudioModel,
+	});
 	host.serve(Recordings, {
 		compose: (table) => table.map(({ value }) => value),
 	});

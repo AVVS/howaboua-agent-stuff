@@ -44,7 +44,7 @@ import {
 	VoiceChannel,
 	type VoiceEvent,
 } from "./contract.ts";
-import { spokenPrompts, VoicePrompts } from "./ask-prompts.ts";
+import { spokenPrompts } from "./ask-prompts.ts";
 import { callRecord, type SpokenTasks, taskDelivery } from "./conversation.ts";
 import { voicePlugin } from "./plugin.ts";
 import {
@@ -52,7 +52,13 @@ import {
 	defaultRecordings,
 	type VoiceSettings,
 } from "./settings.ts";
-import { PccToolPresentation } from "./shared/tool-presentation.ts";
+import { PccToolPresentation } from "./shared/roam-pcc/tool-presentation.ts";
+import {
+	type AudioInputCapability,
+	AudioInputProviders,
+	contributeRecordingSource,
+} from "./shared/roam-recordings/recordings.ts";
+import { VoicePrompts } from "./shared/roam-voice/prompts.ts";
 import {
 	toolbox,
 	type VoiceTool,
@@ -63,7 +69,6 @@ import { DEFAULT_NATIVE_AUDIO_SECTION } from "./shared/settings.ts";
 import {
 	hearsRecordings,
 	recordingExpander,
-	Recordings,
 	recordingStore,
 } from "./recordings.ts";
 import { liveCalls, TRANSFER_TOOL, transferTool } from "./transfer.ts";
@@ -299,13 +304,21 @@ export default defineFacet((host, self) => {
 			return tools;
 		},
 	});
+	host.serve(AudioInputProviders, {
+		compose: (table) =>
+			table
+				.map(({ value }) => value)
+				.filter((value): value is AudioInputCapability => value !== undefined),
+	});
 	let folder = () => "";
 	let openHarness: () => OpenHarness | undefined = () => undefined;
+	let audioCapabilities: () => readonly AudioInputCapability[] = () => [];
 	async function hears(target: Conversation | undefined, ctx: Context) {
 		const model = target && (await target.agent(ctx)).model;
 		return (
 			!!model &&
 			hearsRecordings(
+				audioCapabilities(),
 				providers.find((item) => item.thing === model.provider)?.kind,
 				model.modelId,
 			)
@@ -322,7 +335,9 @@ export default defineFacet((host, self) => {
 		folder = () => runtime.value.dir;
 		const harness = part.registry(SessionHarness);
 		openHarness = () => harness.value;
-		part.contribute(Recordings, recordings.read);
+		const audioInput = part.registry(AudioInputProviders);
+		audioCapabilities = () => audioInput.value;
+		contributeRecordingSource(part, recordings.read);
 	});
 	recordingExpander(self, recordings, async (conversation, ctx) =>
 		hears(

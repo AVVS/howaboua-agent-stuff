@@ -8,3 +8,4 @@
 - Calls in a chat with more than one resident persona (such as a Bot that also runs Disca) combine both personas instead of dropping one.
 - Agents can inspect active non-secret Live Voice settings and provider readiness (`status`).
 - Active voice calls now announce waiting Inbox requests from Guardian, Browser, Swarm, Bots, Disca, MCP and Roam itself, not only Ask.
+- Voice recordings now work with any audio-capable model provider (including Gemini Interactions), not only Codex Astra.

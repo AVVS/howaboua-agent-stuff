@@ -16,12 +16,43 @@ import { ModelProviderCode } from "@earendil-works/pi-roam/v1/worker/providers";
 import { GoogleKind, GoogleStatus, GoogleStatusResult } from "./contract.ts";
 import { installViewMedia } from "./media.ts";
 import { googlePlugin } from "./plugin.ts";
-import { generateContentApi, interactionsApi } from "./shared/model.ts";
+import {
+	generateContentApi,
+	googleAiUltraProviderId,
+	googleProviderId,
+	interactionsApi,
+	isInteractionsModelId,
+} from "./shared/model.ts";
+import {
+	AudioInputProviders,
+	GoogleRecordings,
+} from "./shared/roam-recordings/recordings.ts";
 import { googleTransport } from "./shared/transport.js";
 
+const MAX_GOOGLE_AUDIO_BYTES = 16 * 1024 * 1024;
+
 export default defineFacet((host, self) => {
+	host.serve(GoogleRecordings, {
+		compose: (table) => table.map(({ value }) => value),
+	});
+	let hasUltra = false;
+	let hasStudio = false;
+	self.contribute(AudioInputProviders, {
+		kind: GoogleKind.name,
+		hearsAudio: (modelId) =>
+			isInteractionsModelId(modelId) || (hasUltra && !hasStudio),
+	});
 	const resolveMedia = installViewMedia(host, self);
 	contribute(host, googlePlugin.id("worker"), (object) => {
+		const recordingSources = object.registry(GoogleRecordings);
+		const resolveRecording = (id: string) => {
+			for (const read of recordingSources.value) {
+				const wav = read(id);
+				if (wav && wav.length > 0 && wav.length <= MAX_GOOGLE_AUDIO_BYTES)
+					return wav;
+			}
+			return undefined;
+		};
 		const lifetime = object.open(
 			async () => new AbortController(),
 			async (controller) => controller.abort(),
@@ -35,12 +66,29 @@ export default defineFacet((host, self) => {
 					return {
 						...native,
 						chatApis: [generateContentApi, interactionsApi],
-						...googleTransport(native, lifetime.value.signal, resolveMedia),
+						...googleTransport(
+							native,
+							lifetime.value.signal,
+							resolveMedia,
+							resolveRecording,
+						),
 					};
 				},
 			},
 		]);
 		thingHarness(object, GoogleKind, (things) => {
+			hasUltra = things.some(
+				({ ref, granted }) =>
+					granted.has("use") &&
+					ref.state.value.kind === "live" &&
+					ref.info.value.providerType === googleAiUltraProviderId,
+			);
+			hasStudio = things.some(
+				({ ref, granted }) =>
+					granted.has("use") &&
+					ref.state.value.kind === "live" &&
+					ref.info.value.providerType === googleProviderId,
+			);
 			if (things.length === 0) return {};
 			const statusTool = defineTool({
 				name: agentTool(GoogleKind.name, "status"),
