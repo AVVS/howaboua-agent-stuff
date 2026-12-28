@@ -1,20 +1,22 @@
-// Server-side workspace ACL checks using Roam's Things.answerOf without waking idle workers.
+// Server-side workspace, Thing, and project-file ACL checks using Roam's native access rules.
 import {
+	type Caller,
 	type CallerKey,
+	callerKeyOf,
 	type PersonId,
 	type SessionId,
+	type Source,
+	type ThingId,
 	until,
 	Workspace,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import {
-	callerKey,
-	type ServerRuntime,
-	Things,
-} from "@earendil-works/pi-roam/v1/server";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { type ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
+import { placeReachNow } from "@earendil-works/pi-roam/v1/server/files";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import type { RoamContext } from "../plugin.ts";
+import { type RoamContext, vaultPlugin } from "../plugin.ts";
 
 export type VaultCaller =
 	| {
@@ -30,15 +32,29 @@ export type SpaceMeta = {
 	readonly kind: "global" | "project" | "session" | "other";
 };
 
-const personKey = (person: PersonId): CallerKey =>
-	callerKey({ kind: "person", person } as unknown as Parameters<
-		typeof callerKey
-	>[0]);
+export function toRoamCaller(caller: VaultCaller): Caller {
+	if (caller.kind === "person") {
+		return { kind: "person", person: caller.person };
+	}
+	if (caller.kind === "session") {
+		return { kind: "agent", session: caller.session };
+	}
+	return { kind: "server" };
+}
 
-const sessionKey = (session: SessionId): CallerKey =>
-	callerKey({ kind: "worker", session } as unknown as Parameters<
-		typeof callerKey
-	>[0]);
+function sourceOfCaller(caller: VaultCaller): Source {
+	if (caller.kind === "person") {
+		return { kind: "person", person: caller.person };
+	}
+	if (caller.kind === "session") {
+		return { kind: "agent", session: caller.session };
+	}
+	return { kind: "plugin", plugin: vaultPlugin.name };
+}
+
+function callerKeyFor(caller: VaultCaller): CallerKey {
+	return callerKeyOf(toRoamCaller(caller));
+}
 
 export function workspaceOfSession(session: SessionId): WorkspaceId {
 	return session as unknown as WorkspaceId;
@@ -49,24 +65,6 @@ export function normalizeSpace(raw?: string | null): string {
 	const trimmed = raw.trim();
 	if (!trimmed || trimmed.toLowerCase() === "global") return "";
 	return trimmed;
-}
-
-async function canCallerReadWorkspace(
-	key: CallerKey,
-	workspace: WorkspaceId,
-	runtime: ServerRuntime,
-	ctx: RoamContext,
-): Promise<boolean> {
-	return runtime.host
-		.root(async (root) => {
-			const things = await root.get(Things, {});
-			const answer = await things.answerOf(
-				{ workspace, thing: workspace, callerKey: key },
-				root,
-			);
-			return !!answer?.ticks.length;
-		}, ctx)
-		.catch(() => false);
 }
 
 async function readSpaceMeta(
@@ -94,16 +92,47 @@ async function readSpaceMeta(
 }
 
 export class AccessChecker {
-	private readonly caller: VaultCaller;
+	readonly caller: VaultCaller;
 	private readonly runtime: ServerRuntime;
 	private readonly ctx: RoamContext;
-	private readonly readCache = new Map<string, Promise<boolean>>();
+	private readonly readSpaceCache = new Map<string, Promise<boolean>>();
+	private readonly ticksCache = new Map<string, Promise<readonly string[]>>();
 	private readonly metaCache = new Map<string, Promise<SpaceMeta>>();
 
 	constructor(caller: VaultCaller, runtime: ServerRuntime, ctx: RoamContext) {
 		this.caller = caller;
 		this.runtime = runtime;
 		this.ctx = ctx;
+	}
+
+	roamCaller(): Caller {
+		return toRoamCaller(this.caller);
+	}
+
+	sourceOfCaller(): Source {
+		return sourceOfCaller(this.caller);
+	}
+
+	private thingTicks(
+		workspace: WorkspaceId,
+		thing: ThingId | WorkspaceId,
+	): Promise<readonly string[]> {
+		const cacheKey = `${workspace}\t${thing}`;
+		const hit = this.ticksCache.get(cacheKey);
+		if (hit) return hit;
+		const key = callerKeyFor(this.caller);
+		const work = this.runtime.host
+			.root(async (root) => {
+				const things = await root.get(Things, {});
+				const answer = await things.answerOf(
+					{ workspace, thing, callerKey: key },
+					root,
+				);
+				return answer?.ticks ?? [];
+			}, this.ctx)
+			.catch(() => [] as readonly string[]);
+		this.ticksCache.set(cacheKey, work);
+		return work;
 	}
 
 	canReadSpace(space: string): Promise<boolean> {
@@ -115,20 +144,80 @@ export class AccessChecker {
 		) {
 			return Promise.resolve(true);
 		}
-		const hit = this.readCache.get(space);
+		const hit = this.readSpaceCache.get(space);
 		if (hit) return hit;
-		const key =
-			this.caller.kind === "person"
-				? personKey(this.caller.person)
-				: sessionKey(this.caller.session);
-		const work = canCallerReadWorkspace(
-			key,
-			space as WorkspaceId,
-			this.runtime,
-			this.ctx,
-		);
-		this.readCache.set(space, work);
+		const wsId = space as WorkspaceId;
+		const work = this.thingTicks(wsId, wsId).then((ticks) => ticks.length > 0);
+		this.readSpaceCache.set(space, work);
 		return work;
+	}
+
+	async canReadThing(workspace: WorkspaceId, thing: ThingId): Promise<boolean> {
+		if (this.caller.kind === "server") return true;
+		const ticks = await this.thingTicks(workspace, thing);
+		return ticks.includes("read") || ticks.includes("write");
+	}
+
+	async canWriteThing(
+		workspace: WorkspaceId,
+		thing: ThingId,
+	): Promise<boolean> {
+		if (this.caller.kind === "server") return true;
+		const ticks = await this.thingTicks(workspace, thing);
+		return ticks.includes("write");
+	}
+
+	async canMakeInWorkspace(workspace: WorkspaceId): Promise<boolean> {
+		if (this.caller.kind === "server") return true;
+		const ticks = await this.thingTicks(workspace, workspace);
+		return ticks.includes("make");
+	}
+
+	async canDeleteThing(
+		workspace: WorkspaceId,
+		thing: ThingId,
+	): Promise<boolean> {
+		if (this.caller.kind === "server") return true;
+		const [docTicks, wsTicks] = await Promise.all([
+			this.thingTicks(workspace, thing),
+			this.thingTicks(workspace, workspace),
+		]);
+		return docTicks.includes("write") || wsTicks.includes("move");
+	}
+
+	async projectFileAccess(
+		workspace: WorkspaceId,
+		machine: MachineId,
+	): Promise<"use" | "read" | "none"> {
+		if (this.caller.kind === "server") return "use";
+		return this.runtime.host
+			.root(async (root) => {
+				const things = await root.get(Things, {});
+				const reach = await placeReachNow(
+					things,
+					{ workspace, machine },
+					this.roamCaller(),
+					root as unknown as Parameters<typeof placeReachNow>[3],
+				);
+				return reach.kind;
+			}, this.ctx)
+			.catch(() => "none" as const);
+	}
+
+	async canReadProjectFiles(
+		workspace: WorkspaceId,
+		machine: MachineId,
+	): Promise<boolean> {
+		const access = await this.projectFileAccess(workspace, machine);
+		return access === "read" || access === "use";
+	}
+
+	async canWriteProjectFiles(
+		workspace: WorkspaceId,
+		machine: MachineId,
+	): Promise<boolean> {
+		const access = await this.projectFileAccess(workspace, machine);
+		return access === "use";
 	}
 
 	spaceMeta(space: string): Promise<SpaceMeta> {

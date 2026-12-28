@@ -1,22 +1,17 @@
-// VaultServiceHost: SQLite storage, link indexing, full-text search, daily notes, canvases, and import/export.
+// VaultServiceHost: zero-SQLite native Roam adapter over Documents, Workspaces, Project .md files,
+// and VaultCanvasKind Things, indexed in-memory by the Blood-compiled Oxide WASM engine.
 import {
-	type EpochMs,
-	epochNow,
-	eq,
+	callerKeyOf,
 	int,
 	invalid,
-	query,
 	type Static,
-	uuidv7,
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import type {
 	Backlink,
 	CanvasDetail,
-	CanvasEdge,
-	CanvasNode,
 	CanvasSummary,
-	CanvasViewport,
 	CompletionItem,
 	DiagnosticItem,
 	EmbedResult,
@@ -39,12 +34,12 @@ import {
 	applyNoteEdits,
 	defaultDailyTemplate,
 	normalizeNotePath,
+	updateFrontmatter,
 } from "../markdown.ts";
 import {
 	type OxideSpaceScope,
 	OxideVaultIndex,
 	oxideLinkMention,
-	oxideParseNote,
 	oxideResolveDaily,
 } from "../oxide/bridge.ts";
 import {
@@ -55,9 +50,11 @@ import {
 import {
 	AccessChecker,
 	normalizeSpace,
+	toRoamCaller,
 	type VaultCaller,
 	workspaceOfSession,
 } from "./access.ts";
+import { DEFAULT_CANVAS_VIEWPORT } from "./canvas-kind.ts";
 import { normalizeDailyFolder, readDailyFolderForSpace } from "./kind.ts";
 import {
 	type DecodedNoteMeta,
@@ -65,25 +62,33 @@ import {
 	type LinkRow,
 	mapOxideGraphOut,
 	type NoteRow,
-	safeJson,
 	selectSpaceSlice,
-	toOxideNote,
 	toOxideNotes,
 	toStoredLinks,
 } from "./links.ts";
-import { CanvasesTable, LinksTable, NotesTable } from "./tables.ts";
+import {
+	type CanvasRow,
+	createCanvasThing,
+	createDocumentNote,
+	deleteCanvasThing,
+	deleteDocumentNote,
+	deleteProjectFile,
+	type DiscoveredWorkspace,
+	discoverSnapshot,
+	getPiWorkspaceId,
+	normalizeProjectRelPath,
+	type ProjectFileCacheEntry,
+	renameDocumentNote,
+	renameProjectFile,
+	resolveWorkspaceId,
+	saveCanvasThing,
+	spacePathKey,
+	writeDocumentNote,
+	writeProjectFile,
+} from "./roam-source.ts";
 
-type CanvasRow = {
-	readonly id: string;
-	readonly space: string;
-	readonly name: string;
-	readonly nodesJson: string;
-	readonly edgesJson: string;
-	readonly viewportJson: string;
-	readonly createdAt: EpochMs;
-	readonly updatedAt: EpochMs;
-	readonly deleted: boolean;
-};
+const SNAPSHOT_TTL_MS = 5_000;
+const MAX_CACHED_CALLERS = 16;
 
 function resolveCallerSpace(caller: VaultCaller, raw?: string | null): string {
 	const trimmed = raw?.trim();
@@ -107,7 +112,7 @@ function stemOfNotePath(path: string): string {
 
 /**
  * Picks the cleanest wikilink target string that resolves strictly to `target.id`
- * from `source` under both the caller's readable scope and the persisted link index.
+ * from `source` under the caller's readable scope.
  * Returns `undefined` when no wikilink can unambiguously target `target.id`.
  */
 function resolveUnambiguousMentionTarget(
@@ -140,35 +145,15 @@ function resolveUnambiguousMentionTarget(
 			scope,
 		});
 		if (!byCaller.found || byCaller.note_id !== target.id) continue;
-		const byIndex = oxideIndex.resolveTarget({
-			sourceSpace: source.space,
-			sourcePath: source.path,
-			targetRaw: candidate,
-			kind: "wikilink",
-		});
-		if (!byIndex.found || byIndex.note_id !== target.id) continue;
 		return candidate;
 	}
 	return undefined;
 }
 
-async function collectAll<T>(iter: AsyncIterable<T>): Promise<T[]> {
-	const out: T[] = [];
-	for await (const row of iter) out.push(row);
-	return out;
-}
-
-const liveNotesQuery = query(NotesTable)
-	.where((r) => eq(r.deleted, false))
-	.orderBy((r) => r.updatedAt, "desc");
-
-const allLinksQuery = query(LinksTable);
-
-const liveCanvasesQuery = query(CanvasesTable)
-	.where((r) => eq(r.deleted, false))
-	.orderBy((r) => r.updatedAt, "desc");
-
-const DEFAULT_VIEWPORT: CanvasViewport = { x: 0, y: 0, zoom: 1 };
+const UNRESTRICTED_SCOPE: OxideSpaceScope = {
+	restrictSpaces: false,
+	allowedSpaces: [],
+};
 
 export const VaultServiceHost = vaultPlugin.local("service-host", {
 	version: 1,
@@ -186,7 +171,7 @@ export interface VaultService {
 	): Promise<boolean>;
 	overview(
 		caller: VaultCaller,
-		opts: { space?: string; includeConnected?: boolean },
+		opts: { space?: string; includeConnected?: boolean; refresh?: boolean },
 		ctx: RoamContext,
 	): Promise<OverviewResult>;
 	getNote(
@@ -360,28 +345,14 @@ function todayIsoLocal(): string {
 	return `${y}-${m}-${day}`;
 }
 
-function spacePathKey(space: string, path: string): string {
-	return `${space}\t${path.toLowerCase()}`;
-}
-
-function noteMetadata(path: string, content: string) {
-	const parsed = oxideParseNote(path, content);
-	const propsObj: Record<string, string> = {};
-	for (const p of parsed.properties) {
-		propsObj[p.key] = p.value;
-	}
-	return {
-		title: parsed.title,
-		description: parsed.description,
-		noteType: parsed.note_type,
-		tagsJson: JSON.stringify(parsed.tags),
-		aliasesJson: JSON.stringify(parsed.aliases),
-		propertiesJson: JSON.stringify(propsObj),
-	};
-}
-
-interface CachedState {
-	revision: number;
+interface CallerSnapshot {
+	readonly callerKey: string;
+	readonly fetchedAt: number;
+	readonly revision: number;
+	readonly piId: string;
+	workspaces: DiscoveredWorkspace[];
+	workspaceMap: Map<string, DiscoveredWorkspace>;
+	spaceNames: Map<string, string>;
 	notes: NoteRow[];
 	notesById: Map<string, NoteRow>;
 	decodedMeta: Map<string, DecodedNoteMeta>;
@@ -389,7 +360,6 @@ interface CachedState {
 	linksBySource: Map<string, LinkRow[]>;
 	linksByTarget: Map<string, LinkRow[]>;
 	canvases: CanvasRow[];
-	distinctSpaces: string[];
 }
 
 function indexLinkLists(links: readonly LinkRow[]): {
@@ -417,21 +387,59 @@ function indexLinkLists(links: readonly LinkRow[]): {
 	return { linksBySource, linksByTarget };
 }
 
+function computeLinksWithOxide(
+	oxideIndex: OxideVaultIndex,
+	notes: readonly NoteRow[],
+	spaceNames: ReadonlyMap<string, string>,
+	decodedMeta: ReadonlyMap<string, DecodedNoteMeta>,
+): LinkRow[] {
+	oxideIndex.syncVault(toOxideNotes(notes, spaceNames, decodedMeta), []);
+	if (notes.length === 0) return [];
+	const resolvedBatch = oxideIndex.buildLinksBatch(notes.map((n) => n.id));
+	const perSourceIdx = new Map<string, number>();
+	const links: LinkRow[] = [];
+	for (const r of resolvedBatch) {
+		const idx = perSourceIdx.get(r.source_id) ?? 0;
+		perSourceIdx.set(r.source_id, idx + 1);
+		links.push({
+			key: `${r.source_id}\t${idx}\t${r.target_raw.toLowerCase().slice(0, 120)}`,
+			sourceId: r.source_id,
+			targetRaw: r.target_raw,
+			targetId: r.target_id,
+			targetLabel: r.target_label,
+			context: r.context,
+		});
+	}
+	oxideIndex.setLinks(toStoredLinks(links));
+	return links;
+}
+
+function linkCounts(links: readonly LinkRow[]) {
+	const outCount = new Map<string, number>();
+	const backCount = new Map<string, number>();
+	for (const link of links) {
+		outCount.set(link.sourceId, (outCount.get(link.sourceId) ?? 0) + 1);
+		if (link.targetId) {
+			backCount.set(link.targetId, (backCount.get(link.targetId) ?? 0) + 1);
+		}
+	}
+	return { outCount, backCount };
+}
+
 export function serveVaultService(
 	host: RoamFacetHost,
 	deps: { onReady: (service: VaultService) => void },
 ) {
 	host.serve(VaultServiceHost, (_params, self) => {
 		const runtimeReg = self.registry(ServerRuntime);
-		const notesTable = self.table(NotesTable);
-		const linksTable = self.table(LinksTable);
-		const canvasesTable = self.table(CanvasesTable);
+		const machineKeepReg = self.registry(MachineConnections);
 
-		// Persistent stateful Blood WASM index + revision-keyed in-memory snapshot cache.
+		// Persistent stateful Blood WASM index + short-TTL per-caller snapshot cache (zero SQLite).
 		const oxideIndex = new OxideVaultIndex();
-		const knownSpaceNames = new Map<string, string>([["", "Global"]]);
-		let stateCache: CachedState | null = null;
-		let oxideSynced = false;
+		const projectFileCache = new Map<string, ProjectFileCacheEntry>();
+		const snapshots = new Map<string, CallerSnapshot>();
+		let syncedCallerKey = "";
+		let syncedRevision = -1;
 
 		const revisionListeners = new Set<(rev: number) => void>();
 		let revision = 0;
@@ -444,227 +452,112 @@ export function serveVaultService(
 			for (const fn of revisionListeners) fn(revision);
 		};
 
-		const invalidateCaches = () => {
-			stateCache = null;
-			oxideSynced = false;
+		const invalidateAll = () => {
+			snapshots.clear();
+			syncedCallerKey = "";
+			syncedRevision = -1;
+			bumpRevision();
 		};
 
-		const syncSpaceNamesToIndex = (spaceNames: ReadonlyMap<string, string>) => {
-			const changed: { key: string; value: string }[] = [];
-			for (const [space, name] of spaceNames) {
-				if (knownSpaceNames.get(space) !== name) {
-					knownSpaceNames.set(space, name);
-					changed.push({ key: space, value: name });
-				}
+		const ensureOxideSynced = (snap: CallerSnapshot) => {
+			if (
+				syncedCallerKey === snap.callerKey &&
+				syncedRevision === snap.revision
+			) {
+				return;
 			}
-			if (changed.length > 0 && oxideSynced) {
-				oxideIndex.setSpaceNames(changed);
-			}
+			oxideIndex.syncVault(
+				toOxideNotes(snap.notes, snap.spaceNames, snap.decodedMeta),
+				toStoredLinks(snap.links),
+			);
+			syncedCallerKey = snap.callerKey;
+			syncedRevision = snap.revision;
 		};
 
-		const buildCachedState = (
-			notes: NoteRow[],
-			links: LinkRow[],
-			canvases: CanvasRow[],
-			rev: number,
-		): CachedState => {
+		const getSnapshot = async (
+			caller: VaultCaller,
+			access: AccessChecker,
+			ctx: RoamContext,
+			forceRefresh = false,
+		): Promise<CallerSnapshot> => {
+			const cKey = callerKeyOf(toRoamCaller(caller));
+			const cached = snapshots.get(cKey);
+			const now = Date.now();
+			if (
+				!forceRefresh &&
+				cached &&
+				cached.revision === revision &&
+				now - cached.fetchedAt < SNAPSHOT_TTL_MS
+			) {
+				ensureOxideSynced(cached);
+				return cached;
+			}
+
+			const discovered = await discoverSnapshot(
+				runtimeReg.value,
+				machineKeepReg.value,
+				access,
+				projectFileCache,
+				ctx,
+			);
+			const spaceNames = new Map<string, string>([["", "Global"]]);
+			for (const ws of discovered.workspaces) {
+				spaceNames.set(ws.space, ws.name);
+			}
 			const notesById = new Map<string, NoteRow>();
 			const decodedMeta = new Map<string, DecodedNoteMeta>();
-			const spaceSet = new Set<string>();
-			for (const n of notes) {
+			for (const n of discovered.notes) {
 				notesById.set(n.id, n);
 				decodedMeta.set(n.id, decodeNoteMeta(n));
-				spaceSet.add(n.space);
 			}
+
+			// Compute links live in Blood WASM over the caller's exact readable note set.
+			const links = computeLinksWithOxide(
+				oxideIndex,
+				discovered.notes,
+				spaceNames,
+				decodedMeta,
+			);
 			const { linksBySource, linksByTarget } = indexLinkLists(links);
-			return {
-				revision: rev,
-				notes,
+
+			const snap: CallerSnapshot = {
+				callerKey: cKey,
+				fetchedAt: Date.now(),
+				revision,
+				piId: discovered.piId,
+				workspaces: discovered.workspaces,
+				workspaceMap: discovered.workspaceMap,
+				spaceNames,
+				notes: discovered.notes,
 				notesById,
 				decodedMeta,
 				links,
 				linksBySource,
 				linksByTarget,
-				canvases,
-				distinctSpaces: [...spaceSet],
+				canvases: discovered.canvases,
 			};
-		};
 
-		const readAllState = async (ctx: RoamContext): Promise<CachedState> => {
-			if (stateCache && stateCache.revision === revision && oxideSynced) {
-				return stateCache;
+			if (snapshots.size >= MAX_CACHED_CALLERS && !snapshots.has(cKey)) {
+				const oldest = snapshots.keys().next().value;
+				if (oldest !== undefined) snapshots.delete(oldest);
 			}
-			const raw = await self.tx(async (tx) => {
-				const [notes, links, canvases] = await Promise.all([
-					collectAll(tx.rows(notesTable, liveNotesQuery)),
-					collectAll(tx.rows(linksTable, allLinksQuery)),
-					collectAll(tx.rows(canvasesTable, liveCanvasesQuery)),
-				]);
-				return { notes, links, canvases };
-			}, ctx);
-			const next = buildCachedState(
-				raw.notes,
-				raw.links,
-				raw.canvases,
-				revision,
-			);
-			oxideIndex.syncVault(
-				toOxideNotes(next.notes, knownSpaceNames, next.decodedMeta),
-				toStoredLinks(next.links),
-			);
-			oxideSynced = true;
-			stateCache = next;
-			return next;
-		};
-
-		const commitCacheDelta = (opts: {
-			readonly upsertedNotes?: readonly NoteRow[];
-			readonly removedNoteIds?: readonly string[];
-			readonly replacedLinkSources?: readonly string[];
-			readonly newLinks?: readonly LinkRow[];
-			readonly upsertedCanvas?: CanvasRow;
-			readonly removedCanvasId?: string;
-		}) => {
-			bumpRevision();
-			if (!stateCache || !oxideSynced) {
-				invalidateCaches();
-				return;
-			}
-			const cache = stateCache;
-			let notesChanged = false;
-
-			if (opts.removedNoteIds && opts.removedNoteIds.length > 0) {
-				const removed = new Set(opts.removedNoteIds);
-				cache.notes = cache.notes.filter((n) => !removed.has(n.id));
-				for (const id of removed) {
-					cache.notesById.delete(id);
-					cache.decodedMeta.delete(id);
-				}
-				notesChanged = true;
-			}
-
-			if (opts.upsertedNotes && opts.upsertedNotes.length > 0) {
-				const upsertedIds = new Set(opts.upsertedNotes.map((n) => n.id));
-				const remaining = cache.notes.filter((n) => !upsertedIds.has(n.id));
-				const sortedUpserts = [...opts.upsertedNotes].sort(
-					(a, b) => Number(b.updatedAt) - Number(a.updatedAt),
-				);
-				cache.notes = [...sortedUpserts, ...remaining];
-				for (const n of opts.upsertedNotes) {
-					cache.notesById.set(n.id, n);
-					cache.decodedMeta.set(n.id, decodeNoteMeta(n));
-				}
-				notesChanged = true;
-			}
-
-			if (notesChanged) {
-				const spaceSet = new Set<string>();
-				for (const n of cache.notes) spaceSet.add(n.space);
-				cache.distinctSpaces = [...spaceSet];
-			}
-
-			if (
-				(opts.replacedLinkSources && opts.replacedLinkSources.length > 0) ||
-				(opts.newLinks && opts.newLinks.length > 0)
-			) {
-				const replaced = new Set(opts.replacedLinkSources ?? []);
-				const kept = cache.links.filter((l) => !replaced.has(l.sourceId));
-				const added = opts.newLinks ?? [];
-				cache.links = [...kept, ...added];
-				const { linksBySource, linksByTarget } = indexLinkLists(cache.links);
-				cache.linksBySource = linksBySource;
-				cache.linksByTarget = linksByTarget;
-				oxideIndex.setNoteLinks([...replaced], toStoredLinks(added));
-			}
-
-			if (opts.upsertedCanvas) {
-				const c = opts.upsertedCanvas;
-				cache.canvases = [
-					c,
-					...cache.canvases.filter((existing) => existing.id !== c.id),
-				];
-			}
-			if (opts.removedCanvasId) {
-				cache.canvases = cache.canvases.filter(
-					(existing) => existing.id !== opts.removedCanvasId,
-				);
-			}
-
-			cache.revision = revision;
-		};
-
-		const filterReadable = async (
-			access: AccessChecker,
-			state: CachedState,
-		): Promise<{
-			readableNotes: NoteRow[];
-			readableById: Map<string, NoteRow>;
-			spaceNames: Map<string, string>;
-			spaceKinds: Map<string, SpaceInfo["kind"]>;
-			scope: OxideSpaceScope;
-		}> => {
-			const distinctSpaces = state.distinctSpaces;
-			const checks = await Promise.all(
-				distinctSpaces.map(async (sp) => ({
-					space: sp,
-					ok: await access.canReadSpace(sp),
-				})),
-			);
-			const allowed = new Set(checks.filter((c) => c.ok).map((c) => c.space));
-			const metaEntries = await Promise.all(
-				[...allowed].map(
-					async (sp) => [sp, await access.spaceMeta(sp)] as const,
-				),
-			);
-			const spaceNames = new Map<string, string>();
-			const spaceKinds = new Map<string, SpaceInfo["kind"]>();
-			for (const [sp, meta] of metaEntries) {
-				spaceNames.set(sp, meta.name);
-				spaceKinds.set(sp, meta.kind);
-			}
-			syncSpaceNamesToIndex(spaceNames);
-
-			const allAllowed = allowed.size === distinctSpaces.length;
-			const readableNotes = allAllowed
-				? state.notes
-				: state.notes.filter((n) => allowed.has(n.space));
-			const readableById = allAllowed
-				? state.notesById
-				: new Map(readableNotes.map((n) => [n.id, n]));
-			const scope: OxideSpaceScope = allAllowed
-				? { restrictSpaces: false, allowedSpaces: [] }
-				: { restrictSpaces: true, allowedSpaces: [...allowed] };
-			return { readableNotes, readableById, spaceNames, spaceKinds, scope };
-		};
-
-		const linkCounts = (
-			readableIds: ReadonlySet<string>,
-			links: readonly LinkRow[],
-		) => {
-			const outCount = new Map<string, number>();
-			const backCount = new Map<string, number>();
-			for (const link of links) {
-				if (!readableIds.has(link.sourceId)) continue;
-				outCount.set(link.sourceId, (outCount.get(link.sourceId) ?? 0) + 1);
-				if (link.targetId && readableIds.has(link.targetId)) {
-					backCount.set(link.targetId, (backCount.get(link.targetId) ?? 0) + 1);
-				}
-			}
-			return { outCount, backCount };
+			snapshots.set(cKey, snap);
+			syncedCallerKey = cKey;
+			syncedRevision = snap.revision;
+			return snap;
 		};
 
 		const toSummary = (
 			note: NoteRow,
-			state: CachedState,
-			spaceNames: ReadonlyMap<string, string>,
+			snap: CallerSnapshot,
 			outCount: ReadonlyMap<string, number>,
 			backCount: ReadonlyMap<string, number>,
 		): NoteSummary => {
-			const meta = state.decodedMeta.get(note.id) ?? decodeNoteMeta(note);
+			const meta = snap.decodedMeta.get(note.id) ?? decodeNoteMeta(note);
 			return {
 				id: note.id,
 				space: note.space,
-				spaceName: spaceNames.get(note.space) ?? (note.space || "Global"),
+				spaceName: snap.spaceNames.get(note.space) ?? (note.space || "Global"),
 				path: note.path,
 				title: note.title,
 				description: note.description,
@@ -677,23 +570,17 @@ export function serveVaultService(
 				updatedAt: note.updatedAt,
 				createdAt: note.createdAt,
 				updatedBy: note.updatedBy,
+				source: note.source,
 			};
 		};
 
-		const hydrateDetail = async (
-			note: NoteRow,
-			access: AccessChecker,
-			readableById: ReadonlyMap<string, NoteRow>,
-			state: CachedState,
-			spaceNames: ReadonlyMap<string, string>,
-		): Promise<NoteDetail> => {
-			const spaceMeta = await access.spaceMeta(note.space);
+		const hydrateDetail = (note: NoteRow, snap: CallerSnapshot): NoteDetail => {
 			const outgoing: OutgoingLink[] = [];
 			const backlinks: Backlink[] = [];
 
-			for (const link of state.linksBySource.get(note.id) ?? []) {
+			for (const link of snap.linksBySource.get(note.id) ?? []) {
 				const target = link.targetId
-					? readableById.get(link.targetId)
+					? snap.notesById.get(link.targetId)
 					: undefined;
 				outgoing.push({
 					targetRaw: link.targetRaw,
@@ -708,14 +595,14 @@ export function serveVaultService(
 				});
 			}
 
-			for (const link of state.linksByTarget.get(note.id) ?? []) {
-				const source = readableById.get(link.sourceId);
+			for (const link of snap.linksByTarget.get(note.id) ?? []) {
+				const source = snap.notesById.get(link.sourceId);
 				if (source) {
 					backlinks.push({
 						sourceId: source.id,
 						sourceSpace: source.space,
 						sourceSpaceName:
-							spaceNames.get(source.space) ?? (source.space || "Global"),
+							snap.spaceNames.get(source.space) ?? (source.space || "Global"),
 						sourcePath: source.path,
 						sourceTitle: source.title,
 						sourceType: source.noteType,
@@ -724,11 +611,11 @@ export function serveVaultService(
 				}
 			}
 
-			const meta = state.decodedMeta.get(note.id) ?? decodeNoteMeta(note);
+			const meta = snap.decodedMeta.get(note.id) ?? decodeNoteMeta(note);
 			return {
 				id: note.id,
 				space: note.space,
-				spaceName: spaceNames.get(note.space) ?? spaceMeta.name,
+				spaceName: snap.spaceNames.get(note.space) ?? (note.space || "Global"),
 				path: note.path,
 				title: note.title,
 				description: note.description,
@@ -744,125 +631,8 @@ export function serveVaultService(
 				updatedAt: note.updatedAt,
 				outgoing,
 				backlinks,
+				source: note.source,
 			};
-		};
-
-		const reindexNoteLinksInTx = async (
-			tx: Parameters<Parameters<typeof self.tx>[0]>[0],
-			targetNoteIds: ReadonlySet<string>,
-			allNotes: readonly NoteRow[],
-			upsertedInTx: readonly NoteRow[],
-			removedIdsInTx: readonly string[],
-		): Promise<{ rebuiltSources: string[]; newLinks: LinkRow[] }> => {
-			const byId = new Map(allNotes.map((n) => [n.id, n]));
-			const existingLinks =
-				stateCache && stateCache.revision === revision
-					? stateCache.links
-					: await collectAll(tx.rows(linksTable, allLinksQuery));
-
-			// Ensure the WASM index reflects the post-mutation notes in this tx.
-			if (!oxideSynced) {
-				oxideIndex.syncVault(
-					toOxideNotes(allNotes, knownSpaceNames),
-					toStoredLinks(existingLinks),
-				);
-				oxideSynced = true;
-			} else {
-				for (const id of removedIdsInTx) {
-					oxideIndex.removeNote(id);
-				}
-				for (const note of upsertedInTx) {
-					oxideIndex.upsertNote(toOxideNote(note, knownSpaceNames));
-				}
-			}
-
-			// Build lowercased lookup keys for every mutated/touched note so existing resolved links
-			// whose target can switch (e.g. local `plan.md` shadowing Global `plan.md`) get reindexed.
-			const affectedKeys = new Set<string>();
-			const addLookupKeys = (note: NoteRow) => {
-				const pathL = note.path.trim().replaceAll("\\", "/").toLowerCase();
-				const noExt = pathL.replace(/\.(md|markdown|txt)$/i, "");
-				const slash = noExt.lastIndexOf("/");
-				const stem = slash >= 0 ? noExt.slice(slash + 1) : noExt;
-				if (pathL) affectedKeys.add(pathL);
-				if (noExt) affectedKeys.add(noExt);
-				if (stem) affectedKeys.add(stem);
-				const titleL = note.title.trim().toLowerCase();
-				if (titleL) affectedKeys.add(titleL);
-				const meta = decodeNoteMeta(note);
-				for (const alias of meta.aliases) {
-					const aliasL = alias.trim().toLowerCase();
-					if (aliasL) affectedKeys.add(aliasL);
-				}
-			};
-			for (const note of upsertedInTx) addLookupKeys(note);
-			for (const id of targetNoteIds) {
-				const note = byId.get(id);
-				if (note) addLookupKeys(note);
-			}
-
-			// Re-resolve any unresolved links, links touching a modified/deleted note,
-			// or links whose raw target matches any key of a created/renamed/aliased note.
-			const notesToRebuild = new Set<string>(targetNoteIds);
-			for (const link of existingLinks) {
-				if (
-					link.targetId === "" ||
-					targetNoteIds.has(link.targetId) ||
-					targetNoteIds.has(link.sourceId)
-				) {
-					notesToRebuild.add(link.sourceId);
-					continue;
-				}
-				if (affectedKeys.size > 0) {
-					const rawL = link.targetRaw
-						.trim()
-						.replaceAll("\\", "/")
-						.toLowerCase();
-					const rawNoExt = rawL.replace(/\.(md|markdown|txt)$/i, "");
-					const slash = rawNoExt.lastIndexOf("/");
-					const rawStem = slash >= 0 ? rawNoExt.slice(slash + 1) : rawNoExt;
-					if (
-						affectedKeys.has(rawL) ||
-						affectedKeys.has(rawNoExt) ||
-						affectedKeys.has(rawStem)
-					) {
-						notesToRebuild.add(link.sourceId);
-					}
-				}
-			}
-
-			for (const link of existingLinks) {
-				if (notesToRebuild.has(link.sourceId)) {
-					await tx.delete(linksTable, { key: link.key });
-				}
-			}
-
-			const liveToRebuild = [...notesToRebuild].filter((id) => {
-				const n = byId.get(id);
-				return Boolean(n && !n.deleted);
-			});
-
-			const newLinks: LinkRow[] = [];
-			if (liveToRebuild.length > 0) {
-				const resolvedBatch = oxideIndex.buildLinksBatch(liveToRebuild);
-				const perSourceIdx = new Map<string, number>();
-				for (const r of resolvedBatch) {
-					const idx = perSourceIdx.get(r.source_id) ?? 0;
-					perSourceIdx.set(r.source_id, idx + 1);
-					const row: LinkRow = {
-						key: `${r.source_id}\t${idx}\t${r.target_raw.toLowerCase().slice(0, 120)}`,
-						sourceId: r.source_id,
-						targetRaw: r.target_raw,
-						targetId: r.target_id,
-						targetLabel: r.target_label,
-						context: r.context,
-					};
-					newLinks.push(row);
-					await tx.put(linksTable, row);
-				}
-			}
-
-			return { rebuiltSources: [...notesToRebuild], newLinks };
 		};
 
 		const resolveNoteRef = async (
@@ -871,44 +641,63 @@ export function serveVaultService(
 			ctx: RoamContext,
 		) => {
 			const access = new AccessChecker(caller, runtimeReg.value, ctx);
-			const state = await readAllState(ctx);
-			const { readableNotes, readableById, spaceNames, scope } =
-				await filterReadable(access, state);
+			const snap = await getSnapshot(caller, access, ctx);
 
 			let found: NoteRow | undefined;
 			if (ref.id) {
-				found = readableById.get(ref.id);
+				found = snap.notesById.get(ref.id);
 			} else if (ref.path) {
 				const normPath = normalizeNotePath(ref.path);
 				const normLower = normPath.toLowerCase();
 				if (ref.space !== undefined) {
 					const sp = resolveCallerSpace(caller, ref.space);
-					found = readableNotes.find(
+					found = snap.notes.find(
 						(n) => n.space === sp && n.path.toLowerCase() === normLower,
 					);
 				} else {
-					found = readableNotes.find((n) => n.path.toLowerCase() === normLower);
+					found = snap.notes.find((n) => n.path.toLowerCase() === normLower);
 					if (!found) {
 						const res = oxideIndex.resolveTarget({
 							sourceSpace: "",
 							sourcePath: "",
 							targetRaw: ref.path,
 							kind: "wikilink",
-							scope,
+							scope: UNRESTRICTED_SCOPE,
 						});
-						if (res.found) found = readableById.get(res.note_id);
+						if (res.found) found = snap.notesById.get(res.note_id);
 					}
 				}
 			}
-			return {
+			return { access, found, snap };
+		};
+
+		const writeNoteContent = async (
+			access: AccessChecker,
+			existing: NoteRow,
+			content: string,
+			ctx: RoamContext,
+		): Promise<NoteRow> => {
+			if (existing.source === "file") {
+				return writeProjectFile(
+					runtimeReg.value,
+					machineKeepReg.value,
+					access,
+					existing.workspaceId,
+					existing.space,
+					existing.path,
+					content,
+					false,
+					projectFileCache,
+					ctx,
+				);
+			}
+			return writeDocumentNote(
+				runtimeReg.value,
 				access,
-				found,
-				readableNotes,
-				readableById,
-				state,
-				spaceNames,
-				scope,
-			};
+				existing,
+				content,
+				ctx,
+			);
 		};
 
 		const service: VaultService = {
@@ -927,51 +716,50 @@ export function serveVaultService(
 
 			async overview(caller, opts, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const state = await readAllState(ctx);
-				const { readableNotes, spaceNames, spaceKinds } = await filterReadable(
+				const snap = await getSnapshot(
+					caller,
 					access,
-					state,
+					ctx,
+					Boolean(opts.refresh),
 				);
-				const { links, canvases } = state;
 
 				const requestedSpace =
 					opts.space !== undefined
 						? resolveCallerSpace(caller, opts.space)
 						: undefined;
-				if (requestedSpace) {
-					if (!(await access.canReadSpace(requestedSpace))) {
-						throw invalid("args", "You do not have access to this space");
-					}
-					if (!spaceNames.has(requestedSpace)) {
-						const meta = await access.spaceMeta(requestedSpace);
-						spaceNames.set(requestedSpace, meta.name);
-						spaceKinds.set(requestedSpace, meta.kind);
-					}
+				if (requestedSpace && !(await access.canReadSpace(requestedSpace))) {
+					throw invalid("args", "You do not have access to this space");
 				}
 
 				const { notes: slicedNotes } = selectSpaceSlice(
-					readableNotes,
-					links,
+					snap.notes,
+					snap.links,
 					requestedSpace,
 					opts.includeConnected ?? true,
 				);
-				const readableIds = new Set(readableNotes.map((n) => n.id));
-				const { outCount, backCount } = linkCounts(readableIds, links);
+				const { outCount, backCount } = linkCounts(snap.links);
 
-				// Build space list across all readable notes (always include Global).
+				// Include ALL readable discovered Roam workspaces (even empty Projects, Bots, Sessions).
 				const spaceCounts = new Map<string, number>();
-				spaceCounts.set("", 0);
-				if (requestedSpace) spaceCounts.set(requestedSpace, 0);
-				for (const note of readableNotes) {
+				for (const ws of snap.workspaces) {
+					spaceCounts.set(ws.space, 0);
+				}
+				if (requestedSpace && !spaceCounts.has(requestedSpace)) {
+					spaceCounts.set(requestedSpace, 0);
+				}
+				for (const note of snap.notes) {
 					spaceCounts.set(note.space, (spaceCounts.get(note.space) ?? 0) + 1);
 				}
 				const spaces: SpaceInfo[] = [...spaceCounts.entries()]
-					.map(([id, noteCount]) => ({
-						id,
-						name: spaceNames.get(id) ?? (id || "Global"),
-						kind: spaceKinds.get(id) ?? (id ? "other" : "global"),
-						noteCount,
-					}))
+					.map(([id, noteCount]) => {
+						const ws = snap.workspaceMap.get(id);
+						return {
+							id,
+							name: ws?.name ?? (id || "Global"),
+							kind: ws?.kind ?? (id ? "other" : "global"),
+							noteCount,
+						};
+					})
 					.sort((a, b) => {
 						if (a.id === "") return -1;
 						if (b.id === "") return 1;
@@ -981,7 +769,7 @@ export function serveVaultService(
 				const tagCounts = new Map<string, number>();
 				const typeCounts = new Map<string, number>();
 				for (const note of slicedNotes) {
-					const meta = state.decodedMeta.get(note.id) ?? decodeNoteMeta(note);
+					const meta = snap.decodedMeta.get(note.id) ?? decodeNoteMeta(note);
 					for (const tag of meta.tags) {
 						tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
 					}
@@ -993,30 +781,24 @@ export function serveVaultService(
 					}
 				}
 
-				const readableCanvases: CanvasSummary[] = [];
-				for (const canvas of canvases) {
-					if (!(await access.canReadSpace(canvas.space))) continue;
-					if (requestedSpace !== undefined && canvas.space !== requestedSpace) {
-						continue;
-					}
-					const meta = await access.spaceMeta(canvas.space);
-					const nodes = safeJson<CanvasNode[]>(canvas.nodesJson, []);
-					const edges = safeJson<CanvasEdge[]>(canvas.edgesJson, []);
-					readableCanvases.push({
-						id: canvas.id,
-						space: canvas.space,
-						spaceName: meta.name,
-						name: canvas.name,
-						nodeCount: nodes.length,
-						edgeCount: edges.length,
-						updatedAt: canvas.updatedAt,
-						createdAt: canvas.createdAt,
-					});
-				}
+				const canvases: CanvasSummary[] = snap.canvases
+					.filter(
+						(c) => requestedSpace === undefined || c.space === requestedSpace,
+					)
+					.map((c) => ({
+						id: c.id,
+						space: c.space,
+						spaceName: snap.spaceNames.get(c.space) ?? (c.space || "Global"),
+						name: c.name,
+						nodeCount: c.nodes.length,
+						edgeCount: c.edges.length,
+						updatedAt: c.updatedAt,
+						createdAt: c.createdAt,
+					}));
 
 				return {
 					notes: slicedNotes.map((n) =>
-						toSummary(n, state, spaceNames, outCount, backCount),
+						toSummary(n, snap, outCount, backCount),
 					),
 					spaces,
 					tags: [...tagCounts.entries()]
@@ -1028,117 +810,117 @@ export function serveVaultService(
 							(a, b) =>
 								b.count - a.count || a.noteType.localeCompare(b.noteType),
 						),
-					canvases: readableCanvases,
+					canvases,
 				};
 			},
 
 			async getNote(caller, ref, ctx) {
-				const { access, found, readableById, state, spaceNames } =
-					await resolveNoteRef(caller, ref, ctx);
+				const { found, snap } = await resolveNoteRef(caller, ref, ctx);
 				if (!found) throw invalid("args", "Note not found");
-				return hydrateDetail(found, access, readableById, state, spaceNames);
+				return hydrateDetail(found, snap);
 			},
 
 			async getNoteByPath(caller, space, path, ctx) {
-				const { access, found, readableById, state, spaceNames } =
-					await resolveNoteRef(
-						caller,
-						{ ...(space !== undefined ? { space } : {}), path },
-						ctx,
-					);
+				const { found, snap } = await resolveNoteRef(
+					caller,
+					{ ...(space !== undefined ? { space } : {}), path },
+					ctx,
+				);
 				if (!found) return null;
-				return hydrateDetail(found, access, readableById, state, spaceNames);
+				return hydrateDetail(found, snap);
 			},
 
-			async saveNote(caller, input, ctx, authorOverride) {
+			async saveNote(caller, input, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
+				const snap = await getSnapshot(caller, access, ctx);
 				const space = resolveCallerSpace(caller, input.space);
 				if (!(await access.canReadSpace(space))) {
 					throw invalid("args", "You do not have access to this space");
 				}
-				const path = normalizeNotePath(input.path);
 				const byteLen = Buffer.byteLength(input.content, "utf8");
 				if (byteLen > MAX_NOTE_BYTES) {
 					throw invalid("args", `Note exceeds ${MAX_NOTE_BYTES} bytes`);
 				}
-				const author = authorOverride || access.authorLabel();
-				const now = epochNow();
-				const spKey = spacePathKey(space, path);
-				const meta = noteMetadata(path, input.content);
 
-				let txResult: {
-					row: NoteRow;
-					rebuiltSources: string[];
-					newLinks: LinkRow[];
-				};
-				try {
-					txResult = await self.tx(async (tx) => {
-						const allLive =
-							stateCache && stateCache.revision === revision
-								? stateCache.notes
-								: await collectAll(tx.rows(notesTable, liveNotesQuery));
-						let existing = input.id
-							? allLive.find((n) => n.id === input.id)
-							: undefined;
-						if (input.id && !existing) {
-							throw invalid("args", "Note no longer exists");
+				let content = input.content;
+				let saved: NoteRow;
+				if (input.id) {
+					const existing = snap.notesById.get(input.id);
+					if (!existing) {
+						// Preserve stale-ID resurrection guard (commit 2b6de843).
+						throw invalid("args", "Note no longer exists");
+					}
+					if (input.pinned !== undefined && input.pinned !== existing.pinned) {
+						content = updateFrontmatter(content, {
+							pinned: input.pinned ? "true" : null,
+						});
+					}
+					saved = await writeNoteContent(access, existing, content, ctx);
+				} else {
+					const targetPath =
+						input.source === "file"
+							? normalizeProjectRelPath(input.path)
+							: normalizeNotePath(input.path);
+					const spKey = spacePathKey(space, targetPath);
+					const existingByPath = snap.notes.find(
+						(n) =>
+							n.spacePath === spKey &&
+							(!input.source || n.source === input.source),
+					);
+					if (
+						input.pinned !== undefined &&
+						input.pinned !== (existingByPath?.pinned ?? false)
+					) {
+						content = updateFrontmatter(content, {
+							pinned: input.pinned ? "true" : null,
+						});
+					}
+					if (existingByPath) {
+						if (input.createOnly) {
+							throw invalid("args", `A note already exists at ${targetPath}`);
 						}
-						if (!existing && !input.createOnly) {
-							existing = allLive.find((n) => n.spacePath === spKey);
-						}
-						if (existing && !(await access.canReadSpace(existing.space))) {
-							throw invalid("args", "You do not have access to this note");
-						}
-
-						const collision = allLive.find(
-							(n) => n.spacePath === spKey && n.id !== existing?.id,
+						saved = await writeNoteContent(
+							access,
+							existingByPath,
+							content,
+							ctx,
 						);
-						if (collision) {
-							throw invalid("args", `A note already exists at ${path}`);
+					} else {
+						const piId =
+							(snap.piId as (typeof snap.workspaces)[number]["workspaceId"]) ||
+							(await getPiWorkspaceId(runtimeReg.value, ctx));
+						const wsId = resolveWorkspaceId(space, piId);
+						if (input.source === "file") {
+							saved = await writeProjectFile(
+								runtimeReg.value,
+								machineKeepReg.value,
+								access,
+								wsId,
+								space,
+								targetPath,
+								content,
+								Boolean(input.createOnly),
+								projectFileCache,
+								ctx,
+							);
+						} else {
+							saved = await createDocumentNote(
+								runtimeReg.value,
+								access,
+								wsId,
+								space,
+								targetPath,
+								content,
+								ctx,
+							);
 						}
-
-						const row: NoteRow = {
-							id: existing?.id ?? uuidv7(),
-							space,
-							path,
-							spacePath: spKey,
-							title: meta.title,
-							description: meta.description,
-							noteType: meta.noteType,
-							tagsJson: meta.tagsJson,
-							aliasesJson: meta.aliasesJson,
-							propertiesJson: meta.propertiesJson,
-							content: input.content,
-							pinned: input.pinned ?? existing?.pinned ?? false,
-							createdBy: existing?.createdBy ?? author,
-							updatedBy: author,
-							createdAt: existing?.createdAt ?? now,
-							updatedAt: now,
-							deleted: false,
-						};
-
-						await tx.put(notesTable, row);
-						const nextAll = [...allLive.filter((n) => n.id !== row.id), row];
-						const { rebuiltSources, newLinks } = await reindexNoteLinksInTx(
-							tx,
-							new Set([row.id]),
-							nextAll,
-							[row],
-							[],
-						);
-						return { row, rebuiltSources, newLinks };
-					}, ctx);
-				} catch (err) {
-					invalidateCaches();
-					throw err;
+					}
 				}
 
-				commitCacheDelta({
-					upsertedNotes: [txResult.row],
-					replacedLinkSources: txResult.rebuiltSources,
-					newLinks: txResult.newLinks,
-				});
-				return service.getNote(caller, { id: txResult.row.id }, ctx);
+				invalidateAll();
+				const freshSnap = await getSnapshot(caller, access, ctx, true);
+				const hydrated = freshSnap.notesById.get(saved.id) ?? saved;
+				return hydrateDetail(hydrated, freshSnap);
 			},
 
 			async editNote(caller, ref, edits, ctx) {
@@ -1159,7 +941,6 @@ export function serveVaultService(
 						space: existing.space,
 						path: existing.path,
 						content: nextContent,
-						pinned: existing.pinned,
 					},
 					ctx,
 				);
@@ -1176,7 +957,6 @@ export function serveVaultService(
 						space: existing.space,
 						path: existing.path,
 						content: `${existing.content}${sep}${text}`,
-						pinned: existing.pinned,
 					},
 					ctx,
 				);
@@ -1184,211 +964,114 @@ export function serveVaultService(
 
 			async renameNote(caller, opts, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const nextPath = normalizeNotePath(opts.path);
-				const now = epochNow();
-				const author = access.authorLabel();
+				const snap = await getSnapshot(caller, access, ctx);
+				const target = snap.notesById.get(opts.id);
+				if (!target) throw invalid("args", "Note not found");
 
-				// Warm the index and compute caller space scope before rename so `oxideIndex.renameLinks`
-				// only rewrites authorized notes whose wikilinks actually resolve to the renamed target.
-				const state = await readAllState(ctx);
-				const { scope } = await filterReadable(access, state);
-
-				let txResult: {
-					upsertedNotes: NoteRow[];
-					rebuiltSources: string[];
-					newLinks: LinkRow[];
-				};
-				try {
-					txResult = await self.tx(async (tx) => {
-						const allLive =
-							stateCache && stateCache.revision === revision
-								? stateCache.notes
-								: await collectAll(tx.rows(notesTable, liveNotesQuery));
-						const target = allLive.find((n) => n.id === opts.id);
-						if (!target) throw invalid("args", "Note not found");
-						if (!(await access.canReadSpace(target.space))) {
-							throw invalid("args", "You do not have access to this note");
-						}
-						const nextSpace =
-							opts.space !== undefined
-								? resolveCallerSpace(caller, opts.space)
-								: target.space;
-						if (!(await access.canReadSpace(nextSpace))) {
-							throw invalid(
-								"args",
-								"You do not have access to the target space",
-							);
-						}
-						const nextKey = spacePathKey(nextSpace, nextPath);
-						const clash = allLive.find(
-							(n) => n.spacePath === nextKey && n.id !== target.id,
-						);
-						if (clash) {
-							throw invalid("args", `A note already exists at ${nextPath}`);
-						}
-
-						const oldPath = target.path;
-						const meta = noteMetadata(nextPath, target.content);
-						const updatedTarget: NoteRow = {
-							...target,
-							space: nextSpace,
-							path: nextPath,
-							spacePath: nextKey,
-							title: meta.title,
-							description: meta.description,
-							noteType: meta.noteType,
-							tagsJson: meta.tagsJson,
-							aliasesJson: meta.aliasesJson,
-							propertiesJson: meta.propertiesJson,
-							updatedBy: author,
-							updatedAt: now,
-						};
-						await tx.put(notesTable, updatedTarget);
-
-						const rewrittenById = new Map<string, string>();
-						if (opts.updateLinks !== false && oldPath !== nextPath) {
-							for (const rw of oxideIndex.renameLinks(
-								target.id,
-								oldPath,
-								nextPath,
-								scope,
-							)) {
-								if (rw.note_id !== target.id) {
-									rewrittenById.set(rw.note_id, rw.content);
-								}
-							}
-						}
-
-						const touched = new Set<string>([target.id]);
-						const upsertedNotes: NoteRow[] = [updatedTarget];
-						const nextAll: NoteRow[] = [];
-
-						for (const note of allLive) {
-							if (note.id === target.id) {
-								nextAll.push(updatedTarget);
-								continue;
-							}
-							const rewritten = rewrittenById.get(note.id);
-							if (
-								rewritten !== undefined &&
-								(await access.canReadSpace(note.space))
-							) {
-								const nextMeta = noteMetadata(note.path, rewritten);
-								const updatedOther: NoteRow = {
-									...note,
-									content: rewritten,
-									title: nextMeta.title,
-									description: nextMeta.description,
-									noteType: nextMeta.noteType,
-									tagsJson: nextMeta.tagsJson,
-									aliasesJson: nextMeta.aliasesJson,
-									propertiesJson: nextMeta.propertiesJson,
-									updatedAt: now,
-								};
-								await tx.put(notesTable, updatedOther);
-								touched.add(note.id);
-								upsertedNotes.push(updatedOther);
-								nextAll.push(updatedOther);
-								continue;
-							}
-							nextAll.push(note);
-						}
-
-						const { rebuiltSources, newLinks } = await reindexNoteLinksInTx(
-							tx,
-							touched,
-							nextAll,
-							upsertedNotes,
-							[],
-						);
-						return { upsertedNotes, rebuiltSources, newLinks };
-					}, ctx);
-				} catch (err) {
-					invalidateCaches();
-					throw err;
+				const nextPath =
+					target.source === "file"
+						? normalizeProjectRelPath(opts.path)
+						: normalizeNotePath(opts.path);
+				const nextSpace =
+					opts.space !== undefined
+						? resolveCallerSpace(caller, opts.space)
+						: target.space;
+				if (nextSpace !== target.space) {
+					throw invalid(
+						"args",
+						"Moving notes across Roam workspaces is not supported directly",
+					);
 				}
 
-				commitCacheDelta({
-					upsertedNotes: txResult.upsertedNotes,
-					replacedLinkSources: txResult.rebuiltSources,
-					newLinks: txResult.newLinks,
-				});
-				return service.getNote(caller, { id: opts.id }, ctx);
+				const nextKey = spacePathKey(nextSpace, nextPath);
+				const clash = snap.notes.find(
+					(n) =>
+						n.spacePath === nextKey &&
+						n.id !== target.id &&
+						n.source === target.source,
+				);
+				if (clash) {
+					throw invalid("args", `A note already exists at ${nextPath}`);
+				}
+
+				const oldPath = target.path;
+				const renamed =
+					target.source === "file"
+						? await renameProjectFile(
+								runtimeReg.value,
+								machineKeepReg.value,
+								access,
+								target,
+								nextPath,
+								projectFileCache,
+								ctx,
+							)
+						: await renameDocumentNote(
+								runtimeReg.value,
+								access,
+								target,
+								nextPath,
+								ctx,
+							);
+
+				if (opts.updateLinks !== false && oldPath !== nextPath) {
+					ensureOxideSynced(snap);
+					const rewrites = oxideIndex.renameLinks(
+						target.id,
+						oldPath,
+						nextPath,
+						UNRESTRICTED_SCOPE,
+					);
+					for (const rw of rewrites) {
+						if (rw.note_id === target.id) continue;
+						const other = snap.notesById.get(rw.note_id);
+						if (!other) continue;
+						try {
+							await writeNoteContent(access, other, rw.content, ctx);
+						} catch {
+							// Skip read-only notes during automatic wikilink rewrite.
+						}
+					}
+				}
+
+				invalidateAll();
+				const freshSnap = await getSnapshot(caller, access, ctx, true);
+				const hydrated = freshSnap.notesById.get(renamed.id) ?? renamed;
+				return hydrateDetail(hydrated, freshSnap);
 			},
 
 			async deleteNote(caller, ref, ctx) {
-				const { found } = await resolveNoteRef(caller, ref, ctx);
+				const { access, found } = await resolveNoteRef(caller, ref, ctx);
 				if (!found) return false;
-				const now = epochNow();
-				let txResult: {
-					deleted: boolean;
-					rebuiltSources: string[];
-					newLinks: LinkRow[];
-				};
-				try {
-					txResult = await self.tx(async (tx) => {
-						const allLive =
-							stateCache && stateCache.revision === revision
-								? stateCache.notes
-								: await collectAll(tx.rows(notesTable, liveNotesQuery));
-						const row = allLive.find((n) => n.id === found.id);
-						if (!row) {
-							return { deleted: false, rebuiltSources: [], newLinks: [] };
-						}
-						await tx.put(notesTable, { ...row, deleted: true, updatedAt: now });
-						const remaining = allLive.filter((n) => n.id !== found.id);
-						const { rebuiltSources, newLinks } = await reindexNoteLinksInTx(
-							tx,
-							new Set([found.id]),
-							remaining,
-							[],
-							[found.id],
-						);
-						return { deleted: true, rebuiltSources, newLinks };
-					}, ctx);
-				} catch (err) {
-					invalidateCaches();
-					throw err;
+				if (found.source === "file") {
+					await deleteProjectFile(
+						runtimeReg.value,
+						machineKeepReg.value,
+						access,
+						found,
+						projectFileCache,
+						ctx,
+					);
+				} else {
+					await deleteDocumentNote(runtimeReg.value, access, found, ctx);
 				}
-				if (txResult.deleted) {
-					commitCacheDelta({
-						removedNoteIds: [found.id],
-						replacedLinkSources: txResult.rebuiltSources,
-						newLinks: txResult.newLinks,
-					});
-				}
-				return txResult.deleted;
+				invalidateAll();
+				return true;
 			},
 
 			async togglePin(caller, id, pinned, ctx) {
-				const { access, found, readableNotes, state, spaceNames } =
-					await resolveNoteRef(caller, { id }, ctx);
+				const { access, found } = await resolveNoteRef(caller, { id }, ctx);
 				if (!found) throw invalid("args", "Note not found");
-				const now = epochNow();
-				const updated: NoteRow = { ...found, pinned, updatedAt: now };
-				try {
-					await self.tx(async (tx) => {
-						await tx.put(notesTable, updated);
-					}, ctx);
-				} catch (err) {
-					invalidateCaches();
-					throw err;
-				}
-				if (oxideSynced) {
-					oxideIndex.upsertNote(
-						toOxideNote(updated, knownSpaceNames, state.decodedMeta.get(id)),
-					);
-				}
-				commitCacheDelta({ upsertedNotes: [updated] });
-				const readableIds = new Set(readableNotes.map((n) => n.id));
-				const { outCount, backCount } = linkCounts(readableIds, state.links);
-				if (!spaceNames.has(updated.space)) {
-					spaceNames.set(
-						updated.space,
-						(await access.spaceMeta(updated.space)).name,
-					);
-				}
-				return toSummary(updated, state, spaceNames, outCount, backCount);
+				const nextContent = updateFrontmatter(found.content, {
+					pinned: pinned ? "true" : null,
+				});
+				await writeNoteContent(access, found, nextContent, ctx);
+				invalidateAll();
+				const freshSnap = await getSnapshot(caller, access, ctx, true);
+				const updated = freshSnap.notesById.get(id);
+				if (!updated) throw invalid("args", "Note not found");
+				const { outCount, backCount } = linkCounts(freshSnap.links);
+				return toSummary(updated, freshSnap, outCount, backCount);
 			},
 
 			async openDaily(caller, opts, ctx) {
@@ -1408,9 +1091,12 @@ export function serveVaultService(
 						'Unrecognized daily date. Use YYYY-MM-DD or a phrase like "today", "tomorrow", "next friday", or "in 3 days".',
 					);
 				}
-				const date = resolved.date;
-				const path = resolved.path;
-				const existing = await service.getNoteByPath(caller, space, path, ctx);
+				const existing = await service.getNoteByPath(
+					caller,
+					space,
+					resolved.path,
+					ctx,
+				);
 				if (existing) {
 					if (opts.append?.trim()) {
 						return service.appendNote(
@@ -1422,18 +1108,20 @@ export function serveVaultService(
 					}
 					return existing;
 				}
-				const initial = defaultDailyTemplate(date);
+				const initial = defaultDailyTemplate(resolved.date);
 				const content = opts.append?.trim()
 					? `${initial.trimEnd()}\n${opts.append.trim()}\n`
 					: initial;
-				return service.saveNote(caller, { space, path, content }, ctx);
+				return service.saveNote(
+					caller,
+					{ space, path: resolved.path, content, source: "document" },
+					ctx,
+				);
 			},
 
 			async search(caller, opts, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const state = await readAllState(ctx);
-				const { readableNotes, readableById, spaceNames, scope } =
-					await filterReadable(access, state);
+				const snap = await getSnapshot(caller, access, ctx);
 				const requestedSpace =
 					opts.space !== undefined
 						? resolveCallerSpace(caller, opts.space)
@@ -1446,16 +1134,15 @@ export function serveVaultService(
 					tagFilter: opts.tag ?? "",
 					typeFilter: opts.noteType ?? "",
 					limit: opts.limit ?? 30,
-					scope,
+					scope: UNRESTRICTED_SCOPE,
 				});
-				const readableIds = new Set(readableNotes.map((n) => n.id));
-				const { outCount, backCount } = linkCounts(readableIds, state.links);
+				const { outCount, backCount } = linkCounts(snap.links);
 				const scored: SearchHit[] = [];
 				for (const hit of hits) {
-					const note = readableById.get(hit.note_id);
+					const note = snap.notesById.get(hit.note_id);
 					if (!note) continue;
 					scored.push({
-						note: toSummary(note, state, spaceNames, outCount, backCount),
+						note: toSummary(note, snap, outCount, backCount),
 						excerpt: hit.excerpt,
 						score: hit.score,
 					});
@@ -1470,8 +1157,7 @@ export function serveVaultService(
 
 			async graph(caller, opts, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const state = await readAllState(ctx);
-				const { scope } = await filterReadable(access, state);
+				await getSnapshot(caller, access, ctx);
 				const requestedSpace =
 					opts.space !== undefined
 						? resolveCallerSpace(caller, opts.space)
@@ -1490,7 +1176,7 @@ export function serveVaultService(
 						includeOrphans: opts.includeOrphans ?? true,
 						tagFilter: opts.tag ?? "",
 						typeFilter: opts.noteType ?? "",
-						scope,
+						scope: UNRESTRICTED_SCOPE,
 					}),
 				);
 			},
@@ -1499,69 +1185,51 @@ export function serveVaultService(
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
 				const requestedSpace =
 					space !== undefined ? resolveCallerSpace(caller, space) : undefined;
-				const { canvases } = await readAllState(ctx);
-				const out: CanvasSummary[] = [];
-				for (const row of canvases) {
-					if (!(await access.canReadSpace(row.space))) continue;
-					if (requestedSpace !== undefined && row.space !== requestedSpace) {
-						continue;
-					}
-					const meta = await access.spaceMeta(row.space);
-					out.push({
-						id: row.id,
-						space: row.space,
-						spaceName: meta.name,
-						name: row.name,
-						nodeCount: safeJson<CanvasNode[]>(row.nodesJson, []).length,
-						edgeCount: safeJson<CanvasEdge[]>(row.edgesJson, []).length,
-						updatedAt: row.updatedAt,
-						createdAt: row.createdAt,
-					});
-				}
-				return out;
+				const snap = await getSnapshot(caller, access, ctx);
+				return snap.canvases
+					.filter(
+						(c) => requestedSpace === undefined || c.space === requestedSpace,
+					)
+					.map((c) => ({
+						id: c.id,
+						space: c.space,
+						spaceName: snap.spaceNames.get(c.space) ?? (c.space || "Global"),
+						name: c.name,
+						nodeCount: c.nodes.length,
+						edgeCount: c.edges.length,
+						updatedAt: c.updatedAt,
+						createdAt: c.createdAt,
+					}));
 			},
 
 			async getCanvas(caller, id, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const state = await readAllState(ctx);
-				const row = state.canvases.find((c) => c.id === id);
-				if (!row || !(await access.canReadSpace(row.space))) {
-					throw invalid("args", "Canvas not found");
-				}
-				const { readableNotes, readableById, spaceNames } =
-					await filterReadable(access, state);
-				const readableIds = new Set(readableNotes.map((n) => n.id));
-				const { outCount, backCount } = linkCounts(readableIds, state.links);
-				const nodes = safeJson<CanvasNode[]>(row.nodesJson, []);
-				const edges = safeJson<CanvasEdge[]>(row.edgesJson, []);
-				const viewport = safeJson<CanvasViewport>(
-					row.viewportJson,
-					DEFAULT_VIEWPORT,
-				);
+				const snap = await getSnapshot(caller, access, ctx);
+				const row = snap.canvases.find((c) => c.id === id);
+				if (!row) throw invalid("args", "Canvas not found");
+				const { outCount, backCount } = linkCounts(snap.links);
 				const resolvedNotes: Record<string, NoteSummary> = {};
-				for (const node of nodes) {
+				for (const node of row.nodes) {
 					if (node.kind === "note" && node.noteId) {
-						const found = readableById.get(node.noteId);
+						const found = snap.notesById.get(node.noteId);
 						if (found) {
 							resolvedNotes[found.id] = toSummary(
 								found,
-								state,
-								spaceNames,
+								snap,
 								outCount,
 								backCount,
 							);
 						}
 					}
 				}
-				const meta = await access.spaceMeta(row.space);
 				return {
 					id: row.id,
 					space: row.space,
-					spaceName: meta.name,
+					spaceName: snap.spaceNames.get(row.space) ?? (row.space || "Global"),
 					name: row.name,
-					nodes,
-					edges,
-					viewport,
+					nodes: row.nodes,
+					edges: row.edges,
+					viewport: row.viewport,
 					resolvedNotes,
 					updatedAt: row.updatedAt,
 					createdAt: row.createdAt,
@@ -1570,164 +1238,124 @@ export function serveVaultService(
 
 			async saveCanvas(caller, input, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const space = resolveCallerSpace(caller, input.space);
-				if (!(await access.canReadSpace(space))) {
-					throw invalid("args", "You do not have access to this space");
-				}
-				const now = epochNow();
-				const savedRow = await self.tx(async (tx) => {
-					const existing = input.id
-						? await tx.get(canvasesTable, { id: input.id })
-						: undefined;
-					if (existing && !existing.deleted) {
-						if (!(await access.canReadSpace(existing.space))) {
-							throw invalid("args", "You do not have access to this canvas");
-						}
+				const snap = await getSnapshot(caller, access, ctx);
+				const viewport = input.viewport ?? DEFAULT_CANVAS_VIEWPORT;
+				let saved: CanvasRow;
+				if (input.id) {
+					const existing = snap.canvases.find((c) => c.id === input.id);
+					if (!existing) {
+						throw invalid("args", "Canvas no longer exists");
 					}
-					const row: CanvasRow = {
-						id: existing && !existing.deleted ? existing.id : uuidv7(),
+					saved = await saveCanvasThing(
+						runtimeReg.value,
+						access,
+						existing,
+						input.name,
+						[...input.nodes],
+						[...input.edges],
+						viewport,
+						ctx,
+					);
+				} else {
+					const space = resolveCallerSpace(caller, input.space);
+					if (!(await access.canReadSpace(space))) {
+						throw invalid("args", "You do not have access to this space");
+					}
+					const piId =
+						(snap.piId as (typeof snap.workspaces)[number]["workspaceId"]) ||
+						(await getPiWorkspaceId(runtimeReg.value, ctx));
+					const wsId = resolveWorkspaceId(space, piId);
+					saved = await createCanvasThing(
+						runtimeReg.value,
+						access,
+						wsId,
 						space,
-						name: input.name.trim() || "Untitled Canvas",
-						nodesJson: JSON.stringify(input.nodes),
-						edgesJson: JSON.stringify(input.edges),
-						viewportJson: JSON.stringify(input.viewport ?? DEFAULT_VIEWPORT),
-						createdAt: existing && !existing.deleted ? existing.createdAt : now,
-						updatedAt: now,
-						deleted: false,
-					};
-					await tx.put(canvasesTable, row);
-					return row;
-				}, ctx);
+						input.name,
+						[...input.nodes],
+						[...input.edges],
+						viewport,
+						ctx,
+					);
+				}
 
-				commitCacheDelta({ upsertedCanvas: savedRow });
-				return service.getCanvas(caller, savedRow.id, ctx);
+				invalidateAll();
+				return service.getCanvas(caller, saved.id, ctx);
 			},
 
 			async deleteCanvas(caller, id, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const now = epochNow();
-				const deleted = await self.tx(async (tx) => {
-					const existing = await tx.get(canvasesTable, { id });
-					if (!existing || existing.deleted) return false;
-					if (!(await access.canReadSpace(existing.space))) {
-						throw invalid("args", "You do not have access to this canvas");
-					}
-					await tx.put(canvasesTable, {
-						...existing,
-						deleted: true,
-						updatedAt: now,
-					});
-					return true;
-				}, ctx);
-				if (deleted) commitCacheDelta({ removedCanvasId: id });
-				return deleted;
+				const snap = await getSnapshot(caller, access, ctx);
+				const existing = snap.canvases.find((c) => c.id === id);
+				if (!existing) return false;
+				await deleteCanvasThing(runtimeReg.value, access, existing, ctx);
+				invalidateAll();
+				return true;
 			},
 
 			async importNotes(caller, opts, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
+				const snap = await getSnapshot(caller, access, ctx);
 				const space = normalizeSpace(opts.space);
 				if (!(await access.canReadSpace(space))) {
 					throw invalid("args", "You do not have access to this space");
 				}
 				const overwrite = opts.overwrite ?? false;
-				const author = access.authorLabel();
-				const now = epochNow();
+				const piId =
+					(snap.piId as (typeof snap.workspaces)[number]["workspaceId"]) ||
+					(await getPiWorkspaceId(runtimeReg.value, ctx));
+				const wsId = resolveWorkspaceId(space, piId);
+
 				let created = 0;
 				let updated = 0;
 				let skipped = 0;
 
-				let txResult: {
-					upsertedNotes: NoteRow[];
-					rebuiltSources: string[];
-					newLinks: LinkRow[];
-				};
-				try {
-					txResult = await self.tx(async (tx) => {
-						const allLive =
-							stateCache && stateCache.revision === revision
-								? stateCache.notes
-								: await collectAll(tx.rows(notesTable, liveNotesQuery));
-						const byKey = new Map(allLive.map((n) => [n.spacePath, n]));
-						const touched = new Set<string>();
-						const upsertedNotes: NoteRow[] = [];
-
-						for (const file of opts.files) {
-							const path = normalizeNotePath(file.path);
-							if (Buffer.byteLength(file.content, "utf8") > MAX_NOTE_BYTES) {
-								skipped += 1;
-								continue;
-							}
-							const key = spacePathKey(space, path);
-							const existing = byKey.get(key);
-							if (existing && !overwrite) {
-								skipped += 1;
-								continue;
-							}
-							const meta = noteMetadata(path, file.content);
-							const row: NoteRow = {
-								id: existing?.id ?? uuidv7(),
-								space,
-								path,
-								spacePath: key,
-								title: meta.title,
-								description: meta.description,
-								noteType: meta.noteType,
-								tagsJson: meta.tagsJson,
-								aliasesJson: meta.aliasesJson,
-								propertiesJson: meta.propertiesJson,
-								content: file.content,
-								pinned: existing?.pinned ?? false,
-								createdBy: existing?.createdBy ?? author,
-								updatedBy: author,
-								createdAt: existing?.createdAt ?? now,
-								updatedAt: now,
-								deleted: false,
-							};
-							await tx.put(notesTable, row);
-							byKey.set(key, row);
-							touched.add(row.id);
-							upsertedNotes.push(row);
-							if (existing) updated += 1;
-							else created += 1;
-						}
-
-						if (touched.size > 0) {
-							const { rebuiltSources, newLinks } = await reindexNoteLinksInTx(
-								tx,
-								touched,
-								[...byKey.values()],
-								upsertedNotes,
-								[],
-							);
-							return { upsertedNotes, rebuiltSources, newLinks };
-						}
-						return { upsertedNotes: [], rebuiltSources: [], newLinks: [] };
-					}, ctx);
-				} catch (err) {
-					invalidateCaches();
-					throw err;
+				for (const file of opts.files) {
+					const path = normalizeNotePath(file.path);
+					if (Buffer.byteLength(file.content, "utf8") > MAX_NOTE_BYTES) {
+						skipped += 1;
+						continue;
+					}
+					const key = spacePathKey(space, path);
+					const existing = snap.notes.find(
+						(n) => n.spacePath === key && n.source === "document",
+					);
+					if (existing && !overwrite) {
+						skipped += 1;
+						continue;
+					}
+					if (existing) {
+						await writeDocumentNote(
+							runtimeReg.value,
+							access,
+							existing,
+							file.content,
+							ctx,
+						);
+						updated += 1;
+					} else {
+						await createDocumentNote(
+							runtimeReg.value,
+							access,
+							wsId,
+							space,
+							path,
+							file.content,
+							ctx,
+						);
+						created += 1;
+					}
 				}
 
-				if (created > 0 || updated > 0) {
-					commitCacheDelta({
-						upsertedNotes: txResult.upsertedNotes,
-						replacedLinkSources: txResult.rebuiltSources,
-						newLinks: txResult.newLinks,
-					});
-				}
+				if (created > 0 || updated > 0) invalidateAll();
 				return { created, updated, skipped };
 			},
 
 			async exportNotes(caller, space, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const state = await readAllState(ctx);
-				const { readableNotes, spaceNames } = await filterReadable(
-					access,
-					state,
-				);
+				const snap = await getSnapshot(caller, access, ctx);
 				const requestedSpace =
 					space !== undefined ? normalizeSpace(space) : undefined;
-				return readableNotes
+				return snap.notes
 					.filter(
 						(n) => requestedSpace === undefined || n.space === requestedSpace,
 					)
@@ -1737,7 +1365,7 @@ export function serveVaultService(
 					)
 					.map((n) => ({
 						space: n.space,
-						spaceName: spaceNames.get(n.space) ?? (n.space || "Global"),
+						spaceName: snap.spaceNames.get(n.space) ?? (n.space || "Global"),
 						path: n.path,
 						content: n.content,
 						updatedAt: n.updatedAt,
@@ -1746,11 +1374,9 @@ export function serveVaultService(
 
 			async resolveTarget(caller, opts, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const state = await readAllState(ctx);
-				const { readableNotes, readableById, spaceNames, scope } =
-					await filterReadable(access, state);
+				const snap = await getSnapshot(caller, access, ctx);
 				const fromNote = opts.fromNoteId
-					? readableById.get(opts.fromNoteId)
+					? snap.notesById.get(opts.fromNoteId)
 					: undefined;
 				const baseSpace = fromNote?.space ?? normalizeSpace(opts.space);
 				const basePath = fromNote?.path ?? "";
@@ -1759,15 +1385,12 @@ export function serveVaultService(
 					sourcePath: basePath,
 					targetRaw: opts.targetRaw,
 					kind: "wikilink",
-					scope,
+					scope: UNRESTRICTED_SCOPE,
 				});
-				const found = res.found ? readableById.get(res.note_id) : undefined;
-				const readableIds = new Set(readableNotes.map((n) => n.id));
-				const { outCount, backCount } = linkCounts(readableIds, state.links);
+				const found = res.found ? snap.notesById.get(res.note_id) : undefined;
+				const { outCount, backCount } = linkCounts(snap.links);
 				return {
-					note: found
-						? toSummary(found, state, spaceNames, outCount, backCount)
-						: null,
+					note: found ? toSummary(found, snap, outCount, backCount) : null,
 					suggestedPath: normalizeNotePath(opts.targetRaw),
 					suggestedSpace: baseSpace,
 				};
@@ -1775,8 +1398,7 @@ export function serveVaultService(
 
 			async diagnose(caller, opts, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const state = await readAllState(ctx);
-				const { scope } = await filterReadable(access, state);
+				await getSnapshot(caller, access, ctx);
 				const requestedSpace =
 					opts.space !== undefined
 						? resolveCallerSpace(caller, opts.space)
@@ -1786,7 +1408,7 @@ export function serveVaultService(
 					...(requestedSpace !== undefined && !opts.noteId
 						? { spaceFilter: requestedSpace }
 						: {}),
-					scope,
+					scope: UNRESTRICTED_SCOPE,
 				});
 				return items.map((d) => ({
 					noteId: d.note_id,
@@ -1803,37 +1425,34 @@ export function serveVaultService(
 
 			async unlinkedMentions(caller, noteId, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const state = await readAllState(ctx);
-				const { readableById, scope } = await filterReadable(access, state);
-				if (!readableById.has(noteId)) {
-					return [];
-				}
-				return oxideIndex.unlinkedMentions(noteId, scope).map((m) => ({
-					sourceId: m.source_id,
-					sourceSpace: m.source_space,
-					sourceSpaceName: m.source_space_name,
-					sourcePath: m.source_path,
-					sourceTitle: m.source_title,
-					line: m.line,
-					matchedText: m.matched_text,
-					context: m.context,
-				}));
+				const snap = await getSnapshot(caller, access, ctx);
+				if (!snap.notesById.has(noteId)) return [];
+				return oxideIndex
+					.unlinkedMentions(noteId, UNRESTRICTED_SCOPE)
+					.map((m) => ({
+						sourceId: m.source_id,
+						sourceSpace: m.source_space,
+						sourceSpaceName: m.source_space_name,
+						sourcePath: m.source_path,
+						sourceTitle: m.source_title,
+						line: m.line,
+						matchedText: m.matched_text,
+						context: m.context,
+					}));
 			},
 
 			async linkMention(caller, opts, ctx) {
-				const [source, target] = await Promise.all([
-					service.getNote(caller, { id: opts.sourceNoteId }, ctx),
-					service.getNote(caller, { id: opts.targetNoteId }, ctx),
-				]);
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const state = await readAllState(ctx);
-				const { scope } = await filterReadable(access, state);
+				const snap = await getSnapshot(caller, access, ctx);
+				const source = snap.notesById.get(opts.sourceNoteId);
+				const target = snap.notesById.get(opts.targetNoteId);
+				if (!source || !target) throw invalid("args", "Note not found");
 
 				const targetRef = resolveUnambiguousMentionTarget(
 					oxideIndex,
 					source,
 					target,
-					scope,
+					UNRESTRICTED_SCOPE,
 				);
 				if (!targetRef) {
 					throw invalid(
@@ -1849,26 +1468,16 @@ export function serveVaultService(
 					targetRef,
 				);
 				if (!res.linked) return false;
-				await service.saveNote(
-					caller,
-					{
-						id: source.id,
-						space: source.space,
-						path: source.path,
-						content: res.text,
-						pinned: source.pinned,
-					},
-					ctx,
-				);
+				await writeNoteContent(access, source, res.text, ctx);
+				invalidateAll();
 				return true;
 			},
 
 			async complete(caller, opts, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const state = await readAllState(ctx);
-				const { readableById, scope } = await filterReadable(access, state);
+				const snap = await getSnapshot(caller, access, ctx);
 				const fromNote = opts.fromNoteId
-					? readableById.get(opts.fromNoteId)
+					? snap.notesById.get(opts.fromNoteId)
 					: undefined;
 				const sourceSpace =
 					fromNote?.space ?? resolveCallerSpace(caller, opts.space);
@@ -1888,7 +1497,7 @@ export function serveVaultService(
 						sourceSpace,
 						today: todayIsoLocal(),
 						dailyFolder,
-						scope,
+						scope: UNRESTRICTED_SCOPE,
 					})
 					.map((item) => ({
 						kind: item.kind,
@@ -1903,10 +1512,9 @@ export function serveVaultService(
 
 			async embed(caller, opts, ctx) {
 				const access = new AccessChecker(caller, runtimeReg.value, ctx);
-				const state = await readAllState(ctx);
-				const { readableById, scope } = await filterReadable(access, state);
+				const snap = await getSnapshot(caller, access, ctx);
 				const fromNote = opts.fromNoteId
-					? readableById.get(opts.fromNoteId)
+					? snap.notesById.get(opts.fromNoteId)
 					: undefined;
 				const baseSpace =
 					fromNote?.space ?? resolveCallerSpace(caller, opts.space);
@@ -1924,7 +1532,7 @@ export function serveVaultService(
 					targetRaw: opts.targetRaw,
 					subpath: cleanSub,
 					subpathKind: subKind,
-					scope,
+					scope: UNRESTRICTED_SCOPE,
 				});
 				return {
 					found: extracted.found,

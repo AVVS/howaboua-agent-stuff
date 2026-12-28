@@ -10,6 +10,7 @@ import {
 import { VaultApi, VaultWorkerApi } from "./contract.ts";
 import { vaultPlugin } from "./plugin.ts";
 import { VaultBridge } from "./registries.ts";
+import { serveVaultCanvasKind } from "./server/canvas-kind.ts";
 import { serveVaultKind } from "./server/kind.ts";
 import {
 	serveVaultService,
@@ -51,6 +52,7 @@ export default defineFacet((host, _self) => {
 	});
 
 	serveVaultKind(host);
+	serveVaultCanvasKind(host);
 	serveVaultService(host, {
 		onReady: (ready) => {
 			service = ready;

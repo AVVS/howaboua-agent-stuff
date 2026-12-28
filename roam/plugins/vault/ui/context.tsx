@@ -7,6 +7,7 @@ import {
 	useContext,
 	useEffect,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import type {
@@ -107,6 +108,7 @@ export function VaultProvider({
 	const [loadingOverview, setLoadingOverview] = useState(true);
 	const [overviewError, setOverviewError] = useState<string | null>(null);
 	const [manualRefresh, setManualRefresh] = useState(0);
+	const lastRefreshRef = useRef(0);
 	const [pendingAnchor, setPendingAnchor] = useState<string | null>(null);
 
 	const refreshOverview = useCallback(() => {
@@ -115,12 +117,15 @@ export function VaultProvider({
 
 	useEffect(() => {
 		let cancelled = false;
+		const forceRefresh = manualRefresh !== lastRefreshRef.current;
+		lastRefreshRef.current = manualRefresh;
 		void overlap(async (ctx) => {
 			try {
 				const res = await apiHeld.plain.overview(
 					{
 						...(spaceFilter !== undefined ? { space: spaceFilter } : {}),
 						includeConnected,
+						...(forceRefresh ? { refresh: true } : {}),
 					},
 					ctx,
 				);

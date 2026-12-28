@@ -47,6 +47,7 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 		api,
 		revision,
 		go,
+		replace,
 		openNote,
 		pendingAnchor,
 		consumePendingAnchor,
@@ -131,7 +132,6 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 					space: n.space,
 					path: n.path,
 					content: draftRef.current,
-					pinned: n.pinned,
 				});
 			}
 		};
@@ -185,7 +185,6 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 								space: currentNote.space,
 								path: currentNote.path,
 								content: nextContent,
-								pinned: currentNote.pinned,
 							},
 							ctx,
 						);
@@ -299,9 +298,13 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 					{ id: note.id, path: trimmed, updateLinks: true },
 					ctx,
 				);
+				noteRef.current = renamed;
 				setNote(renamed);
 				setRenameDraft(renamed.path);
 				setRenaming(false);
+				if (renamed.id !== note.id) {
+					replace({ kind: "note", noteId: renamed.id });
+				}
 			} catch (err) {
 				setError(err instanceof Error ? err.message : "Could not rename note");
 			}

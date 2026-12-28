@@ -18,7 +18,12 @@ import {
 	useState,
 } from "react";
 import type { GraphData, GraphNode } from "../contract.ts";
-import { colorForKey, colorForSpace, colorForType } from "./colors.ts";
+import {
+	colorForKey,
+	colorForSpace,
+	colorForType,
+	resolveCssColor,
+} from "./colors.ts";
 import { useVault, type VaultApiHeld } from "./context.tsx";
 import styles from "./vault.module.css";
 
@@ -39,7 +44,7 @@ interface Camera {
 }
 
 function nodeColor(node: GraphNode, mode: ColorMode): string {
-	if (node.ghost) return "#94a3b8";
+	if (node.ghost) return "var(--semantic-color-text-secondary)";
 	if (mode === "type") return colorForType(node.noteType);
 	if (mode === "tag") return colorForKey(node.tags[0] ?? "");
 	return colorForSpace(node.space);
@@ -404,15 +409,18 @@ export function GraphCanvas({
 			ctx.scale(dpr, dpr);
 
 			const computed = getComputedStyle(canvas);
-			const textColor =
-				computed.getPropertyValue("--semantic-color-text-primary").trim() ||
-				"#e2e8f0";
-			const mutedColor =
-				computed.getPropertyValue("--semantic-color-text-tertiary").trim() ||
-				"#94a3b8";
-			const borderColor =
-				computed.getPropertyValue("--semantic-color-border-primary").trim() ||
-				"rgba(148,163,184,0.35)";
+			const textColor = resolveCssColor(
+				computed,
+				"var(--semantic-color-text-primary)",
+			);
+			const mutedColor = resolveCssColor(
+				computed,
+				"var(--semantic-color-text-secondary)",
+			);
+			const borderColor = resolveCssColor(
+				computed,
+				"var(--semantic-color-border-primary)",
+			);
 
 			ctx.clearRect(0, 0, rect.width, rect.height);
 
@@ -470,7 +478,12 @@ export function GraphCanvas({
 				if (edge.crossSpace) {
 					ctx.setLineDash([4 / cam.zoom, 4 / cam.zoom]);
 				}
-				ctx.strokeStyle = highlighted ? nodeColor(a, colorMode) : borderColor;
+				const edgeAccent = resolveCssColor(
+					computed,
+					nodeColor(a, colorMode),
+					"var(--semantic-color-text-link)",
+				);
+				ctx.strokeStyle = highlighted ? edgeAccent : borderColor;
 				ctx.globalAlpha = dimmed ? 0.12 : highlighted ? 0.85 : 0.42;
 				ctx.lineWidth = (highlighted ? 1.8 : 1) / cam.zoom;
 				ctx.stroke();
@@ -492,7 +505,7 @@ export function GraphCanvas({
 						tipY - head * Math.sin(angle + Math.PI / 6),
 					);
 					ctx.closePath();
-					ctx.fillStyle = highlighted ? nodeColor(a, colorMode) : borderColor;
+					ctx.fillStyle = highlighted ? edgeAccent : borderColor;
 					ctx.fill();
 				}
 				ctx.restore();
@@ -505,14 +518,19 @@ export function GraphCanvas({
 				const isMatched = q.length > 0 && matchedIds.has(node.id);
 				const dimmed =
 					(hoveredId !== null && !isNeighbor) || (q.length > 0 && !isMatched);
-				const color = nodeColor(node, colorMode);
+				const color = resolveCssColor(
+					computed,
+					nodeColor(node, colorMode),
+					"var(--semantic-color-text-link)",
+				);
 
-				ctx.save();
-				ctx.globalAlpha = dimmed
+				const baseAlpha = dimmed
 					? 0.16
 					: !node.inFocus && space !== undefined && !centerNoteId
 						? 0.72
 						: 1;
+				ctx.save();
+				ctx.globalAlpha = baseAlpha;
 
 				// Constellation glow aura for hubs, pinned notes, hovered, or center note
 				const shouldGlow =
@@ -533,12 +551,15 @@ export function GraphCanvas({
 						node.y,
 						auraR,
 					);
-					grad.addColorStop(0, `${color}55`);
-					grad.addColorStop(1, `${color}00`);
+					grad.addColorStop(0, color);
+					grad.addColorStop(1, "transparent");
+					ctx.save();
+					ctx.globalAlpha = baseAlpha * 0.32;
 					ctx.fillStyle = grad;
 					ctx.beginPath();
 					ctx.arc(node.x, node.y, auraR, 0, Math.PI * 2);
 					ctx.fill();
+					ctx.restore();
 				}
 
 				// Node circle

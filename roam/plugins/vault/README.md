@@ -10,18 +10,18 @@ Requires Pi Roam 1.12 or later.
 pi-roam plugin install npm:@howaboua/pi-roam-vault
 ```
 
-No separate LSP binary or external daemon is needed. Vault bundles a single `651 KB` cross-platform WebAssembly engine (`oxide/oxide.wasm`) and stores notes, links, and canvases in Roam's SQLite tables.
+No separate LSP binary or external daemon is needed. Vault bundles a single `651 KB` cross-platform WebAssembly engine (`oxide/oxide.wasm`) with zero separate database: it reads and edits your existing Roam Documents, lists every workspace you can access, surfaces `.md` and `.markdown` files inside project folders, and stores spatial canvases as native Roam Things. Pins live in YAML frontmatter (`pinned: true`).
 
 ## Views
 
-- **Sidebar and Home:** Open **Vault** for the overarching view across Global and every project or session you can access.
-- **Projects:** Each project gets a **Vault** tab focused on its own notes plus any cross-space notes connected to them.
+- **Sidebar and Home:** Open **Vault** for the overarching view across Global and every readable workspace (Projects, Bots, and Sessions, even before adding notes).
+- **Projects:** Each project gets a **Vault** tab focused on its own Roam Documents and `.md`/`.markdown` files on disk, plus any cross-space notes connected to them.
 - **Sessions and Bots:** Open the **Vault** side pane beside any chat to see that slice's mini graph and connected notes, or expand into the full Vault.
 - **Chat `@` mentions:** Type `@` in any chat to attach a Vault note directly into the conversation.
 
 ## Features
 
-- **Graph view:** Force-directed constellation colored by space, frontmatter `type`, or `#tag`, with hub glow, unresolved ghost `[[links]]`, spotlight search, and physics controls.
+- **Graph view:** Force-directed constellation colored with your active Roam theme tokens by space, frontmatter `type`, or `#tag`, with hub glow, unresolved ghost `[[links]]`, spotlight search, and physics controls.
 - **Notes and Blood Oxide engine:** Read, Split, and Edit modes with smart `[[` completions for notes, `#Headings`, `^block-ids`, and natural daily dates such as `[[tomorrow]]` or `[[next friday]]`. Also includes live `![[embed]]` transclusion, an inline properties editor, local graph, backlinks, unlinked mentions with one-click linking, broken-link diagnostics, and a heading outline.
 - **Daily notes:** One click or a natural-date agent call (`"today"`, `"tomorrow"`, `"next friday"`, `"in 3 days"`) opens or creates the matching note in your configured daily folder.
 - **Spatial canvases:** Pin live note cards, sticky notes, and group frames on an infinite board with curved connectors, or seed a canvas directly from your graph.
@@ -50,6 +50,6 @@ In **Vault** settings, choose which agent actions are enabled (`read`, `write`, 
 
 ## Notes and limits
 
-- Maximum note size is 256 KB per note.
-- Access follows Roam's space permissions: people and agents only resolve links, search results, graph edges, and mentions inside spaces they can read.
+- Maximum size is 512 KB for notes saved through Vault and 256 KB for indexed project files on disk (up to 400 Markdown files per project, respecting `.gitignore` and skipping build/cache directories such as `node_modules`, `.git`, `dist`, `target`, and `.worktrees`).
+- Access follows Roam's native permissions: people and agents only see workspaces, documents, canvases, and project folders they can read, and can only edit files when they have write permission on the underlying Roam Document or project machine.
 - To rebuild `oxide.wasm` from the Blood sources under `oxide/`, install Blood and run `bun run test:oxide && bun run build:oxide`.

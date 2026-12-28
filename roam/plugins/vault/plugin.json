@@ -5,5 +5,14 @@
 	"title": "Vault",
 	"description": "An Obsidian-style visual knowledge vault in Roam with wikilinks, graph view, daily notes and spatial canvases.",
 	"icon": "neurology",
-	"requires": ["pi.harness", "pi.mentions", "pi.sessions", "pi.transcript"]
+	"requires": [
+		"pi.harness",
+		"pi.mentions",
+		"pi.sessions",
+		"pi.transcript",
+		"pi.markdown-documents",
+		"pi.coding",
+		"pi.environments",
+		"pi.files"
+	]
 }

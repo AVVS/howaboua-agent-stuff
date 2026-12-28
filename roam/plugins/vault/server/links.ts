@@ -1,6 +1,7 @@
-// Thin server-side adapter between SQLite rows and the Blood-compiled Oxide WASM engine.
-import type { EpochMs } from "@earendil-works/pi-roam/v1";
-import type { GraphData } from "../contract.ts";
+// Thin server-side adapter between live Roam notes and the Blood-compiled Oxide WASM engine.
+import type { EpochMs, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import type { GraphData, NoteSource } from "../contract.ts";
 import type {
 	OxideGraphOut,
 	OxideStoredLinkInput,
@@ -9,7 +10,12 @@ import type {
 
 export type NoteRow = {
 	readonly id: string;
+	readonly source: NoteSource;
 	readonly space: string;
+	readonly workspaceId: WorkspaceId;
+	readonly thingId?: ThingId;
+	readonly machine?: MachineId;
+	readonly projectRoot?: string;
 	readonly path: string;
 	readonly spacePath: string;
 	readonly title: string;
@@ -24,7 +30,6 @@ export type NoteRow = {
 	readonly updatedBy: string;
 	readonly createdAt: EpochMs;
 	readonly updatedAt: EpochMs;
-	readonly deleted: boolean;
 };
 
 export type LinkRow = {
@@ -42,7 +47,7 @@ export interface DecodedNoteMeta {
 	readonly properties: Record<string, string>;
 }
 
-export function safeJson<T>(raw: string, fallback: T): T {
+function safeJson<T>(raw: string, fallback: T): T {
 	try {
 		return JSON.parse(raw) as T;
 	} catch {
@@ -58,7 +63,7 @@ export function decodeNoteMeta(note: NoteRow): DecodedNoteMeta {
 	};
 }
 
-export function toOxideNote(
+function toOxideNote(
 	note: NoteRow,
 	spaceNames?: ReadonlyMap<string, string>,
 	meta?: DecodedNoteMeta,
@@ -83,12 +88,7 @@ export function toOxideNotes(
 	spaceNames?: ReadonlyMap<string, string>,
 	decodedMap?: ReadonlyMap<string, DecodedNoteMeta>,
 ): OxideVaultNoteInput[] {
-	const out: OxideVaultNoteInput[] = [];
-	for (const n of notes) {
-		if (n.deleted) continue;
-		out.push(toOxideNote(n, spaceNames, decodedMap?.get(n.id)));
-	}
-	return out;
+	return notes.map((n) => toOxideNote(n, spaceNames, decodedMap?.get(n.id)));
 }
 
 export function toStoredLinks(
