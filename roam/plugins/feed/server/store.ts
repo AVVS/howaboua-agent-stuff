@@ -29,7 +29,7 @@ import {
 	upsertPerson,
 } from "./actors.ts";
 import { createFeedBridge } from "./bridge.ts";
-import { type GuardrailHolder } from "./kind.ts";
+import { guardrailsFor } from "./kind.ts";
 import {
 	cleanupRemovedSession,
 	composePost,
@@ -96,7 +96,6 @@ export function serveFeedService(
 	deps: {
 		actorProviders: () => readonly FeedActorProvider[];
 		cardValidator: () => FeedCardValidatorService | undefined;
-		guardrails: GuardrailHolder;
 		onReady: (service: FeedService) => void;
 	},
 ) {
@@ -130,7 +129,9 @@ export function serveFeedService(
 			items: [],
 		};
 
-		const waker = new WakeDispatcher(deps.actorProviders, deps.guardrails);
+		const waker = new WakeDispatcher(deps.actorProviders, (workspace, ctx) =>
+			runtime.value.host.root((root) => guardrailsFor(workspace, root), ctx),
+		);
 
 		const bumpRevision = () => {
 			revision += 1;
@@ -213,64 +214,24 @@ export function serveFeedService(
 						kind: FeedKind.name,
 						from: "",
 					});
-					const listed = await list.list.watch(root);
-					let rootRow:
-						| {
-								thing: (typeof listed.value.rows)[number]["thing"];
-								from: (typeof listed.value.rows)[number]["from"];
-						  }
-						| undefined;
-					try {
-						rootRow = listed.value.rows[0];
-					} finally {
-						await listed.stop();
-					}
-					if (!rootRow) {
-						try {
-							const things = await root.get(Things, {});
-							const made = await makeThing(
-								things,
-								FeedKind,
-								{
-									workspace: PI_WORKSPACE,
-									name: "Feed",
-									input: { disabled: [], ...DEFAULT_GUARDRAILS },
-									by: { kind: "plugin", plugin: feedPlugin.name },
-									key: "pi-feed",
-								},
-								root,
-							);
-							rootRow = { thing: made.thing, from: PI_WORKSPACE };
-						} catch {
-							// Ignore if already created concurrently or unavailable.
-						}
-					}
-					if (rootRow) {
-						const held = await root.get(FeedKind.contract, {
-							workspace: rootRow.from ?? PI_WORKSPACE,
-							thing: rootRow.thing,
-						});
-						const [depth, cooldown, paused] = await Promise.all([
-							held.maxBotChainDepth
-								? until(held.maxBotChainDepth, (v) => v !== undefined, root)
-								: undefined,
-							held.botCooldownSeconds
-								? until(held.botCooldownSeconds, (v) => v !== undefined, root)
-								: undefined,
-							held.pauseBotAuto
-								? until(held.pauseBotAuto, (v) => v !== undefined, root)
-								: undefined,
-						]);
-						deps.guardrails.set({
-							maxBotChainDepth: depth ?? deps.guardrails.get().maxBotChainDepth,
-							botCooldownSeconds:
-								cooldown ?? deps.guardrails.get().botCooldownSeconds,
-							pauseBotAuto: paused ?? deps.guardrails.get().pauseBotAuto,
-						});
-					}
+					const listed = await until(list.list, () => true, root);
+					if (listed.rows.length) return;
+					const things = await root.get(Things, {});
+					await makeThing(
+						things,
+						FeedKind,
+						{
+							workspace: await things.pi({}, root),
+							name: "Feed",
+							input: { disabled: [], ...DEFAULT_GUARDRAILS },
+							by: { kind: "plugin", plugin: feedPlugin.name },
+							key: "pi-feed",
+						},
+						root,
+					);
 				}, ctx);
 			} catch {
-				// Best-effort owner seeding & guardrail preload.
+				// Best-effort owner and root Feed seeding.
 			}
 			let flushingScheduled = false;
 			const runScheduledFlush = () => {

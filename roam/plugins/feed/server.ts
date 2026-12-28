@@ -20,7 +20,7 @@ import {
 	type FeedCardValidatorService,
 } from "./registries.ts";
 import { describeWorkspaceName, workspaceOfSession } from "./server/access.ts";
-import { createGuardrailHolder, serveFeedKind } from "./server/kind.ts";
+import { serveFeedKind } from "./server/kind.ts";
 import { toHandle } from "./server/parse.ts";
 import {
 	type FeedService,
@@ -31,7 +31,6 @@ import {
 } from "./server/store.ts";
 
 export default defineFacet((host, self) => {
-	const guardrails = createGuardrailHolder();
 	let actorProviders: readonly FeedActorProvider[] = [];
 	let cardValidator: FeedCardValidatorService | undefined;
 	let service: FeedService | undefined;
@@ -81,11 +80,10 @@ export default defineFacet((host, self) => {
 		},
 	});
 
-	serveFeedKind(host, guardrails);
+	serveFeedKind(host);
 	serveFeedService(host, {
 		actorProviders: () => actorProviders,
 		cardValidator: () => cardValidator,
-		guardrails,
 		onReady: (ready) => {
 			service = ready;
 			for (const waiter of readyWaiters) waiter(ready);

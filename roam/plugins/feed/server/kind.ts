@@ -1,6 +1,16 @@
 // Server implementation of FeedKind (tool switches + bot chain guardrails).
-import { arr, bool, int, obj, type Static } from "@earendil-works/pi-roam/v1";
-import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import {
+	arr,
+	bool,
+	int,
+	obj,
+	type Static,
+	ThingsList,
+	until,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { thingServer, Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	DEFAULT_GUARDRAILS,
 	type FeedGuardrails,
@@ -8,7 +18,7 @@ import {
 	FEED_SWITCHES,
 	FeedSwitch,
 } from "../contract.ts";
-import { feedPlugin, type RoamFacetHost } from "../plugin.ts";
+import { feedPlugin, type RoamContext, type RoamFacetHost } from "../plugin.ts";
 
 const FeedToolsStateSchema = obj({
 	disabled: arr(FeedSwitch),
@@ -32,22 +42,39 @@ function normalizeDisabled(list: readonly FeedSwitch[]): FeedSwitch[] {
 	return FEED_SWITCHES.filter((sw) => set.has(sw));
 }
 
-export function createGuardrailHolder() {
-	let current: FeedGuardrails = { ...DEFAULT_GUARDRAILS };
-	return {
-		get: (): FeedGuardrails => current,
-		set: (next: FeedGuardrails) => {
-			current = { ...next };
-		},
-	};
+// ThingsList is ordered nearest last. A project override belongs only to
+// that project and its descendants. Global posts use the Pi's own Feed.
+export async function guardrailsFor(
+	workspace: WorkspaceId | null,
+	ctx: RoamContext,
+): Promise<FeedGuardrails | undefined> {
+	const place = workspace ?? (await (await ctx.get(Things, {})).pi({}, ctx));
+	const list = await ctx.get(ThingsList, {
+		workspace: place,
+		kind: FeedKind.name,
+		from: "",
+	});
+	const { rows } = await until(list.list, () => true, ctx);
+	const nearest = rows.findLast((row) => !row.hidden);
+	if (!nearest) return undefined;
+	const held = withTicks(
+		await ctx.get(FeedKind.contract, {
+			workspace: nearest.from ?? place,
+			thing: nearest.thing,
+		}),
+		"read",
+	);
+	if (!held) return undefined;
+	const [maxBotChainDepth, botCooldownSeconds, pauseBotAuto] =
+		await Promise.all([
+			until(held.maxBotChainDepth, () => true, ctx),
+			until(held.botCooldownSeconds, () => true, ctx),
+			until(held.pauseBotAuto, () => true, ctx),
+		]);
+	return { maxBotChainDepth, botCooldownSeconds, pauseBotAuto };
 }
 
-export type GuardrailHolder = ReturnType<typeof createGuardrailHolder>;
-
-export function serveFeedKind(
-	host: RoamFacetHost,
-	guardrails: GuardrailHolder,
-) {
+export function serveFeedKind(host: RoamFacetHost) {
 	thingServer(host, FeedKind, {
 		values: [FeedToolsValue],
 		making: async ({ thing, input }, ctx) => {
@@ -58,11 +85,6 @@ export function serveFeedKind(
 				pauseBotAuto: input.pauseBotAuto,
 			};
 			await FeedToolsValue.start(thing, next, ctx);
-			guardrails.set({
-				maxBotChainDepth: next.maxBotChainDepth,
-				botCooldownSeconds: next.botCooldownSeconds,
-				pauseBotAuto: next.pauseBotAuto,
-			});
 		},
 		implement: ({ self, thing }) => {
 			const state = FeedToolsValue.at(self, thing);
@@ -70,14 +92,7 @@ export function serveFeedKind(
 				disabled: () =>
 					self.derive([state.value], ([v]) => normalizeDisabled(v.disabled)),
 				maxBotChainDepth: () =>
-					self.derive([state.value], ([v]) => {
-						guardrails.set({
-							maxBotChainDepth: v.maxBotChainDepth,
-							botCooldownSeconds: v.botCooldownSeconds,
-							pauseBotAuto: v.pauseBotAuto,
-						});
-						return v.maxBotChainDepth;
-					}),
+					self.derive([state.value], ([v]) => v.maxBotChainDepth),
 				botCooldownSeconds: () =>
 					self.derive([state.value], ([v]) => v.botCooldownSeconds),
 				pauseBotAuto: () => self.derive([state.value], ([v]) => v.pauseBotAuto),
@@ -102,7 +117,6 @@ export function serveFeedKind(
 						}),
 						ctx,
 					);
-					guardrails.set(input);
 					return input;
 				},
 			};
