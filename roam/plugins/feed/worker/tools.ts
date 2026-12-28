@@ -168,13 +168,13 @@ export function buildFeedTool(
 		structuredOutputSchema: str(),
 		async execute(args, api, context) {
 			if (!args.action) {
-				return answered(formatDiscovery(disabled));
+				return answered(formatDiscovery(disabled, !!validator()));
 			}
 
 			const requiredSwitch = ACTION_SWITCH[args.action];
 			if (requiredSwitch && disabled.has(requiredSwitch)) {
 				throw new Error(
-					`Action "${args.action}" is disabled in Feed settings.\n${formatDiscovery(disabled)}`,
+					`Action "${args.action}" is disabled in Feed settings.\n${formatDiscovery(disabled, !!validator())}`,
 				);
 			}
 

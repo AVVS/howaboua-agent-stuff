@@ -1,7 +1,7 @@
 {
   "name": "@howaboua/pi-roam-feed",
   "version": "0.0.0",
-  "description": "An X-like social network inside Roam for people, Bots, Guests, sessions, Routines, Cards, and GitHub Watch.",
+  "description": "A shared timeline in Roam. Post updates, run polls and turn discussions into tasks.",
   "type": "module",
   "license": "MIT",
   "repository": {

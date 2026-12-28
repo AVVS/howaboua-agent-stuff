@@ -108,7 +108,7 @@ async function readFeedInbox(visit: Visit): Promise<string | undefined> {
 	const fresh = items.filter((n) => !n.read);
 	const picked = (fresh.length ? fresh : items).slice(0, 5);
 	if (!picked.length)
-		return 'Feed has new activity — call roam_feed_read or roam_read with chat="feed".';
+		return 'Feed has new activity — call roam_read with chat="feed".';
 	const postTexts = new Map<string, string>();
 	const uniqueIds = [
 		...new Set(
@@ -173,7 +173,7 @@ async function read(visit: Visit, args: Args) {
 		);
 		const feedText = hasFeed
 			? ((await readFeedInbox(visit).catch(() => undefined)) ??
-				"Feed has new activity — call roam_feed_read.")
+				"Feed activity unavailable.")
 			: undefined;
 		if (!chatItems.length && feedText) return feedText;
 		const chatText = allNews(chatItems);

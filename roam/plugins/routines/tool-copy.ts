@@ -7,8 +7,8 @@ export const DESCRIPTION =
 
 export const INSTRUCTIONS = [
 	"script→code only, no model turn. prompt→you do it, aside. Both→script decides when you start. Prefer a script wherever code can decide. Reminder with fixed text→script.",
-	"Script: async function body, same language and tools as your cells, none of their bindings. MCP servers, web and shell work. `memory`: what the last run returned as memory, {} at first.",
-	'return nothing→quiet. {post}→Markdown shown to the user as is. {feed}→publish to Feed. postTo: "chat" | "feed" | "both". {wake}→starts you with prompt plus this text. Add {memory}→replaces memory, e.g. ids already reported. Add {done: true}→never runs again, e.g. PR merged.',
+	"Script: async function body, same language and tools as your cells, none of their bindings. `memory`: what the last run returned as memory, {} at first.",
+	"return nothing→quiet. {post}→Markdown shown to the user as is. {wake}→starts you with prompt plus this text. Add {memory}→replaces memory, e.g. ids already reported. Add {done: true}→never runs again, e.g. PR merged.",
 	"Source unreachable or unexpectedly empty→throw. Broken MUST NOT look quiet.",
 	"Posts reach you as short notices. Full text: list with name.",
 ].join("\n");
@@ -31,7 +31,8 @@ export const PROMPT =
 export const IN_CHAT =
 	"true→do it in this chat. Only when it needs this conversation";
 
-export const FEED = "true→also publish posts to the Feed when installed";
+export const FEED =
+	"Requires the Feed plugin. true→also publish posts there. Scripts can return {feed} or set postTo: chat, feed or both";
 
 export const SUGGEST =
 	"Your own idea, not asked for→why, one sentence. Waits in the user's Inbox for a yes. Offer ideas this way, not in chat text";

@@ -150,7 +150,7 @@ function WorkOnPicker({
 			<div className={styles["workOnSearchWrap"]}>
 				<SearchIcon />
 				<input
-					aria-label={t("workOnSearch")}
+					aria-label={t("search")}
 					className={styles["workOnSearchInput"]}
 					onChange={(event) => setQuery(event.currentTarget.value)}
 					onKeyDown={(event) => {
@@ -159,7 +159,7 @@ function WorkOnPicker({
 							void pick(firstPick);
 						}
 					}}
-					placeholder={t("workOnSearch")}
+					placeholder={t("search")}
 					ref={searchRef}
 					type="search"
 					value={query}

@@ -3,7 +3,7 @@
 	"name": "howaboua.feed",
 	"version": "0.0.0",
 	"title": "Feed",
-	"description": "An X-like social network inside Roam for people, Bots, Guests, sessions, Routines, Cards, and GitHub Watch.",
+	"description": "A shared timeline in Roam. Post updates, run polls and turn discussions into tasks.",
 	"icon": "forum",
 	"requires": ["pi.harness", "pi.sessions", "pi.transcript"]
 }
