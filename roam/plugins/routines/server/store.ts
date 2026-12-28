@@ -30,6 +30,7 @@ import {
 import {
 	following,
 	NEVER,
+	type PendingFeed,
 	remember,
 	type Rest,
 	restOf,
@@ -115,6 +116,7 @@ export function serveStore(
 							row.failures,
 							runtime.value,
 							ctx,
+							(delivery) => savePending(row, delivery, ctx),
 							getFeedBridge,
 							restOf(row.rest).pendingFeed,
 						).then((run) => ran(row, run, ctx))
@@ -134,11 +136,35 @@ export function serveStore(
 				});
 		}
 
+		// A restart can land between Feed accepting a post and us saving its result.
+		function savePending(
+			before: Row,
+			pendingFeed: PendingFeed,
+			ctx: RoamContext,
+		) {
+			return self.tx(async (tx) => {
+				const row = await tx.get(rows, { id: before.id });
+				if (!row || row.anchor !== before.anchor) return false;
+				tx.update(
+					rows,
+					{ id: row.id },
+					{
+						rest: JSON.stringify({
+							...restOf(row.rest),
+							pendingFeed,
+						} satisfies Rest),
+					},
+				);
+				return true;
+			}, ctx);
+		}
+
 		function ran(
 			before: Row,
 			outcome: Awaited<ReturnType<typeof runRoutine>>,
 			ctx: RoamContext,
 		) {
+			if (outcome === "superseded") return Promise.resolve();
 			return self.tx(async (tx) => {
 				const row = await tx.get(rows, { id: before.id });
 				if (!row) return;
@@ -175,8 +201,8 @@ export function serveStore(
 							: {}),
 						rest: JSON.stringify({
 							...rest,
-							...(row.anchor === before.anchor
-								? { pendingFeed: outcome.pendingFeed }
+							...(same && outcome.feedText && !failed
+								? { pendingFeed: undefined }
 								: {}),
 							...(memory === undefined || !same ? {} : { memory }),
 							runs: rest.runs + 1,

@@ -17,9 +17,10 @@ export function runRoutine(
 	failures: number,
 	runtime: ServerRuntime,
 	ctx: RoamContext,
+	savePending: (delivery: PendingFeed) => Promise<boolean>,
 	getFeedBridge?: () => FeedBridgeService | undefined,
 	pendingFeed?: PendingFeed,
-): Promise<(Outcome & { pendingFeed?: PendingFeed | undefined }) | "gone"> {
+): Promise<Outcome | "gone" | "superseded"> {
 	return runtime.host.root(async (root) => {
 		const { session, name } = routine;
 		const things = await root.get(Things, {});
@@ -33,22 +34,26 @@ export function runRoutine(
 			return {
 				ending: "quiet",
 				text: "Skipped: the session is archived",
-				pendingFeed,
 			};
 		const request = pendingFeed?.request ?? `routine:${routine.id}:${slot}`;
 		const outcome =
 			pendingFeed?.outcome ?? (await attempt(routine, request, root));
-		let result: Outcome & { pendingFeed?: PendingFeed } = outcome;
+		let result = outcome;
 		const feedText =
 			outcome.feedText ??
 			(routine.feed && outcome.ending === "post" && outcome.postTo !== "chat"
 				? outcome.text
 				: undefined);
 		if (feedText) {
+			if (
+				outcome.feedText &&
+				!pendingFeed &&
+				!(await savePending({ request, outcome }))
+			)
+				return "superseded";
 			try {
 				const bridge = getFeedBridge?.();
-				if (!bridge && (pendingFeed || outcome.postTo === "feed"))
-					throw new Error("Feed is unavailable");
+				if (!bridge && outcome.feedText) throw new Error("Feed is unavailable");
 				if (bridge) {
 					const slug =
 						name
@@ -82,24 +87,30 @@ export function runRoutine(
 			} catch (error) {
 				root.abortSignal?.throwIfAborted();
 				reportError(`routines: feed publish failed for ${name}`, error, root);
+				// A routine-level mirror is optional. The original already reached chat.
+				if (!outcome.feedText) return outcome;
 				result = {
 					ending: "failed",
 					text: "Could not publish to Feed",
-					pendingFeed: { request, outcome },
 				};
 			}
 		}
 		if (result.ending === "failed" && failures > 0) {
-			const control = await root.get(SessionControl, { session });
-			await control.send(
-				{
-					text: failed(name, result.text),
-					author: author(name),
-					requestId: `${request}:failed`,
-					whenBusy: "followUp",
-				},
-				root,
-			);
+			try {
+				const control = await root.get(SessionControl, { session });
+				await control.send(
+					{
+						text: failed(name, result.text),
+						author: author(name),
+						requestId: `${request}:failed`,
+						whenBusy: "followUp",
+					},
+					root,
+				);
+			} catch (error) {
+				root.abortSignal?.throwIfAborted();
+				reportError(`routines: failure notice failed for ${name}`, error, root);
+			}
 		}
 		return result;
 	}, ctx);
