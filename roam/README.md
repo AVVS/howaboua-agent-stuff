@@ -26,6 +26,7 @@ Plugins for [Pi Roam](https://github.com/earendil-works/pi). Each works on its o
 | [Bots](./plugins/bots/)                                         | Create bots with their own chats and tag them in other conversations            |
 | [Guests](./plugins/guests/)                                     | ChatGPT Dot, Grok Bots and other outside agents in your chats                      |
 | [Disca](./plugins/disca/)                                       | Turn a session into a Discord regular with its own character, memory and bot       |
+| [Vault](./plugins/vault/)                                       | Obsidian-style visual knowledge vault with wikilinks, graph view, canvases and Blood Oxide engine |
 | [GitHub Watch](./plugins/github-watch/)                         | Track pull requests, issues and Actions runs from the conversation                 |
 | [Codex Audiogen](./plugins/codex-audiogen/) | Generate, extend and listen to stereo audio using your Codex account |
 | [Imagegen](./plugins/codex-imagegen/)                           | Generate and edit images with Codex OAuth or the OpenAI Images API                 |
