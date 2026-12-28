@@ -26,7 +26,9 @@ Before calling a PR ready, compare the full base-to-head diff with open issues, 
 
 Outside PRs target `dev` and follow `CONTRIBUTING.md`. Before touching one, read `.pi/skills/pi-stuff-outside-prs/SKILL.md`. Never check out, install or run a fork's code before reading its diff.
 
-On PR creation or push, start or confirm `github_watch` for the PR and separately for relevant Actions run URLs. After merge, watch Release when triggered. Read failures with `gh` and act on them. Don't poll or wait in the foreground.
+Use `.worktrees/<task>` for worktrees, never temporary storage.
+
+One conversation owns follow-up. On PR creation or push, only the owner starts or confirms `github_watch` for the PR and separately for relevant Actions runs. Other agents report back without subscribing. After merge, watch Release when triggered. Read failures with `gh` and act on them. Don't poll. When done or after confirming handoff, cancel each remaining watch by URL.
 
 Amend latest unpublished commit ONLY tiny immediate behaviour-preserving fix; behaviour/approach changes or later fixes→new commit.
 
