@@ -1,5 +1,5 @@
 // SSRF-safe server-side link unfurling for X/Twitter posts and general web links.
-import { epochNow, epochOf, eq, query } from "@earendil-works/pi-roam/v1";
+import { epochNow, epochOf } from "@earendil-works/pi-roam/v1";
 import {
 	type LinkAttachment,
 	type LinkPreview,
@@ -11,8 +11,7 @@ import {
 import type { RoamContext } from "../plugin.ts";
 import { storeMediaFile } from "./media.ts";
 import { safeFetch } from "./preview-request.ts";
-import { PostsTable } from "./tables.ts";
-import { safeJson, type StoreEnv } from "./types.ts";
+import type { StoreEnv } from "./types.ts";
 
 const FETCH_TIMEOUT_MS = 7_000;
 const IMAGE_TIMEOUT_MS = 8_000;
@@ -730,71 +729,6 @@ async function unfurlWebUrl(
 	};
 }
 
-const TRACKING_PARAMS = new Set([
-	"s",
-	"t",
-	"fbclid",
-	"gclid",
-	"ref_src",
-	"ref_url",
-	"utm_source",
-	"utm_medium",
-	"utm_campaign",
-	"utm_term",
-	"utm_content",
-]);
-
-function canonicalUnfurlKey(raw: string): string {
-	const xStatus = parseXStatusUrl(raw);
-	if (xStatus) return `x:status:${xStatus.id}`;
-	try {
-		const u = new URL(raw);
-		for (const key of [...u.searchParams.keys()]) {
-			if (TRACKING_PARAMS.has(key.toLowerCase())) u.searchParams.delete(key);
-		}
-		u.hash = "";
-		return u.toString().replace(/\/+$/, "");
-	} catch {
-		return raw.trim();
-	}
-}
-
-async function findStoredPreview(
-	env: StoreEnv,
-	canonicalKey: string,
-	ctx: RoamContext,
-): Promise<LinkAttachment | null> {
-	try {
-		const rows = await env.tx(
-			async (tx) =>
-				(
-					await tx.page(
-						env.tables.posts,
-						query(PostsTable)
-							.where((r) => eq(r.deleted, false))
-							.orderBy((r) => r.createdAt, "desc"),
-						250,
-					)
-				).items,
-			ctx,
-		);
-		for (const row of rows) {
-			if (!row.linksJson || row.linksJson === "[]") continue;
-			const links = safeJson<LinkAttachment[]>(row.linksJson, []);
-			for (const link of links) {
-				if (!link.preview) continue;
-				const url = link.preview.url || link.url;
-				if (url && canonicalUnfurlKey(url) === canonicalKey) {
-					return link;
-				}
-			}
-		}
-	} catch {
-		// Fall through to live fetch.
-	}
-	return null;
-}
-
 export async function unfurlLink(
 	env: StoreEnv,
 	uploaderId: string,
@@ -809,20 +743,19 @@ export async function unfurlLink(
 	} catch {
 		return null;
 	}
-	if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+	if (
+		(parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+		parsed.username ||
+		parsed.password
+	) {
 		return null;
 	}
 	const key = parsed.toString();
-	const cacheKey = canonicalUnfurlKey(key);
+	// A preview can include private media or signed URLs. Never borrow one from another post.
+	const cacheKey = JSON.stringify([uploaderId, key]);
 	const hit = unfurlCache.get(cacheKey);
 	if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
 		return hit.value;
-	}
-
-	const stored = await findStoredPreview(env, cacheKey, ctx);
-	if (stored) {
-		unfurlCache.set(cacheKey, { at: Date.now(), value: stored });
-		return stored;
 	}
 
 	let result: LinkAttachment | null = null;
