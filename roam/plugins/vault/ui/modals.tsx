@@ -308,6 +308,7 @@ function NewNoteInner({
 						space,
 						path: finalPath,
 						content: build(finalTitle),
+						createOnly: true,
 					},
 					ctx,
 				);

@@ -354,6 +354,7 @@ export const SaveNoteInput = obj({
 	path: str({ min: 1, max: 512 }),
 	content: str({ max: MAX_NOTE_BYTES }),
 	pinned: opt(bool()),
+	createOnly: opt(bool()),
 });
 export type SaveNoteInput = Static<typeof SaveNoteInput>;
 

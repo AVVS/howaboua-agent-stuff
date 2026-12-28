@@ -5,6 +5,7 @@ import {
 	CalendarMonthIcon,
 	ErrorLine,
 	FolderOpenIcon,
+	inEffectOf,
 	LanIcon,
 	LayersIcon,
 	NotAvailable,
@@ -14,11 +15,14 @@ import {
 	UploadFileIcon,
 	useHeld,
 	useMessages,
+	useThings,
+	useWatch,
 	type ViewRoute,
 	type WorkspaceViewProps,
 } from "@earendil-works/pi-roam/v1/web";
+import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { useEffect, useState } from "react";
-import { VaultApi, type VaultKind } from "../contract.ts";
+import { VaultApi, VaultKind } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { CanvasBoardView, CanvasGalleryView } from "./canvas-view.tsx";
 import {
@@ -158,12 +162,43 @@ function VaultShellBody({ route }: { readonly route: VaultRoute }) {
 	);
 }
 
+function VaultDailyFolderReader({
+	workspace,
+	onChange,
+}: {
+	readonly workspace: WorkspaceId;
+	readonly onChange: (folder: string | undefined) => void;
+}) {
+	const listed = useThings(workspace, { kind: VaultKind });
+	const row =
+		listed.kind === "ready"
+			? inEffectOf(listed.rows, VaultKind.name)
+			: undefined;
+	const targetWs = row ? (row.from ?? workspace) : undefined;
+	const held = useHeld(
+		VaultKind.contract,
+		row && targetWs ? { workspace: targetWs, thing: row.thing } : undefined,
+		["dailyFolder"] as const,
+	);
+	const source =
+		held.kind === "ready"
+			? (held.held.can.configure ?? held.held.can.read)
+			: undefined;
+	const dailyFolder = useWatch(source?.dailyFolder);
+	useEffect(() => {
+		onChange(dailyFolder);
+	}, [dailyFolder, onChange]);
+	return null;
+}
+
 function VaultExperience({
 	route,
 	initialSpace,
+	dailyFolder,
 }: {
 	readonly route: ViewRoute<VaultRoute>;
 	readonly initialSpace?: string;
+	readonly dailyFolder?: string;
 }) {
 	const hold = useHeld(VaultApi, {}, VAULT_READ);
 	const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -190,6 +225,7 @@ function VaultExperience({
 				<Tooltip.Provider delay={300}>
 					<VaultProvider
 						apiHeld={hold.held}
+						{...(dailyFolder ? { dailyFolder } : {})}
 						go={route.go}
 						{...(initialSpace !== undefined ? { initialSpace } : {})}
 						key={initialSpace ?? "__all"}
@@ -216,6 +252,8 @@ function VaultExperience({
 }
 
 export function VaultAppView({ focus, route }: AppProps<VaultRoute>) {
+	const ws = focus?.kind === "workspace" ? focus.workspace : undefined;
+	const [dailyFolder, setDailyFolder] = useState<string | undefined>(undefined);
 	if (
 		route.value.kind === "settings" &&
 		focus &&
@@ -223,18 +261,41 @@ export function VaultAppView({ focus, route }: AppProps<VaultRoute>) {
 	) {
 		return <Settings target={focus} />;
 	}
-	return <VaultExperience route={route} />;
+	return (
+		<>
+			{ws ? (
+				<VaultDailyFolderReader onChange={setDailyFolder} workspace={ws} />
+			) : null}
+			<VaultExperience
+				{...(dailyFolder ? { dailyFolder } : {})}
+				route={route}
+			/>
+		</>
+	);
 }
 
 export function CodingHostedVaultView({
+	workspace,
+	thing,
 	route,
 }: ThingViewProps<typeof VaultKind, readonly [], VaultRoute>) {
-	return <VaultExperience route={route} />;
+	const held = useHeld(VaultKind.contract, { workspace, thing }, [
+		"dailyFolder",
+	] as const);
+	const source =
+		held.kind === "ready"
+			? (held.held.can.configure ?? held.held.can.read)
+			: undefined;
+	const dailyFolder = useWatch(source?.dailyFolder);
+	return (
+		<VaultExperience {...(dailyFolder ? { dailyFolder } : {})} route={route} />
+	);
 }
 
 export function ProjectVaultView({
 	workspace,
 }: WorkspaceViewProps<readonly []>) {
+	const [dailyFolder, setDailyFolder] = useState<string | undefined>(undefined);
 	const [current, setCurrent] = useState<VaultRoute>({ kind: "graph" });
 	const localRoute: ViewRoute<VaultRoute> = {
 		value: current,
@@ -248,5 +309,14 @@ export function ProjectVaultView({
 			setCurrent(next);
 		},
 	};
-	return <VaultExperience initialSpace={workspace} route={localRoute} />;
+	return (
+		<>
+			<VaultDailyFolderReader onChange={setDailyFolder} workspace={workspace} />
+			<VaultExperience
+				{...(dailyFolder ? { dailyFolder } : {})}
+				initialSpace={workspace}
+				route={localRoute}
+			/>
+		</>
+	);
 }

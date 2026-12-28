@@ -340,10 +340,84 @@ test "stateful VaultIndex supports incremental upsert, ACL isolation, rename, an
         pinned: false,
         content: "Links to [[roam-design#Principles|Core]] and [[concepts/roam-design#^key-law]].\n",
     })
-    let rewrites: Vec<oxide.RewrittenNote> = oxide.index_rename_links(idx, "concepts/roam-design.md", "concepts/vault-design.md")
+    let rewrites: Vec<oxide.RewrittenNote> = oxide.index_rename_links(
+        idx,
+        open_scope,
+        oxide.RenameLinksQuery {
+            target_note_id: "n2",
+            old_path: "concepts/roam-design.md",
+            new_path: "concepts/vault-design.md",
+        },
+    )
     assert(rewrites.len() == 1 && rewrites[0].note_id == "n_ref")
     assert(rewrites[0].content.contains("[[vault-design#Principles|Core]]"))
     assert(idx.remove_note("n_ref"))
+
+    // Rename ACL isolation & local shadowing: renaming Global `plan.md` must NOT touch
+    // an unauthorized space or a project note whose `[[plan]]` resolves to its own `plan.md`.
+    let _s1 = idx.upsert_note(oxide.VaultNoteInput {
+        id: "gp",
+        space: "",
+        space_name: "Global",
+        path: "plan.md",
+        title: "Global Plan",
+        note_type: "note",
+        tags: [],
+        aliases: [],
+        pinned: false,
+        content: "# Global Plan\n",
+    })
+    let _s2 = idx.upsert_note(oxide.VaultNoteInput {
+        id: "pp",
+        space: "proj-a",
+        space_name: "Proj A",
+        path: "plan.md",
+        title: "Local Plan",
+        note_type: "note",
+        tags: [],
+        aliases: [],
+        pinned: false,
+        content: "# Local Plan\n",
+    })
+    let _s3 = idx.upsert_note(oxide.VaultNoteInput {
+        id: "pa_ref",
+        space: "proj-a",
+        space_name: "Proj A",
+        path: "notes.md",
+        title: "Proj A Notes",
+        note_type: "note",
+        tags: [],
+        aliases: [],
+        pinned: false,
+        content: "Refers to local [[plan]].\n",
+    })
+    let _s4 = idx.upsert_note(oxide.VaultNoteInput {
+        id: "priv_ref",
+        space: "secret",
+        space_name: "Secret",
+        path: "secret.md",
+        title: "Secret Note",
+        note_type: "note",
+        tags: [],
+        aliases: [],
+        pinned: false,
+        content: "Refers to global [[plan]].\n",
+    })
+    let global_and_a: oxide.SpaceScope = oxide.SpaceScope { restrict: true, allowed: ["", "proj-a"] }
+    let plan_rewrites: Vec<oxide.RewrittenNote> = oxide.index_rename_links(
+        idx,
+        global_and_a,
+        oxide.RenameLinksQuery {
+            target_note_id: "gp",
+            old_path: "plan.md",
+            new_path: "roadmap.md",
+        },
+    )
+    assert(plan_rewrites.len() == 0)
+    assert(idx.remove_note("gp"))
+    assert(idx.remove_note("pp"))
+    assert(idx.remove_note("pa_ref"))
+    assert(idx.remove_note("priv_ref"))
 
     // Incremental upsert updates search & completions immediately
     let _slot = idx.upsert_note(oxide.VaultNoteInput {
@@ -378,4 +452,14 @@ test "stateful VaultIndex supports incremental upsert, ACL isolation, rename, an
         kind: "wikilink",
     })
     assert(!found_after)
+}
+
+test "update_frontmatter preserves nested YAML mappings and multiline scalars" {
+    let md: str = "---\ntitle: Imported Note\n# keep comment\nmetadata:\n  nested: ok\n  owner: igor\nsummary: |\n  line one\n  line two\n---\n\n# Body\n"
+    let updated: str = oxide.update_frontmatter(md, [oxide.PropPair { key: "type", value: "concept" }])
+    assert(updated.contains("# keep comment"))
+    assert(updated.contains("metadata:\n  nested: ok\n  owner: igor"))
+    assert(updated.contains("summary: |\n  line one\n  line two"))
+    assert(updated.contains("type: concept"))
+    assert(updated.contains("# Body"))
 }

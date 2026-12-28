@@ -564,8 +564,16 @@ export class OxideVaultIndex {
 		});
 	}
 
-	renameLinks(oldPath: string, newPath: string): OxideRewrittenNote[] {
+	renameLinks(
+		targetNoteId: string,
+		oldPath: string,
+		newPath: string,
+		scope: OxideSpaceScope = UNRESTRICTED_SCOPE,
+	): OxideRewrittenNote[] {
 		return this.call<{ rewritten: OxideRewrittenNote[] }>(IDX_RENAME_LINKS, {
+			restrict_spaces: scope.restrictSpaces,
+			allowed_spaces: scope.allowedSpaces,
+			target_note_id: targetNoteId,
 			old_path: oldPath,
 			new_path: newPath,
 		}).rewritten;

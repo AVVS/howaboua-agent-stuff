@@ -302,6 +302,9 @@ pub struct IdxExtractEmbedReq {
 
 @derive(std.Json)
 pub struct IdxRenameLinksReq {
+    pub restrict_spaces: bool,
+    pub allowed_spaces: Vec<str>,
+    pub target_note_id: str,
     pub old_path: str,
     pub new_path: str,
 }
@@ -690,8 +693,17 @@ pub fn dispatch_index_read(idx: VaultIndex, op: u32, input: str) -> str {
             let req: IdxRenameLinksReq = std.json.decode<IdxRenameLinksReq>(input) catch {
                 std.json.Bad { .. } => return err_json("invalid idx_rename_links request"),
             }
+            let scope: SpaceScope = SpaceScope { restrict: req.restrict_spaces, allowed: req.allowed_spaces }
             std.json.encode<IdxRenameLinksRes>(IdxRenameLinksRes {
-                rewritten: index_rename_links(idx, req.old_path, req.new_path),
+                rewritten: index_rename_links(
+                    idx,
+                    scope,
+                    RenameLinksQuery {
+                        target_note_id: req.target_note_id,
+                        old_path: req.old_path,
+                        new_path: req.new_path,
+                    },
+                ),
             })
         },
         115 => {

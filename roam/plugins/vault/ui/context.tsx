@@ -1,3 +1,4 @@
+import type { Static } from "@earendil-works/pi-roam/v1";
 import { type Held, useAction, useWatch } from "@earendil-works/pi-roam/v1/web";
 import {
 	createContext,
@@ -8,7 +9,12 @@ import {
 	useMemo,
 	useState,
 } from "react";
-import type { NoteDetail, OverviewResult, VaultApi } from "../contract.ts";
+import type {
+	NoteDetail,
+	OverviewResult,
+	SaveNoteInput,
+	VaultApi,
+} from "../contract.ts";
 import type { VaultRoute } from "./route.ts";
 
 export const VAULT_READ = ["revision"] as const;
@@ -39,16 +45,21 @@ export interface VaultContextValue {
 	readonly loadingOverview: boolean;
 	readonly overviewError: string | null;
 	readonly refreshOverview: () => void;
-	readonly openNote: (noteId: string) => void;
+	readonly openNote: (noteId: string, anchor?: string) => void;
+	readonly pendingAnchor: string | null;
+	readonly consumePendingAnchor: () => void;
+	readonly flushSaveNote: (payload: Static<typeof SaveNoteInput>) => void;
 	readonly openOrCreateLink: (
 		targetRaw: string,
 		fromNote?: { id: string; space: string },
+		subpath?: string,
 	) => Promise<void>;
 	readonly openTodayDaily: (spaceOverride?: string) => Promise<void>;
 	readonly openQuickSwitcher: () => void;
 	readonly openNewNoteModal: (req?: NewNoteRequest) => void;
 	readonly openImportExport: () => void;
 	readonly defaultWriteSpace: string;
+	readonly dailyFolder: string | undefined;
 }
 
 const VaultContext = createContext<VaultContextValue | null>(null);
@@ -65,6 +76,7 @@ export function VaultProvider({
 	go,
 	replace,
 	initialSpace,
+	dailyFolder,
 	onOpenQuickSwitcher,
 	onOpenNewNote,
 	onOpenImportExport,
@@ -75,6 +87,7 @@ export function VaultProvider({
 	readonly go: (next: VaultRoute) => void;
 	readonly replace: (next: VaultRoute) => void;
 	readonly initialSpace?: string;
+	readonly dailyFolder?: string;
 	readonly onOpenQuickSwitcher: () => void;
 	readonly onOpenNewNote: (req?: NewNoteRequest) => void;
 	readonly onOpenImportExport: () => void;
@@ -92,6 +105,7 @@ export function VaultProvider({
 	const [loadingOverview, setLoadingOverview] = useState(true);
 	const [overviewError, setOverviewError] = useState<string | null>(null);
 	const [manualRefresh, setManualRefresh] = useState(0);
+	const [pendingAnchor, setPendingAnchor] = useState<string | null>(null);
 
 	const refreshOverview = useCallback(() => {
 		setManualRefresh((n) => n + 1);
@@ -135,14 +149,37 @@ export function VaultProvider({
 	const defaultWriteSpace = spaceFilter ?? initialSpace ?? "";
 
 	const openNote = useCallback(
-		(noteId: string) => {
+		(noteId: string, anchor?: string) => {
+			setPendingAnchor(anchor?.trim() || null);
 			go({ kind: "note", noteId });
 		},
 		[go],
 	);
 
+	const consumePendingAnchor = useCallback(() => {
+		setPendingAnchor(null);
+	}, []);
+
+	// Fire-and-forget save executed in VaultProvider's scope so edits survive NoteView unmount.
+	const flushSaveNote = useCallback(
+		(payload: Static<typeof SaveNoteInput>) => {
+			void overlap(async (ctx) => {
+				try {
+					await apiHeld.plain.saveNote(payload, ctx);
+				} catch {
+					// If the background flush fails, the next revision keeps the stored copy intact.
+				}
+			});
+		},
+		[apiHeld, overlap],
+	);
+
 	const openOrCreateLink = useCallback(
-		async (targetRaw: string, fromNote?: { id: string; space: string }) => {
+		async (
+			targetRaw: string,
+			fromNote?: { id: string; space: string },
+			subpath?: string,
+		) => {
 			const clean = targetRaw.trim();
 			if (!clean) return;
 			await overlap(async (ctx) => {
@@ -155,6 +192,7 @@ export function VaultProvider({
 					ctx,
 				);
 				if (resolved.note) {
+					setPendingAnchor(subpath?.trim() || null);
 					go({ kind: "note", noteId: resolved.note.id });
 					return;
 				}
@@ -178,6 +216,7 @@ export function VaultProvider({
 					},
 					ctx,
 				);
+				setPendingAnchor(null);
 				go({ kind: "note", noteId: created.id });
 			});
 		},
@@ -188,13 +227,17 @@ export function VaultProvider({
 		async (spaceOverride?: string) => {
 			await overlap(async (ctx) => {
 				const daily = await apiHeld.plain.openDaily(
-					{ space: spaceOverride ?? defaultWriteSpace },
+					{
+						space: spaceOverride ?? defaultWriteSpace,
+						...(dailyFolder ? { folder: dailyFolder } : {}),
+					},
 					ctx,
 				);
+				setPendingAnchor(null);
 				go({ kind: "note", noteId: daily.id });
 			});
 		},
-		[apiHeld, defaultWriteSpace, go, overlap],
+		[apiHeld, dailyFolder, defaultWriteSpace, go, overlap],
 	);
 
 	const value = useMemo<VaultContextValue>(
@@ -217,16 +260,23 @@ export function VaultProvider({
 			overviewError,
 			refreshOverview,
 			openNote,
+			pendingAnchor,
+			consumePendingAnchor,
+			flushSaveNote,
 			openOrCreateLink,
 			openTodayDaily,
 			openQuickSwitcher: onOpenQuickSwitcher,
 			openNewNoteModal: onOpenNewNote,
 			openImportExport: onOpenImportExport,
 			defaultWriteSpace,
+			dailyFolder,
 		}),
 		[
 			apiHeld,
+			consumePendingAnchor,
+			dailyFolder,
 			defaultWriteSpace,
+			flushSaveNote,
 			go,
 			includeConnected,
 			loadingOverview,
@@ -238,6 +288,7 @@ export function VaultProvider({
 			openTodayDaily,
 			overview,
 			overviewError,
+			pendingAnchor,
 			refreshOverview,
 			replace,
 			revision,

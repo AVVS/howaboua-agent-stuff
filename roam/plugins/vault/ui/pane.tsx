@@ -6,25 +6,36 @@ import {
 	EditIcon,
 	ErrorLine,
 	homePath,
+	inEffectOf,
 	navigate,
 	NotAvailable,
 	OpenInNewIcon,
 	useAction,
 	useHeld,
 	useMessages,
+	useThings,
 	useWatch,
 	useWorkspace,
 	VisibilityIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type NoteDetail, type OverviewResult, VaultApi } from "../contract.ts";
+import {
+	type NoteDetail,
+	type OverviewResult,
+	VaultApi,
+	VaultKind,
+} from "../contract.ts";
 import { messages } from "../messages.ts";
 import { VaultApp } from "../plugin.ts";
 import { colorForSpace, colorForType } from "./colors.ts";
 import { VAULT_READ } from "./context.tsx";
 import { GraphCanvas } from "./graph-view.tsx";
-import { type EmbedResolver, MarkdownView } from "./markdown-view.tsx";
+import {
+	type EmbedResolver,
+	MarkdownView,
+	slugifyAnchor,
+} from "./markdown-view.tsx";
 import { vaultRoute } from "./route.ts";
 import styles from "./vault.module.css";
 
@@ -39,6 +50,28 @@ export function VaultPane({ session }: { readonly session: SessionId }) {
 		session as unknown as WorkspaceId,
 		WORKSPACE_INFO,
 	);
+	const vaultThings = useThings(session as unknown as WorkspaceId, {
+		kind: VaultKind,
+	});
+	const vaultRow =
+		vaultThings.kind === "ready"
+			? inEffectOf(vaultThings.rows, VaultKind.name)
+			: undefined;
+	const vaultWs = vaultRow
+		? (vaultRow.from ?? (session as unknown as WorkspaceId))
+		: undefined;
+	const vaultHeld = useHeld(
+		VaultKind.contract,
+		vaultRow && vaultWs
+			? { workspace: vaultWs, thing: vaultRow.thing }
+			: undefined,
+		["dailyFolder"] as const,
+	);
+	const vaultSource =
+		vaultHeld.kind === "ready"
+			? (vaultHeld.held.can.configure ?? vaultHeld.held.can.read)
+			: undefined;
+	const dailyFolder = useWatch(vaultSource?.dailyFolder);
 	const parentWs =
 		wsHold.kind === "ready" ? wsHold.held.data.info.parent : null;
 	// If the session belongs to a project, slice by that project; standalone bots slice by their own session.
@@ -51,6 +84,7 @@ export function VaultPane({ session }: { readonly session: SessionId }) {
 	return (
 		<VaultPaneInner
 			apiHeld={hold.held}
+			{...(dailyFolder ? { dailyFolder } : {})}
 			sliceSpace={defaultSliceSpace}
 			title={t("title")}
 		/>
@@ -59,6 +93,7 @@ export function VaultPane({ session }: { readonly session: SessionId }) {
 
 function VaultPaneInner({
 	apiHeld,
+	dailyFolder,
 	sliceSpace,
 }: {
 	readonly apiHeld: ReturnType<
@@ -68,6 +103,7 @@ function VaultPaneInner({
 			? V
 			: never
 		: never;
+	readonly dailyFolder?: string;
 	readonly sliceSpace: string;
 	readonly title: string;
 }) {
@@ -79,12 +115,14 @@ function VaultPaneInner({
 	const [overview, setOverview] = useState<OverviewResult | null>(null);
 	const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
 	const [activeNote, setActiveNote] = useState<NoteDetail | null>(null);
+	const [pendingAnchor, setPendingAnchor] = useState<string | null>(null);
 	const [editing, setEditing] = useState(false);
 	const [draft, setDraft] = useState("");
 	const [filter, setFilter] = useState("");
 	const [creatingPath, setCreatingPath] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const createInputRef = useRef<HTMLInputElement | null>(null);
+	const noteBodyRef = useRef<HTMLDivElement | null>(null);
 
 	const isCreating = creatingPath !== null;
 
@@ -157,7 +195,47 @@ function VaultPaneInner({
 		);
 	}, [filter, overview?.notes]);
 
-	const openOrCreate = async (raw: string) => {
+	const scrollToAnchor = useCallback((anchor: string) => {
+		const container = noteBodyRef.current;
+		if (!container) return;
+		const trimmed = anchor.trim();
+		if (!trimmed) return;
+		if (trimmed.startsWith("^")) {
+			const key = trimmed.slice(1).toLowerCase();
+			container
+				.querySelector<HTMLElement>(`[data-vault-block="${CSS.escape(key)}"]`)
+				?.scrollIntoView({ behavior: "smooth", block: "center" });
+			return;
+		}
+		const slug = slugifyAnchor(trimmed);
+		const byId = container.querySelector<HTMLElement>(
+			`[id="${CSS.escape(slug)}"]`,
+		);
+		if (byId) {
+			byId.scrollIntoView({ behavior: "smooth", block: "start" });
+			return;
+		}
+		const want = trimmed.toLowerCase();
+		for (const h of container.querySelectorAll<HTMLElement>(
+			"h1, h2, h3, h4, h5, h6",
+		)) {
+			if ((h.textContent ?? "").trim().toLowerCase() === want) {
+				h.scrollIntoView({ behavior: "smooth", block: "start" });
+				return;
+			}
+		}
+	}, []);
+
+	useEffect(() => {
+		if (!pendingAnchor || !activeNote || editing) return;
+		const raf = requestAnimationFrame(() => {
+			scrollToAnchor(pendingAnchor);
+			setPendingAnchor(null);
+		});
+		return () => cancelAnimationFrame(raf);
+	}, [activeNote, editing, pendingAnchor, scrollToAnchor]);
+
+	const openOrCreate = async (raw: string, subpath?: string) => {
 		await overlap(async (ctx) => {
 			const res = await apiHeld.plain.resolveTarget(
 				{
@@ -168,6 +246,7 @@ function VaultPaneInner({
 				ctx,
 			);
 			if (res.note) {
+				setPendingAnchor(subpath?.trim() || null);
 				setActiveNoteId(res.note.id);
 				return;
 			}
@@ -179,6 +258,7 @@ function VaultPaneInner({
 				},
 				ctx,
 			);
+			setPendingAnchor(null);
 			setActiveNoteId(created.id);
 			setEditing(true);
 		});
@@ -203,13 +283,14 @@ function VaultPaneInner({
 	};
 
 	const resolveEmbed = useCallback<EmbedResolver>(
-		(targetRaw, subpath, subpathKind) =>
+		(targetRaw, subpath, subpathKind, fromNoteId) =>
 			new Promise((resolve, reject) => {
 				void overlap(async (ctx) => {
 					try {
+						const effectiveFrom = fromNoteId ?? activeNoteId;
 						const res = await apiHeld.plain.embed(
 							{
-								...(activeNoteId ? { fromNoteId: activeNoteId } : {}),
+								...(effectiveFrom ? { fromNoteId: effectiveFrom } : {}),
 								space: sliceSpace,
 								targetRaw,
 								subpath,
@@ -262,7 +343,10 @@ function VaultPaneInner({
 						onClick={() => {
 							void overlap(async (ctx) => {
 								const daily = await apiHeld.plain.openDaily(
-									{ space: sliceSpace },
+									{
+										space: sliceSpace,
+										...(dailyFolder ? { folder: dailyFolder } : {}),
+									},
 									ctx,
 								);
 								setActiveNoteId(daily.id);
@@ -373,7 +457,7 @@ function VaultPaneInner({
 						</button>
 					</div>
 
-					<div className={styles["sideNoteBody"]}>
+					<div className={styles["sideNoteBody"]} ref={noteBodyRef}>
 						{editing ? (
 							<div className={styles["sideEditorWrap"]}>
 								<textarea
@@ -405,9 +489,26 @@ function VaultPaneInner({
 						) : (
 							<MarkdownView
 								content={activeNote.content}
-								onOpenLink={(raw, id) => {
-									if (id) setActiveNoteId(id);
-									else void openOrCreate(raw);
+								onOpenLink={(raw, id, subpath, fromId) => {
+									if (!raw && subpath) {
+										if (fromId && fromId !== activeNote.id) {
+											setPendingAnchor(subpath);
+											setActiveNoteId(fromId);
+										} else {
+											scrollToAnchor(subpath);
+										}
+										return;
+									}
+									if (id) {
+										if (id === activeNote.id && subpath) {
+											scrollToAnchor(subpath);
+										} else {
+											setPendingAnchor(subpath?.trim() || null);
+											setActiveNoteId(id);
+										}
+										return;
+									}
+									void openOrCreate(raw, subpath);
 								}}
 								outgoing={activeNote.outgoing}
 								resolveEmbed={resolveEmbed}

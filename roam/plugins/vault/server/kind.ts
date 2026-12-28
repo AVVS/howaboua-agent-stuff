@@ -1,6 +1,17 @@
 // Server implementation of VaultKind (tool switches + default write scope + daily folder).
-import { arr, obj, type Static, str } from "@earendil-works/pi-roam/v1";
-import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import {
+	arr,
+	obj,
+	type Static,
+	str,
+	ThingsList,
+	until,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import {
+	type ServerRuntime,
+	thingServer,
+} from "@earendil-works/pi-roam/v1/server";
 import {
 	DEFAULT_VAULT_SETTINGS,
 	DefaultWriteScope,
@@ -8,7 +19,12 @@ import {
 	VaultKind,
 	VaultSwitch,
 } from "../contract.ts";
-import { type RoamFacetHost, vaultPlugin } from "../plugin.ts";
+import {
+	type RoamContext,
+	type RoamFacetHost,
+	vaultPlugin,
+} from "../plugin.ts";
+import type { AccessChecker } from "./access.ts";
 
 const VaultToolsStateSchema = obj({
 	disabled: arr(VaultSwitch),
@@ -23,12 +39,15 @@ const VaultToolsValue = vaultPlugin.thingValue(VaultKind, "vault-tools", {
 	empty: DEFAULT_VAULT_SETTINGS,
 });
 
+// Track live dailyFolder values per workspace so Global actions can fall back cleanly.
+const configuredDailyFolders = new Map<string, string>();
+
 function normalizeDisabled(list: readonly VaultSwitch[]): VaultSwitch[] {
 	const set = new Set<string>(list);
 	return VAULT_SWITCHES.filter((sw) => set.has(sw));
 }
 
-function normalizeDailyFolder(raw: string): string {
+export function normalizeDailyFolder(raw: string): string {
 	const clean = raw
 		.trim()
 		.replaceAll("\\", "/")
@@ -36,19 +55,79 @@ function normalizeDailyFolder(raw: string): string {
 	return clean || "daily";
 }
 
+export async function readDailyFolderForSpace(
+	runtime: ServerRuntime,
+	access: AccessChecker,
+	space: string,
+	ctx: RoamContext,
+): Promise<string> {
+	if (space) {
+		try {
+			const folder = await runtime.host.root(async (root) => {
+				const listed = await root.get(ThingsList, {
+					workspace: space as WorkspaceId,
+					kind: VaultKind.name,
+					from: "",
+				});
+				const watch = await listed.list.watch(root);
+				let rows;
+				try {
+					rows = [...watch.value.rows];
+				} finally {
+					await watch.stop();
+				}
+				const active = rows.filter((r) => !r.hidden && r.available).at(-1);
+				if (!active) return undefined;
+				const held = await root.get(VaultKind.contract, {
+					workspace: active.from ?? (space as WorkspaceId),
+					thing: active.thing,
+				});
+				if (!held.dailyFolder) return undefined;
+				const value = await until(held.dailyFolder, () => true, root);
+				return typeof value === "string" && value
+					? normalizeDailyFolder(value)
+					: undefined;
+			}, ctx);
+			if (folder) {
+				configuredDailyFolders.set(space, folder);
+				return folder;
+			}
+		} catch {
+			// Fall back to tracked map or default below.
+		}
+		return (
+			configuredDailyFolders.get(space) ?? DEFAULT_VAULT_SETTINGS.dailyFolder
+		);
+	}
+
+	// For Global space, pick the first readable workspace with a configured Vault daily folder.
+	for (const [ws, folder] of configuredDailyFolders) {
+		if (await access.canReadSpace(ws)) {
+			return folder;
+		}
+	}
+	return DEFAULT_VAULT_SETTINGS.dailyFolder;
+}
+
 export function serveVaultKind(host: RoamFacetHost) {
 	thingServer(host, VaultKind, {
 		values: [VaultToolsValue],
-		making: async ({ thing, input }, ctx) => {
+		making: async ({ thing, workspace, input }, ctx) => {
+			const dailyFolder = normalizeDailyFolder(input.dailyFolder);
 			const next: VaultToolsState = {
 				disabled: normalizeDisabled(input.disabled),
 				defaultScope: input.defaultScope,
-				dailyFolder: normalizeDailyFolder(input.dailyFolder),
+				dailyFolder,
 			};
+			configuredDailyFolders.set(workspace, dailyFolder);
 			await VaultToolsValue.start(thing, next, ctx);
 		},
-		implement: ({ self, thing }) => {
+		implement: ({ self, thing, workspace }) => {
 			const state = VaultToolsValue.at(self, thing);
+			configuredDailyFolders.set(
+				workspace,
+				normalizeDailyFolder(state.value.value.dailyFolder),
+			);
 			return {
 				disabled: () =>
 					self.derive([state.value], ([v]) => normalizeDisabled(v.disabled)),
@@ -78,6 +157,7 @@ export function serveVaultKind(host: RoamFacetHost) {
 						updated = { defaultScope, dailyFolder };
 						return { ...current, defaultScope, dailyFolder };
 					}, ctx);
+					configuredDailyFolders.set(workspace, updated.dailyFolder);
 					return updated;
 				},
 			};

@@ -102,7 +102,9 @@ export function parseFrontmatter(content: string): ParsedFrontmatter {
 	const lists: Record<string, string[]> = {};
 	let activeListKey: string | null = null;
 
-	for (const line of yaml.split("\n")) {
+	const lines = yaml.split("\n");
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i]!;
 		const listItem = /^\s*-\s+(.*)$/.exec(line);
 		if (listItem && activeListKey) {
 			const val = unquote(listItem[1] ?? "");
@@ -114,6 +116,10 @@ export function parseFrontmatter(content: string): ParsedFrontmatter {
 			}
 			continue;
 		}
+		if (/^[ \t]/.test(line)) {
+			// Skip indented continuation lines (nested mappings or multiline scalars).
+			continue;
+		}
 		const kv = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/.exec(line);
 		if (!kv) {
 			activeListKey = null;
@@ -122,8 +128,26 @@ export function parseFrontmatter(content: string): ParsedFrontmatter {
 		const key = kv[1]!.trim();
 		const value = (kv[2] ?? "").trim();
 		if (!value) {
-			activeListKey = key;
-			lists[key] = lists[key] ?? [];
+			// Treat as a list only if the next non-empty line is a list item.
+			let nextNonEmpty = i + 1;
+			while (
+				nextNonEmpty < lines.length &&
+				lines[nextNonEmpty]!.trim() === ""
+			) {
+				nextNonEmpty += 1;
+			}
+			if (
+				nextNonEmpty < lines.length &&
+				/^\s*-\s+/.test(lines[nextNonEmpty]!)
+			) {
+				activeListKey = key;
+				lists[key] = lists[key] ?? [];
+			} else {
+				activeListKey = null;
+			}
+		} else if (/^[|>][-+]?\d*$/.test(value)) {
+			// Omit YAML block-scalar indicator from flat inspector properties.
+			activeListKey = null;
 		} else {
 			activeListKey = null;
 			if (value.startsWith("[") && value.endsWith("]")) {
@@ -179,31 +203,90 @@ function serializeYamlValue(key: string, value: string): string {
 	return `${key}: ${needsQuote ? JSON.stringify(trimmed) : trimmed}`;
 }
 
+function isTopLevelYamlKey(line: string): string | null {
+	const m = /^([A-Za-z0-9_-]+)\s*:/.exec(line);
+	return m ? m[1]! : null;
+}
+
+function yamlBlockEnd(lines: readonly string[], start: number): number {
+	let j = start + 1;
+	while (j < lines.length) {
+		const ln = lines[j]!;
+		if (/^[ \t]/.test(ln)) {
+			j += 1;
+			continue;
+		}
+		if (ln.trim() === "") {
+			let k = j + 1;
+			while (k < lines.length && lines[k]!.trim() === "") k += 1;
+			if (k < lines.length && /^[ \t]/.test(lines[k]!)) {
+				j = k + 1;
+				continue;
+			}
+			break;
+		}
+		break;
+	}
+	return j;
+}
+
 export function updateFrontmatter(
 	content: string,
 	patch: Record<string, string | null>,
 ): string {
-	const parsed = parseFrontmatter(content);
-	const merged: Record<string, string> = { ...parsed.raw };
-	for (const [key, value] of Object.entries(patch)) {
-		if (value === null || value.trim() === "") {
-			delete merged[key];
-		} else {
-			merged[key] = value.trim();
+	const patchMap = new Map<string, string>();
+	for (const [k, v] of Object.entries(patch)) {
+		const key = k.trim();
+		if (key) patchMap.set(key, v === null ? "" : v.trim());
+	}
+	if (patchMap.size === 0) return content;
+
+	const normalized = content.replaceAll("\r\n", "\n");
+	const fmMatch = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(normalized);
+	const outLines: string[] = [];
+	const handled = new Set<string>();
+
+	if (fmMatch) {
+		const fmLines = fmMatch[1]!.split("\n");
+		let i = 0;
+		while (i < fmLines.length) {
+			const key = isTopLevelYamlKey(fmLines[i]!);
+			if (!key) {
+				outLines.push(fmLines[i]!);
+				i += 1;
+				continue;
+			}
+			const blockEnd = yamlBlockEnd(fmLines, i);
+			if (patchMap.has(key)) {
+				handled.add(key);
+				const nextVal = patchMap.get(key)!;
+				if (nextVal) {
+					const line = serializeYamlValue(key, nextVal);
+					if (line) outLines.push(line);
+				}
+			} else {
+				for (let bi = i; bi < blockEnd; bi++) {
+					outLines.push(fmLines[bi]!);
+				}
+			}
+			i = blockEnd;
 		}
 	}
-	const order = ["type", "title", "description", "tags", "aliases"];
-	const keys = [
-		...order.filter((k) => k in merged),
-		...Object.keys(merged)
-			.filter((k) => !order.includes(k))
-			.sort(),
-	];
-	const lines = keys
-		.map((k) => serializeYamlValue(k, merged[k]!))
-		.filter(Boolean);
-	if (lines.length === 0) return parsed.body.replace(/^\n+/, "");
-	return `---\n${lines.join("\n")}\n---\n\n${parsed.body.replace(/^\n+/, "")}`;
+
+	for (const [key, val] of patchMap) {
+		if (handled.has(key) || !val) continue;
+		const line = serializeYamlValue(key, val);
+		if (line) outLines.push(line);
+	}
+
+	const body = fmMatch ? normalized.slice(fmMatch[0].length) : normalized;
+	if (outLines.length === 0) {
+		return body.replace(/^\n+/, "");
+	}
+	if (fmMatch) {
+		return `---\n${outLines.join("\n")}\n---\n${body}`;
+	}
+	return `---\n${outLines.join("\n")}\n---\n\n${body.replace(/^\n+/, "")}`;
 }
 
 function stripCode(body: string): string {

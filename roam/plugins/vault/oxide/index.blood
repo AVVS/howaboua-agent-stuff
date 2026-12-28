@@ -1086,22 +1086,100 @@ pub fn index_extract_embed(idx: VaultIndex, scope: SpaceScope, q: IndexEmbedQuer
     }
 }
 
-/// Vault-wide wikilink rename using pre-parsed refs to skip non-referencing notes instantly.
+pub struct RenameLinksQuery {
+    pub target_note_id: str,
+    pub old_path: str,
+    pub new_path: str,
+}
+
+priv fn rewrite_wikilinks_for_target(
+    idx: VaultIndex,
+    scope: SpaceScope,
+    note: IndexedNote,
+    target_slot: u64,
+    q: RenameLinksQuery,
+) -> str {
+    let old_l: str = to_ascii_lower(q.old_path)
+    let old_no_ext: str = to_ascii_lower(strip_note_ext(q.old_path))
+    let old_stem: str = to_ascii_lower(stem_of_path(q.old_path))
+    let new_no_ext: str = strip_note_ext(q.new_path)
+    let new_stem: str = stem_of_path(q.new_path)
+
+    let content: str = note.content
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(content.len() + 32)
+    let b: [u8] = content
+    let i: u64 = 0
+    while i < b.len {
+        if b[i] == '[' && i + 1 < b.len && b[i + 1] == '[' {
+            let close: u64 = find_sub(content, "]]", i + 2)
+            if close != std.u64.MAX {
+                let inner: str = content[i + 2..close]
+                if !inner.contains("\n") {
+                    let bar: u64 = find_byte(inner, 0, '|')
+                    let target_part: str = (if bar == std.u64.MAX { inner } else { inner[0..bar] }).trim()
+                    let alias_suffix: str = if bar == std.u64.MAX { "" } else { inner[bar..inner.len()].clone() }
+                    let hash: u64 = find_byte(target_part, 0, '#')
+                    let target: str = (if hash == std.u64.MAX { target_part } else { target_part[0..hash] }).trim()
+                    let sub_suffix: str = if hash == std.u64.MAX { "" } else { target_part[hash..target_part.len()].clone() }
+                    let tl: str = to_ascii_lower(target)
+                    if tl == old_l || tl == old_no_ext || tl == old_stem {
+                        let resolved: u64 = index_resolve_slot(
+                            idx,
+                            scope,
+                            ResolveQuery {
+                                source_space: note.space.clone(),
+                                source_path: note.path.clone(),
+                                target_raw: target.clone(),
+                                kind: "wikilink",
+                            },
+                        )
+                        if resolved == target_slot {
+                            out.push_str("[[")
+                            if tl == old_l || tl == old_no_ext {
+                                out.push_str(new_no_ext)
+                            } else {
+                                let moved_folder: bool = q.new_path.contains("/") && q.old_path.contains("/") && folder_of_path(q.old_path) != folder_of_path(q.new_path)
+                                if moved_folder {
+                                    out.push_str(new_no_ext)
+                                } else {
+                                    out.push_str(new_stem)
+                                }
+                            }
+                            out.push_str(sub_suffix)
+                            out.push_str(alias_suffix)
+                            out.push_str("]]")
+                            i = close + 2
+                            continue
+                        }
+                    }
+                }
+            }
+        }
+        out.push_byte(b[i])
+        i += 1
+    }
+    out.to_str() catch { std.Malformed { .. } => content.clone() }
+}
+
+/// Vault-wide wikilink rename scoped to authorized spaces and links resolving to `q.target_note_id`.
 pub fn index_rename_links(
     idx: VaultIndex,
-    old_path: str,
-    new_path: str,
+    scope: SpaceScope,
+    q: RenameLinksQuery,
 ) -> Vec<RewrittenNote> {
     let out: Vec<RewrittenNote> = Vec.new()
-    if old_path == new_path { return out }
-    let old_l: str = to_ascii_lower(old_path)
-    let old_no_ext: str = to_ascii_lower(strip_note_ext(old_path))
-    let old_stem: str = to_ascii_lower(stem_of_path(old_path))
+    if q.old_path == q.new_path { return out }
+    let .Some(target_slot) = idx.id_to_slot.lookup(q.target_note_id) else { return out }
+    if !idx.notes[target_slot].alive { return out }
+
+    let old_l: str = to_ascii_lower(q.old_path)
+    let old_no_ext: str = to_ascii_lower(strip_note_ext(q.old_path))
+    let old_stem: str = to_ascii_lower(stem_of_path(q.old_path))
 
     let ni: u64 = 0
     while ni < idx.notes.len() {
         let note: IndexedNote = idx.notes[ni]
-        if !note.alive {
+        if !note.alive || ni == target_slot || !scope_allows(scope, note.space) {
             ni += 1
             continue
         }
@@ -1111,14 +1189,32 @@ pub fn index_rename_links(
             if note.refs[ri].kind == "wikilink" {
                 let tl: str = to_ascii_lower(note.refs[ri].target)
                 if tl == old_l || tl == old_no_ext || tl == old_stem {
-                    touches = true
-                    break
+                    let resolved: u64 = index_resolve_slot(
+                        idx,
+                        scope,
+                        ResolveQuery {
+                            source_space: note.space.clone(),
+                            source_path: note.path.clone(),
+                            target_raw: note.refs[ri].target.clone(),
+                            kind: "wikilink",
+                        },
+                    )
+                    if resolved == target_slot {
+                        touches = true
+                        break
+                    }
                 }
             }
             ri += 1
         }
         if touches {
-            let rewritten: str = rewrite_wikilinks(note.content, old_path, new_path)
+            let rewritten: str = rewrite_wikilinks_for_target(
+                idx,
+                scope,
+                note,
+                target_slot,
+                q,
+            )
             if rewritten != note.content {
                 out.push(RewrittenNote {
                     note_id: note.id.clone(),

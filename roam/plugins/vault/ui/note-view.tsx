@@ -32,15 +32,28 @@ import { messages } from "../messages.ts";
 import { colorForSpace, colorForType } from "./colors.ts";
 import { useVault } from "./context.tsx";
 import { GraphCanvas } from "./graph-view.tsx";
-import { type EmbedResolver, MarkdownView } from "./markdown-view.tsx";
+import {
+	type EmbedResolver,
+	MarkdownView,
+	slugifyAnchor,
+} from "./markdown-view.tsx";
 import styles from "./vault.module.css";
 
 type ViewMode = "read" | "split" | "edit";
 
 export function NoteView({ noteId }: { readonly noteId: string }) {
 	const { t } = useMessages(messages);
-	const { api, revision, go, openNote, openOrCreateLink, setTagFilter } =
-		useVault();
+	const {
+		api,
+		revision,
+		go,
+		openNote,
+		pendingAnchor,
+		consumePendingAnchor,
+		flushSaveNote,
+		openOrCreateLink,
+		setTagFilter,
+	} = useVault();
 	const { overlap } = useAction(api);
 
 	const [note, setNote] = useState<NoteDetail | null>(null);
@@ -73,12 +86,48 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 	);
 
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+	const readerPaneRef = useRef<HTMLDivElement | null>(null);
 	const renameInputRef = useRef<HTMLInputElement | null>(null);
 	const dirtyRef = useRef(false);
+	const draftRef = useRef("");
+	const noteRef = useRef<NoteDetail | null>(null);
+	const flushSaveNoteRef = useRef(flushSaveNote);
+	const saveInFlightRef = useRef(false);
+	const mountedRef = useRef(true);
 
 	useEffect(() => {
 		dirtyRef.current = dirty;
 	}, [dirty]);
+
+	useEffect(() => {
+		draftRef.current = draft;
+	}, [draft]);
+
+	useEffect(() => {
+		noteRef.current = note;
+	}, [note]);
+
+	useEffect(() => {
+		flushSaveNoteRef.current = flushSaveNote;
+	}, [flushSaveNote]);
+
+	// Flush pending dirty edits via VaultProvider when navigating away or unmounting.
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+			if (dirtyRef.current && noteRef.current) {
+				const n = noteRef.current;
+				flushSaveNoteRef.current({
+					id: n.id,
+					space: n.space,
+					path: n.path,
+					content: draftRef.current,
+					pinned: n.pinned,
+				});
+			}
+		};
+	}, []);
 
 	useEffect(() => {
 		if (renaming) renameInputRef.current?.focus();
@@ -91,8 +140,10 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 				const loaded = await api.plain.getNote({ id: noteId }, ctx);
 				if (cancelled) return;
 				setNote(loaded);
+				noteRef.current = loaded;
 				if (!dirtyRef.current) {
 					setDraft(loaded.content);
+					draftRef.current = loaded.content;
 				}
 				setRenameDraft(loaded.path);
 				setError(null);
@@ -109,33 +160,50 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 	}, [api, noteId, overlap, revision]);
 
 	const persistContent = useCallback(
-		async (nextContent: string) => {
-			if (!note) return;
-			setSaving(true);
+		async (initialContent: string) => {
+			if (saveInFlightRef.current || !noteRef.current) return;
+			saveInFlightRef.current = true;
+			if (mountedRef.current) setSaving(true);
 			await overlap(async (ctx) => {
 				try {
-					const saved = await api.plain.saveNote(
-						{
-							id: note.id,
-							space: note.space,
-							path: note.path,
-							content: nextContent,
-							pinned: note.pinned,
-						},
-						ctx,
-					);
-					setNote(saved);
-					setDirty(false);
-					dirtyRef.current = false;
-					setError(null);
+					let nextContent = initialContent;
+					while (true) {
+						const currentNote = noteRef.current;
+						if (!currentNote) break;
+						const saved = await api.plain.saveNote(
+							{
+								id: currentNote.id,
+								space: currentNote.space,
+								path: currentNote.path,
+								content: nextContent,
+								pinned: currentNote.pinned,
+							},
+							ctx,
+						);
+						if (!mountedRef.current) return;
+						setNote(saved);
+						noteRef.current = saved;
+						// Only clear dirty if no newer edits arrived while this save was in flight.
+						if (draftRef.current === nextContent) {
+							setDirty(false);
+							dirtyRef.current = false;
+							setError(null);
+							break;
+						}
+						setDirty(true);
+						dirtyRef.current = true;
+						nextContent = draftRef.current;
+					}
 				} catch (err) {
+					if (!mountedRef.current) return;
 					setError(err instanceof Error ? err.message : "Could not save note");
 				} finally {
-					setSaving(false);
+					saveInFlightRef.current = false;
+					if (mountedRef.current) setSaving(false);
 				}
 			});
 		},
-		[api, note, overlap],
+		[api, overlap],
 	);
 
 	// Debounced autosave
@@ -147,8 +215,63 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 		return () => clearTimeout(timer);
 	}, [dirty, draft, note, persistContent]);
 
+	const scrollToAnchor = useCallback((anchor: string) => {
+		const container = readerPaneRef.current;
+		if (!container) return;
+		const trimmed = anchor.trim();
+		if (!trimmed) return;
+		if (trimmed.startsWith("^")) {
+			const key = trimmed.slice(1).toLowerCase();
+			const el = container.querySelector<HTMLElement>(
+				`[data-vault-block="${CSS.escape(key)}"]`,
+			);
+			el?.scrollIntoView({ behavior: "smooth", block: "center" });
+			return;
+		}
+		const slug = slugifyAnchor(trimmed);
+		const byId = container.querySelector<HTMLElement>(
+			`[id="${CSS.escape(slug)}"]`,
+		);
+		if (byId) {
+			byId.scrollIntoView({ behavior: "smooth", block: "start" });
+			return;
+		}
+		const want = trimmed.toLowerCase();
+		const headings = container.querySelectorAll<HTMLElement>(
+			"h1, h2, h3, h4, h5, h6",
+		);
+		for (const h of headings) {
+			if ((h.textContent ?? "").trim().toLowerCase() === want) {
+				h.scrollIntoView({ behavior: "smooth", block: "start" });
+				return;
+			}
+		}
+	}, []);
+
+	useEffect(() => {
+		if (!pendingAnchor || !note || loading) return;
+		const raf = requestAnimationFrame(() => {
+			if (mode === "edit") {
+				setMode("split");
+				return;
+			}
+			scrollToAnchor(pendingAnchor);
+			consumePendingAnchor();
+		});
+		return () => cancelAnimationFrame(raf);
+	}, [
+		consumePendingAnchor,
+		loading,
+		mode,
+		note,
+		pendingAnchor,
+		scrollToAnchor,
+	]);
+
 	const updateProperty = (key: string, value: string | null) => {
-		const next = updateFrontmatter(draft, { [key]: value });
+		const next = updateFrontmatter(draftRef.current, { [key]: value });
+		draftRef.current = next;
+		dirtyRef.current = true;
 		setDraft(next);
 		setDirty(true);
 		void persistContent(next);
@@ -255,13 +378,13 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 	}, [api, noteId, overlap, suggestQuery]);
 
 	const resolveEmbed = useCallback<EmbedResolver>(
-		(targetRaw, subpath, subpathKind) =>
+		(targetRaw, subpath, subpathKind, fromNoteId) =>
 			new Promise((resolve, reject) => {
 				void overlap(async (ctx) => {
 					try {
 						const res = await api.plain.embed(
 							{
-								fromNoteId: noteId,
+								fromNoteId: fromNoteId ?? noteId,
 								targetRaw,
 								subpath,
 								subpathKind,
@@ -295,10 +418,13 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 
 	const applyWikiSuggestion = (insertText: string) => {
 		if (!wikiSuggest) return;
-		const before = draft.slice(0, wikiSuggest.start);
-		const after = draft.slice(wikiSuggest.end);
+		const currentDraft = draftRef.current;
+		const before = currentDraft.slice(0, wikiSuggest.start);
+		const after = currentDraft.slice(wikiSuggest.end);
 		const inserted = `[[${insertText}]]`;
 		const next = `${before}${inserted}${after}`;
+		draftRef.current = next;
+		dirtyRef.current = true;
 		setDraft(next);
 		setDirty(true);
 		setWikiSuggest(null);
@@ -313,6 +439,8 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 	};
 
 	const handleEditorChange = (nextValue: string, caretPos: number) => {
+		draftRef.current = nextValue;
+		dirtyRef.current = true;
 		setDraft(nextValue);
 		setDirty(true);
 		const prefix = nextValue.slice(Math.max(0, caretPos - 80), caretPos);
@@ -731,16 +859,31 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 					) : null}
 
 					{mode === "read" || mode === "split" ? (
-						<div className={styles["readerPane"]}>
+						<div className={styles["readerPane"]} ref={readerPaneRef}>
 							<MarkdownView
 								content={draft}
-								onOpenLink={(raw, targetId) => {
-									if (targetId) openNote(targetId);
-									else
-										void openOrCreateLink(raw, {
-											id: note.id,
-											space: note.space,
-										});
+								onOpenLink={(raw, targetId, subpath, fromId) => {
+									if (!raw && subpath) {
+										if (fromId && fromId !== note.id) {
+											openNote(fromId, subpath);
+										} else {
+											scrollToAnchor(subpath);
+										}
+										return;
+									}
+									if (targetId) {
+										if (targetId === note.id && subpath) {
+											scrollToAnchor(subpath);
+										} else {
+											openNote(targetId, subpath);
+										}
+										return;
+									}
+									void openOrCreateLink(
+										raw,
+										{ id: fromId ?? note.id, space: note.space },
+										subpath,
+									);
 								}}
 								onSelectTag={(tg) => setTagFilter(tg)}
 								outgoing={note.outgoing}

@@ -58,6 +58,7 @@ import {
 	type VaultCaller,
 	workspaceOfSession,
 } from "./access.ts";
+import { normalizeDailyFolder, readDailyFolderForSpace } from "./kind.ts";
 import {
 	type DecodedNoteMeta,
 	decodeNoteMeta,
@@ -716,7 +717,33 @@ export function serveVaultService(
 				}
 			}
 
-			// Re-resolve any unresolved links or links pointing to a modified/deleted note.
+			// Build lowercased lookup keys for every mutated/touched note so existing resolved links
+			// whose target can switch (e.g. local `plan.md` shadowing Global `plan.md`) get reindexed.
+			const affectedKeys = new Set<string>();
+			const addLookupKeys = (note: NoteRow) => {
+				const pathL = note.path.trim().replaceAll("\\", "/").toLowerCase();
+				const noExt = pathL.replace(/\.(md|markdown|txt)$/i, "");
+				const slash = noExt.lastIndexOf("/");
+				const stem = slash >= 0 ? noExt.slice(slash + 1) : noExt;
+				if (pathL) affectedKeys.add(pathL);
+				if (noExt) affectedKeys.add(noExt);
+				if (stem) affectedKeys.add(stem);
+				const titleL = note.title.trim().toLowerCase();
+				if (titleL) affectedKeys.add(titleL);
+				const meta = decodeNoteMeta(note);
+				for (const alias of meta.aliases) {
+					const aliasL = alias.trim().toLowerCase();
+					if (aliasL) affectedKeys.add(aliasL);
+				}
+			};
+			for (const note of upsertedInTx) addLookupKeys(note);
+			for (const id of targetNoteIds) {
+				const note = byId.get(id);
+				if (note) addLookupKeys(note);
+			}
+
+			// Re-resolve any unresolved links, links touching a modified/deleted note,
+			// or links whose raw target matches any key of a created/renamed/aliased note.
 			const notesToRebuild = new Set<string>(targetNoteIds);
 			for (const link of existingLinks) {
 				if (
@@ -725,6 +752,23 @@ export function serveVaultService(
 					targetNoteIds.has(link.sourceId)
 				) {
 					notesToRebuild.add(link.sourceId);
+					continue;
+				}
+				if (affectedKeys.size > 0) {
+					const rawL = link.targetRaw
+						.trim()
+						.replaceAll("\\", "/")
+						.toLowerCase();
+					const rawNoExt = rawL.replace(/\.(md|markdown|txt)$/i, "");
+					const slash = rawNoExt.lastIndexOf("/");
+					const rawStem = slash >= 0 ? rawNoExt.slice(slash + 1) : rawNoExt;
+					if (
+						affectedKeys.has(rawL) ||
+						affectedKeys.has(rawNoExt) ||
+						affectedKeys.has(rawStem)
+					) {
+						notesToRebuild.add(link.sourceId);
+					}
 				}
 			}
 
@@ -977,7 +1021,7 @@ export function serveVaultService(
 						let existing = input.id
 							? allLive.find((n) => n.id === input.id)
 							: undefined;
-						if (!existing) {
+						if (!existing && !input.createOnly) {
 							existing = allLive.find((n) => n.spacePath === spKey);
 						}
 						if (existing && !(await access.canReadSpace(existing.space))) {
@@ -1082,8 +1126,10 @@ export function serveVaultService(
 				const now = epochNow();
 				const author = access.authorLabel();
 
-				// Warm the index before rename so `oxideIndex.renameLinks` uses pre-parsed refs.
-				await readAllState(ctx);
+				// Warm the index and compute caller space scope before rename so `oxideIndex.renameLinks`
+				// only rewrites authorized notes whose wikilinks actually resolve to the renamed target.
+				const state = await readAllState(ctx);
+				const { scope } = await filterReadable(access, state);
 
 				let txResult: {
 					upsertedNotes: NoteRow[];
@@ -1139,7 +1185,12 @@ export function serveVaultService(
 
 						const rewrittenById = new Map<string, string>();
 						if (opts.updateLinks !== false && oldPath !== nextPath) {
-							for (const rw of oxideIndex.renameLinks(oldPath, nextPath)) {
+							for (const rw of oxideIndex.renameLinks(
+								target.id,
+								oldPath,
+								nextPath,
+								scope,
+							)) {
 								if (rw.note_id !== target.id) {
 									rewrittenById.set(rw.note_id, rw.content);
 								}
@@ -1156,7 +1207,10 @@ export function serveVaultService(
 								continue;
 							}
 							const rewritten = rewrittenById.get(note.id);
-							if (rewritten !== undefined) {
+							if (
+								rewritten !== undefined &&
+								(await access.canReadSpace(note.space))
+							) {
 								const nextMeta = noteMetadata(note.path, rewritten);
 								const updatedOther: NoteRow = {
 									...note,
@@ -1276,7 +1330,11 @@ export function serveVaultService(
 			},
 
 			async openDaily(caller, opts, ctx) {
-				const folder = opts.folder?.trim() || "daily";
+				const access = new AccessChecker(caller, runtimeReg.value, ctx);
+				const space = resolveCallerSpace(caller, opts.space);
+				const folder = opts.folder?.trim()
+					? normalizeDailyFolder(opts.folder)
+					: await readDailyFolderForSpace(runtimeReg.value, access, space, ctx);
 				const resolved = oxideResolveDaily(
 					todayIsoLocal(),
 					opts.date ?? "",
@@ -1290,7 +1348,6 @@ export function serveVaultService(
 				}
 				const date = resolved.date;
 				const path = resolved.path;
-				const space = resolveCallerSpace(caller, opts.space);
 				const existing = await service.getNoteByPath(caller, space, path, ctx);
 				if (existing) {
 					if (opts.append?.trim()) {
@@ -1736,6 +1793,14 @@ export function serveVaultService(
 					: undefined;
 				const sourceSpace =
 					fromNote?.space ?? resolveCallerSpace(caller, opts.space);
+				const dailyFolder = opts.dailyFolder?.trim()
+					? normalizeDailyFolder(opts.dailyFolder)
+					: await readDailyFolderForSpace(
+							runtimeReg.value,
+							access,
+							sourceSpace,
+							ctx,
+						);
 				return oxideIndex
 					.complete({
 						query: opts.query,
@@ -1743,7 +1808,7 @@ export function serveVaultService(
 						fromNoteId: opts.fromNoteId ?? "",
 						sourceSpace,
 						today: todayIsoLocal(),
-						dailyFolder: opts.dailyFolder?.trim() || "daily",
+						dailyFolder,
 						scope,
 					})
 					.map((item) => ({

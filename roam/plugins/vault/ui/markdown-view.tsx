@@ -4,16 +4,34 @@ import type { EmbedResult, OutgoingLink } from "../contract.ts";
 import { parseFrontmatter } from "../markdown.ts";
 import styles from "./vault.module.css";
 
+export function slugifyAnchor(text: string): string {
+	return (
+		text
+			.toLowerCase()
+			.replace(/[^a-z0-9\s-]/g, "")
+			.trim()
+			.replace(/\s+/g, "-") || "section"
+	);
+}
+
 export type EmbedResolver = (
 	targetRaw: string,
 	subpath: string,
 	subpathKind: "none" | "heading" | "block",
+	fromNoteId?: string,
 ) => Promise<EmbedResult>;
+
+type OpenLinkHandler = (
+	targetRaw: string,
+	targetId: string | null,
+	subpath?: string,
+	fromNoteId?: string,
+) => void;
 
 interface MarkdownViewProps {
 	readonly content: string;
 	readonly outgoing?: readonly OutgoingLink[];
-	readonly onOpenLink?: (targetRaw: string, targetId: string | null) => void;
+	readonly onOpenLink?: OpenLinkHandler;
 	readonly onSelectTag?: (tag: string) => void;
 	readonly resolveEmbed?: EmbedResolver;
 	readonly embedDepth?: number;
@@ -225,7 +243,7 @@ const INLINE_TOKEN =
 function renderInline(
 	text: string,
 	resolvedMap: ReadonlyMap<string, OutgoingLink>,
-	onOpenLink?: (targetRaw: string, targetId: string | null) => void,
+	onOpenLink?: OpenLinkHandler,
 	onSelectTag?: (tag: string) => void,
 ): ReactNode[] {
 	const nodes: ReactNode[] = [];
@@ -253,19 +271,45 @@ function renderInline(
 			const target = (
 				hashIdx >= 0 ? targetPart.slice(0, hashIdx) : targetPart
 			).trim();
-			const linkInfo = resolvedMap.get(target.toLowerCase());
-			const resolved = linkInfo?.resolved ?? false;
-			const display = alias || linkInfo?.targetTitle || target;
+			const subpathRaw =
+				hashIdx >= 0 ? targetPart.slice(hashIdx + 1).trim() : "";
+			const subpath = subpathRaw || undefined;
+			if (!target && !subpath) {
+				nodes.push(token);
+				lastIndex = index + token.length;
+				continue;
+			}
+			const isSameNote = !target && Boolean(subpath);
+			const linkInfo = target
+				? resolvedMap.get(target.toLowerCase())
+				: undefined;
+			const resolved = isSameNote || (linkInfo?.resolved ?? false);
+			const display = alias
+				? alias
+				: isSameNote
+					? `#${subpath}`
+					: subpath
+						? `${linkInfo?.targetTitle || target}#${subpath}`
+						: linkInfo?.targetTitle || target;
+			const title = isSameNote
+				? `Jump to #${subpath}`
+				: resolved
+					? `${linkInfo?.targetPath ?? target}${subpath ? `#${subpath}` : ""}`
+					: `Create "${target}"`;
 			nodes.push(
 				<button
 					className={
 						resolved ? styles["wikiLink"] : styles["wikiLinkUnresolved"]
 					}
 					key={key++}
-					onClick={() => onOpenLink?.(target, linkInfo?.targetId ?? null)}
-					title={
-						resolved ? (linkInfo?.targetPath ?? target) : `Create "${target}"`
+					onClick={() =>
+						onOpenLink?.(
+							target,
+							isSameNote ? null : (linkInfo?.targetId ?? null),
+							subpath,
+						)
 					}
+					title={title}
 					type="button"
 				>
 					{display}
@@ -319,7 +363,12 @@ function renderInline(
 						</a>,
 					);
 				} else if (/\.(md|markdown|txt)(#.*)?$/i.test(href)) {
-					const target = href.split("#")[0]!;
+					const hashIdx = href.indexOf("#");
+					const target = (hashIdx >= 0 ? href.slice(0, hashIdx) : href).trim();
+					const subpath =
+						hashIdx >= 0
+							? href.slice(hashIdx + 1).trim() || undefined
+							: undefined;
 					const linkInfo = resolvedMap.get(target.toLowerCase());
 					const resolved = linkInfo?.resolved ?? false;
 					nodes.push(
@@ -328,7 +377,9 @@ function renderInline(
 								resolved ? styles["wikiLink"] : styles["wikiLinkUnresolved"]
 							}
 							key={key++}
-							onClick={() => onOpenLink?.(target, linkInfo?.targetId ?? null)}
+							onClick={() =>
+								onOpenLink?.(target, linkInfo?.targetId ?? null, subpath)
+							}
 							type="button"
 						>
 							{label}
@@ -377,11 +428,12 @@ function EmbedCard({
 	readonly subpathKind: "none" | "heading" | "block";
 	readonly raw: string;
 	readonly resolveEmbed?: EmbedResolver;
-	readonly onOpenLink?: (targetRaw: string, targetId: string | null) => void;
+	readonly onOpenLink?: OpenLinkHandler;
 	readonly onSelectTag?: (tag: string) => void;
 	readonly embedDepth: number;
 }) {
 	const [result, setResult] = useState<EmbedResult | null>(null);
+	const embeddedNoteId = result?.noteId ?? undefined;
 
 	useEffect(() => {
 		if (!resolveEmbed || embedDepth >= 2) return;
@@ -407,11 +459,23 @@ function EmbedCard({
 		};
 	}, [embedDepth, raw, resolveEmbed, subpath, subpathKind, target]);
 
+	// Nested embeds & links resolve relative to the embedded note rather than the outer note.
+	const nestedResolveEmbed = useMemo<EmbedResolver | undefined>(() => {
+		if (!resolveEmbed) return undefined;
+		return (t, s, k, fromId) => resolveEmbed(t, s, k, fromId ?? embeddedNoteId);
+	}, [embeddedNoteId, resolveEmbed]);
+
+	const nestedOpenLink = useMemo<OpenLinkHandler | undefined>(() => {
+		if (!onOpenLink) return undefined;
+		return (t, id, sub, fromId) =>
+			onOpenLink(t, id, sub, fromId ?? embeddedNoteId);
+	}, [embeddedNoteId, onOpenLink]);
+
 	if (!resolveEmbed || embedDepth >= 2) {
 		return (
 			<button
 				className={styles["wikiLink"]}
-				onClick={() => onOpenLink?.(target, null)}
+				onClick={() => onOpenLink?.(target, null, subpath || undefined)}
 				type="button"
 			>
 				![[{raw}]]
@@ -424,7 +488,9 @@ function EmbedCard({
 			<div className={styles["embedHeader"]}>
 				<button
 					className={styles["embedTitleBtn"]}
-					onClick={() => onOpenLink?.(target, result?.noteId ?? null)}
+					onClick={() =>
+						onOpenLink?.(target, result?.noteId ?? null, subpath || undefined)
+					}
 					type="button"
 				>
 					{result?.title || raw}
@@ -440,9 +506,11 @@ function EmbedCard({
 					<MarkdownView
 						content={result.markdown}
 						embedDepth={embedDepth + 1}
-						{...(onOpenLink ? { onOpenLink } : {})}
+						{...(nestedOpenLink ? { onOpenLink: nestedOpenLink } : {})}
 						{...(onSelectTag ? { onSelectTag } : {})}
-						resolveEmbed={resolveEmbed}
+						{...(nestedResolveEmbed
+							? { resolveEmbed: nestedResolveEmbed }
+							: {})}
 					/>
 				) : (
 					<span className={styles["mutedLine"]}>
@@ -457,7 +525,7 @@ function EmbedCard({
 function renderWithBlockAnchor(
 	text: string,
 	resolvedMap: ReadonlyMap<string, OutgoingLink>,
-	onOpenLink?: (targetRaw: string, targetId: string | null) => void,
+	onOpenLink?: OpenLinkHandler,
 	onSelectTag?: (tag: string) => void,
 ): ReactNode {
 	const m = /\s+\^([A-Za-z0-9_-]+)\s*$/.exec(text);
@@ -466,10 +534,17 @@ function renderWithBlockAnchor(
 	}
 	const body = text.slice(0, m.index);
 	const blockId = m[1]!;
+	const blockKey = blockId.toLowerCase();
 	return (
 		<>
 			{renderInline(body, resolvedMap, onOpenLink, onSelectTag)}{" "}
-			<span className={styles["blockAnchorBadge"]}>^{blockId}</span>
+			<span
+				className={styles["blockAnchorBadge"]}
+				data-vault-block={blockKey}
+				id={`block-${blockKey}`}
+			>
+				^{blockId}
+			</span>
 		</>
 	);
 }
@@ -596,7 +671,7 @@ export function MarkdownView({
 											/>
 										) : null}
 										<span>
-											{renderInline(
+											{renderWithBlockAnchor(
 												item.text,
 												resolvedMap,
 												onOpenLink,
