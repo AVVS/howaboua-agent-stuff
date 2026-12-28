@@ -23,7 +23,7 @@ export const messages = botsPlugin.messages({
 		rules: "Rules",
 		sharedRules: "Rules for all bots",
 		rulesNote:
-			"What it may do alone, what it asks about first and what it never does. Only people can change this, and it counts at once. Empty: the text above. For limits it can’t get around, use Guardian.",
+			"Leave this blank to use the rules shown above. Changes take effect immediately.",
 		may: "What it may do",
 		mayAgents: "Talk with other agents",
 		mayIdeas: "Suggest new bots",

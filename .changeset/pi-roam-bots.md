@@ -16,6 +16,7 @@
 
 **CHANGES**
 
+- The default rules now cover any kind of work. Bots still ask before finalizing changes to shared work. Your own rules stay as you wrote them.
 - Tagged bots leave when their part is done unless you ask them to keep watching.
 - Bots can address a named agent in its own chat without the @. Use `@Pi` in other chats.
 - You and your bot choose its name together after you create it.

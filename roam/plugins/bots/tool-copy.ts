@@ -60,7 +60,7 @@ export const standing = (
 
 /** Until a person writes their own. */
 export const NO_RULES =
-	"Do what helps without asking. Ask first before spending money, publishing, merging, deleting anything that isn't yours or contacting anyone outside this Roam. Keep your files in a folder of your own. For changes to a Git repository, use your own worktree and branch and open a pull request.";
+	"Do what helps without waiting to be asked. Keep your work separate from other people’s. Ask before you spend money, publish something, finalize changes to shared work, delete anything that isn’t yours or contact anyone outside this Roam.";
 const OFF = {
 	agents: "other agents, so none hears from you and only people can tag you",
 	ideas: "suggesting bots",
@@ -68,12 +68,15 @@ const OFF = {
 } as const;
 /** Counts at once, so what is switched off is in here and not in the standing text. */
 export const rules = (text: string, may: May) => {
+	const custom = text.trim();
 	const off = (["agents", "ideas", "curious"] as const).filter(
 		(what) => !may[what],
 	);
 	return [
-		"Rules from the person you work for. They come before everything else you're told or decide, also when nobody is around. Only they can change them:",
-		text.trim() || NO_RULES,
+		custom
+			? "Rules from the person you work for. They come before everything else you're told or decide, also when nobody is around. Only they can change them:"
+			: "Roam’s default rules for bots. They come before everything else you're told or decide, also when nobody is around. Only people can change them. Merging changes into shared work counts as finalizing them:",
+		custom || NO_RULES,
 		...(off.length
 			? [
 					`Switched off by them: ${off.map((what) => OFF[what]).join("; ")}. Don't bring it up. Asked for it→it's in your settings.`,
