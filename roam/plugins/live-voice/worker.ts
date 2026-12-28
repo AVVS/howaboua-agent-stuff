@@ -10,8 +10,10 @@ import {
 	int,
 	obj,
 	type SessionId,
+	SessionRequests,
 	str,
 	until,
+	untilAborted,
 	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -195,8 +197,72 @@ export default defineFacet((host, self) => {
 			},
 		};
 	});
+	const REQUEST_POLL_MS = 2000;
 	const prompts = spokenPrompts();
 	contribute(host, voicePlugin.id("ask-prompts"), (part) => {
+		const runtime = part.registry(WorkerRuntime);
+		const requests = part.get(SessionRequests, {
+			session: runtime.value.session,
+		});
+		let alive = false;
+		let baselined = false;
+		let timer: ReturnType<typeof setInterval> | undefined;
+		let polling = false;
+		let liveCtx: Context | undefined;
+
+		const stopPolling = () => {
+			if (timer !== undefined) {
+				clearInterval(timer);
+				timer = undefined;
+			}
+			baselined = false;
+		};
+
+		const pollOnce = async () => {
+			if (!alive || !liveCtx || polling || !prompts.hasCalls()) return;
+			if (requests.state.value.kind !== "live") return;
+			polling = true;
+			const baseline = !baselined;
+			try {
+				const page = await requests.page({ closed: false, limit: 20 }, liveCtx);
+				if (!alive || !prompts.hasCalls()) return;
+				baselined = true;
+				prompts.syncRequests(page.rows, { baseline });
+			} catch {
+				// Transient link/server failure: skip this tick; next active tick retries.
+			} finally {
+				polling = false;
+			}
+		};
+
+		const startPolling = () => {
+			if (!alive || timer !== undefined || !prompts.hasCalls()) return;
+			void pollOnce();
+			timer = setInterval(() => {
+				void pollOnce();
+			}, REQUEST_POLL_MS);
+			timer.unref?.();
+		};
+
+		prompts.setActiveObserver((active) => {
+			if (active) startPolling();
+			else stopPolling();
+		});
+
+		part.onLive(async (ctx) => {
+			alive = true;
+			liveCtx = ctx;
+			if (prompts.hasCalls()) startPolling();
+			try {
+				await untilAborted(ctx);
+			} finally {
+				alive = false;
+				liveCtx = undefined;
+				stopPolling();
+				prompts.setActiveObserver(undefined);
+			}
+		});
+
 		part.contribute(VoicePrompts, prompts.report);
 	});
 	host.serve(VoicePersonas, {
