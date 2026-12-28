@@ -93,6 +93,11 @@ export function serveStore(
 			1_000,
 		);
 		const running = new Set<string>();
+		const MAX_PENDING_EVENTS = 16;
+		const pendingEvents = new Map<
+			string,
+			Array<{ readonly slot: string; readonly event: string }>
+		>();
 		const live = Promise.withResolvers<RoamContext>();
 		const alarm = self.open(
 			async () => new Alarm(() => void wake()),
@@ -113,6 +118,55 @@ export function serveStore(
 				if (row.nextAt <= now && running.size < MAX_AT_ONCE)
 					start(row, String(row.nextAt), ctx);
 			arm();
+		}
+
+		function enqueueEvent(
+			row: Row,
+			slot: string,
+			ctx: RoamContext,
+			event: string,
+		): boolean {
+			if (!running.has(row.id)) {
+				start(row, slot, ctx, event);
+				return true;
+			}
+			const queue = pendingEvents.get(row.id) ?? [];
+			if (queue.some((item) => item.slot === slot)) return true;
+			if (queue.length >= MAX_PENDING_EVENTS) return false;
+			queue.push({ slot, event });
+			pendingEvents.set(row.id, queue);
+			return true;
+		}
+
+		function drainEvent(id: string, ctx: RoamContext) {
+			const queue = pendingEvents.get(id);
+			if (!queue?.length) {
+				pendingEvents.delete(id);
+				return;
+			}
+			const next = queue.shift()!;
+			if (!queue.length) pendingEvents.delete(id);
+			void self
+				.tx((tx) => tx.get(rows, { id }), ctx)
+				.then((fresh) => {
+					if (ctx.abortSignal?.aborted) return;
+					if (!fresh || fresh.paused || restOf(fresh.rest).state !== "on") {
+						pendingEvents.delete(id);
+						return;
+					}
+					if (!running.has(id)) {
+						start(fresh, next.slot, ctx, next.event);
+					} else {
+						const restQueue = pendingEvents.get(id) ?? [];
+						if (restQueue.length < MAX_PENDING_EVENTS) {
+							restQueue.unshift(next);
+							pendingEvents.set(id, restQueue);
+						}
+					}
+				})
+				.catch((error: unknown) =>
+					reportError(`routines: drain ${id}`, error, ctx),
+				);
 		}
 
 		function start(row: Row, slot: string, ctx: RoamContext, event?: string) {
@@ -142,7 +196,10 @@ export function serveStore(
 				)
 				.finally(() => {
 					running.delete(row.id);
-					if (!ctx.abortSignal?.aborted) arm();
+					if (!ctx.abortSignal?.aborted) {
+						drainEvent(row.id, ctx);
+						arm();
+					}
 				});
 		}
 
@@ -281,6 +338,7 @@ export function serveStore(
 					const change = paused
 						? { paused }
 						: { paused, failures: 0, nextAt: next };
+					if (paused) pendingEvents.delete(row.id);
 					tx.update(rows, { id: row.id }, change);
 					return shown({ ...row, ...change });
 				}, ctx),
@@ -296,6 +354,7 @@ export function serveStore(
 					const { id, rest } = await find(tx, session, name);
 					if (restOf(rest).state === "suggested")
 						throw invalid("args", "The user answers this one in the Inbox");
+					pendingEvents.delete(id);
 					tx.delete(rows, { id });
 					return null;
 				}, ctx),
@@ -320,8 +379,10 @@ export function serveStore(
 				}, ctx),
 			removeSession: ({ session }, ctx) =>
 				self.tx(async (tx) => {
-					for (const { id } of (await of(tx, session)).items)
+					for (const { id } of (await of(tx, session)).items) {
+						pendingEvents.delete(id);
 						tx.delete(rows, { id });
+					}
 					return null;
 				}, ctx),
 			emit: async (
@@ -345,12 +406,12 @@ export function serveStore(
 				}
 				const eventJson = JSON.stringify({ source, topic, summary, payload });
 				const liveCtx = await live.promise;
-				if (!liveCtx.abortSignal?.aborted) {
-					for (const row of matching) {
-						start(row, dedupeKey, liveCtx, eventJson);
-					}
+				if (liveCtx.abortSignal?.aborted) return { matched: 0 };
+				let accepted = 0;
+				for (const row of matching) {
+					if (enqueueEvent(row, dedupeKey, liveCtx, eventJson)) accepted += 1;
 				}
-				return { matched: matching.length };
+				return { matched: accepted };
 			},
 		};
 	});
