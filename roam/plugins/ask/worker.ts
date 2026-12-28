@@ -43,8 +43,8 @@ import { ASK_DESCRIPTION, ASK_USAGE } from "./shared/tool-copy.ts";
 
 const instructions = {
 	grill:
-		"/grill: investigate first. Ask only for decisions the user must make. Repeat `ask` until dismissed, researching between rounds as needed. After each round save a usable plan, not a transcript, to docs/<short-name>.md: goal, agreed decisions, tradeoffs, user reasoning, open questions, next steps. On dismissal summarize agreement + link plan by path. MUST NOT implement without explicit approval.",
-	fold: "/fold: present supplied material or latest long report/list only in one `ask` call. One prompt per independent decision; group coupled points. Explanations are context, not decisions. Short titles; preserve concrete evidence, consequences and recommendations in the body. Natural choices (findings default: Fix, Defer, Reject). After responses summarize dispositions briefly; act only within existing authorization.",
+		"/grill: investigate first. Ask only for decisions the user must make. Use the Ask tool in Inbox repeatedly until dismissed, researching between rounds as needed. After each round save a usable plan, not a transcript, to docs/<short-name>.md: goal, agreed decisions, tradeoffs, user reasoning, open questions, next steps. On dismissal summarize agreement + link plan by path. MUST NOT implement without explicit approval.",
+	fold: "/fold: present supplied material or latest long report/list only in one call to the Ask tool in Inbox. One prompt per independent decision; group coupled points. Explanations are context, not decisions. Short titles; preserve concrete evidence, consequences and recommendations in the body. Natural choices (findings default: Fix, Defer, Reject). After responses summarize dispositions briefly; act only within existing authorization.",
 };
 
 const command = /^\/(grill|fold)(?:\s|$)/;
@@ -156,7 +156,7 @@ export default defineFacet((host, _self) => {
 					if (!Object.keys(args).length)
 						return answered(
 							ASK_USAGE +
-								"\nMain only: ask({pending:true}) or ask({reply:{id,responses:[{selections,other?,comment?}]}}). Prompt order, exact labels. Leave human decisions in Inbox",
+								"\nMain only: {pending:true} or {reply:{id,responses:[{selections,other?,comment?}]}}. Prompt order, exact labels. Leave human decisions in Inbox",
 						);
 					if (args.pending !== undefined || args.reply)
 						return supervise(args, settings, api, context);

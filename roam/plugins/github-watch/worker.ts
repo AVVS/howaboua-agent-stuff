@@ -95,7 +95,7 @@ export default defineFacet((host, _self) => {
 					if (!action) {
 						if (args.thread !== undefined)
 							throw new Error(
-								"Specify watch or cancel with thread. Call github_watch({}) for usage.",
+								"Specify watch or cancel with thread. Pass {} for usage.",
 							);
 						return answered(
 							WATCH_USAGE +

@@ -8,9 +8,9 @@ export function watchGuidance(url: string) {
 		ownership +
 		" " +
 		cancellation +
-		'github_watch({action:"cancel",thread:' +
+		'{action:"cancel",thread:' +
 		JSON.stringify(url) +
-		"})"
+		"}"
 	);
 }
 
