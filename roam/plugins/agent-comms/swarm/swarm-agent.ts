@@ -5,7 +5,9 @@ import {
 	checkValue,
 	obj,
 	opt,
+	type RequestId,
 	type SessionId,
+	SessionRequestWrites,
 	str,
 	unknown,
 	type Context,
@@ -16,6 +18,7 @@ import {
 	saidParts,
 } from "@earendil-works/pi-roam/v1/harness";
 import {
+	chord,
 	type Conversation,
 	type ConversationId,
 	GenerationTask,
@@ -34,6 +37,7 @@ import { CommsSettingsKind, SwarmNeedRequest } from "../contract.ts";
 import { jsonResult } from "../result.ts";
 import {
 	type Agents,
+	allocateNeedId,
 	joinSwarm,
 	startSwarmInTx,
 	SwarmDoc,
@@ -79,23 +83,24 @@ export function createNeedsUserTool(
 		execute: async (input, api, context) => {
 			if (checkValue(NeedsUserParameters, input) !== undefined)
 				throw new Error("Invalid needs_user arguments");
-			const { open, created } = await api.commit(async (tx) => {
+			const { open, created, removedRequest } = await api.commit(async (tx) => {
 				const swarm = (await tx.doc(SwarmDoc)).swarms[boardId()];
 				if (!swarm?.active) throw new Error("No active swarm");
 				await joinSwarm(tx, swarm, api.conversationId, agents);
 				if (!swarm.members[`/${api.conversationId}`])
 					throw new Error("Not a member of this swarm");
 				let needs = [...(swarm.needs ?? [])];
+				let removedReq: string | undefined;
 				if (input.resolved !== undefined) {
-					if (!needs.some((need) => need.id === input.resolved))
-						throw new Error("No open item " + input.resolved);
+					const target = needs.find((need) => need.id === input.resolved);
+					if (!target) throw new Error("No open item " + input.resolved);
+					removedReq = target.request;
 					needs = needs.filter((need) => need.id !== input.resolved);
 				}
 				let added: { id: string; title: string; why?: string } | undefined;
 				if (input.title !== undefined) {
-					const last = Math.max(0, ...needs.map((need) => Number(need.id)));
 					added = {
-						id: String(last + 1),
+						id: allocateNeedId(swarm),
 						title: input.title,
 						...(input.why ? { why: input.why } : {}),
 					};
@@ -105,8 +110,26 @@ export function createNeedsUserTool(
 				return {
 					open: needs.map((need) => ({ ...need })),
 					created: added,
+					removedRequest: removedReq,
 				};
 			}, context);
+			if (removedRequest) {
+				try {
+					await chord(async (ctx) => {
+						const worker = ctx.principal;
+						if (worker?.kind !== "worker") return;
+						const writes = await ctx.get(SessionRequestWrites, {
+							session: worker.session,
+						});
+						await writes.withdraw(
+							{ request: removedRequest as RequestId },
+							ctx,
+						);
+					}, context);
+				} catch (error) {
+					if (context.abortSignal?.aborted) throw error;
+				}
+			}
 			let request: string | undefined;
 			if (created) {
 				const session = sessionId();

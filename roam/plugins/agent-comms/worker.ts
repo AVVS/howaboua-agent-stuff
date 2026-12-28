@@ -9,7 +9,9 @@ import {
 	forbidden,
 	invalid,
 	obj,
+	type RequestId,
 	type SessionId,
+	SessionRequestWrites,
 	unknown,
 	until,
 	untilAborted,
@@ -99,8 +101,15 @@ import {
 	swarmParticipants,
 } from "./swarm/swarm-store.ts";
 import { PccToolPresentation } from "./shared/roam-pcc/tool-presentation.ts";
+import { MemoryOwners } from "./shared/roam-resident/memory.ts";
 
 type Held = HeldThing<typeof CommsSettingsKind>;
+
+const MEMORY_SWITCHES = new Set<CommsSwitch>([
+	"notes",
+	"history",
+	"new-context",
+]);
 
 const SWITCH_OF: Readonly<Record<string, CommsSwitch>> = {
 	[NOTES_TOOL]: "notes",
@@ -111,14 +120,22 @@ const SWITCH_OF: Readonly<Record<string, CommsSwitch>> = {
 };
 
 export default defineFacet((host, self) => {
+	host.serve(MemoryOwners, {
+		compose: (table) => table.some(({ value }) => value),
+	});
 	let mainConversation: ConversationId | undefined;
 	const agents = new Map<string, ConversationId>();
 	// Per-facet reactive state shared between hooks, `thingHarness`, and served `CommsSession` instances.
 	let currentSession: SessionId | undefined;
 	let currentHarness: OpenHarness | undefined;
+	let withdrawRequests: (
+		requests: readonly string[],
+		ctx: Context,
+	) => Promise<void> = async () => {};
 	let rev = 0;
 	let isSwarmActive = false;
 	let swarmToolsActive = false;
+	let yieldedToResident = false;
 	const stateListeners = new Set<() => void>();
 	let refreshHarness: (() => void) | undefined;
 	let effective: Held | undefined;
@@ -160,6 +177,12 @@ export default defineFacet((host, self) => {
 		setSwarmTools(active);
 		notifyState();
 	};
+	const setYieldedToResident = (yielded: boolean) => {
+		if (yieldedToResident === yielded) return;
+		yieldedToResident = yielded;
+		refreshHarness?.();
+		bumpRevision();
+	};
 
 	const getConversation = async (
 		id: ConversationId,
@@ -176,6 +199,7 @@ export default defineFacet((host, self) => {
 	const showMarkers = () => {
 		const use = settings();
 		return (
+			!yieldedToResident &&
 			!!use &&
 			use.noteSaveMarkers.value &&
 			!use.disabled.value.includes("notes")
@@ -188,10 +212,12 @@ export default defineFacet((host, self) => {
 				noteSaveMarkers: showMarkers(),
 				normalCompaction: use?.normalCompaction.value ?? false,
 				enabled:
+					!yieldedToResident &&
 					!!use &&
 					!use.disabled.value.includes("notes") &&
 					!use.disabled.value.includes("new-context"),
 				taskCompletionRollover:
+					!yieldedToResident &&
 					!!use &&
 					use.taskCompletionRollover.value &&
 					use.newWindowRequests.value !== "off",
@@ -218,6 +244,7 @@ export default defineFacet((host, self) => {
 				createReminderHook(() => {
 					const use = settings();
 					if (
+						yieldedToResident ||
 						!use ||
 						use.disabled.value.includes("notes") ||
 						use.disabled.value.includes("new-context") ||
@@ -334,17 +361,55 @@ export default defineFacet((host, self) => {
 			if (!ctx.abortSignal?.aborted && open === harness.value) setSwarm(active);
 		});
 		part.onLive(async (ctx) => {
-			currentSession = runtime.value.session;
+			const session = runtime.value.session;
+			const runtimeHost = runtime.value.host;
+			currentSession = session;
+			withdrawRequests = async (requests, callCtx) => {
+				if (!requests.length) return;
+				try {
+					await runtimeHost.root(async (rootCtx) => {
+						const writes = await rootCtx.get(SessionRequestWrites, {
+							session,
+						});
+						for (const request of requests) {
+							try {
+								await writes.withdraw(
+									{ request: request as RequestId },
+									rootCtx,
+								);
+							} catch (error) {
+								if (rootCtx.abortSignal?.aborted) throw error;
+							}
+						}
+					}, callCtx);
+				} catch (error) {
+					if (callCtx.abortSignal?.aborted) throw error;
+				}
+			};
 			try {
 				await untilAborted(ctx);
 			} finally {
-				if (currentSession === runtime.value.session) {
+				if (currentSession === session) {
 					currentSession = undefined;
+					withdrawRequests = async () => {};
 					currentHarness = undefined;
 					mainConversation = undefined;
 					agents.clear();
 					setSwarm(false);
 				}
+			}
+		});
+	});
+
+	contribute(host, commsPlugin.id("memory-owners-watch"), (part) => {
+		const owners = part.registry(MemoryOwners);
+		part.on(owners, ({ value }) => setYieldedToResident(Boolean(value)));
+		part.onLive(async (ctx) => {
+			setYieldedToResident(Boolean(owners.value));
+			try {
+				await untilAborted(ctx);
+			} finally {
+				setYieldedToResident(false);
 			}
 		});
 	});
@@ -355,11 +420,22 @@ export default defineFacet((host, self) => {
 			nearest === undefined ? undefined : withTicks(nearest.ref, "use");
 		if (!nearest || !use) return {};
 		const disabled = use.disabled.value;
+		const effectiveDisabled = yieldedToResident
+			? [
+					...new Set<CommsSwitch>([
+						...disabled,
+						"notes",
+						"history",
+						"new-context",
+					]),
+				]
+			: disabled;
 		const baseTools: HarnessTool[] = [
 			notesTool,
 			historyTool,
 			contextRemainingTool,
-			...(use.newWindowRequests.value !== "off" && !disabled.includes("notes")
+			...(use.newWindowRequests.value !== "off" &&
+			!effectiveDisabled.includes("notes")
 				? [
 						createNewContextTool(Date.now, () => ({
 							newWindowRequests: use.newWindowRequests.value,
@@ -368,26 +444,29 @@ export default defineFacet((host, self) => {
 					]
 				: []),
 			boardTool,
-		].filter((tool) => !disabled.includes(SWITCH_OF[tool.name]!));
+		].filter((tool) => !effectiveDisabled.includes(SWITCH_OF[tool.name]!));
 		const configTool = defineTool({
 			name: agentTool(CommsSettingsKind.name, "config"),
 			description:
-				"Read effective Comms settings (active tools, rollover policy, notes options, and whether a swarm is active).",
+				"Read effective Comms settings (active tools, rollover policy, notes options, resident memory yielding, and whether a swarm is active).",
 			parameters: obj({}),
 			structuredOutputSchema: unknown(),
 			replay: "safe",
 			execute: async () => {
 				const off = [...use.disabled.value];
+				const yielded = yieldedToResident;
+				const notesOn = !yielded && !off.includes("notes");
 				return jsonResult({
 					thing: nearest.thing,
 					name: nearest.ref.name.value,
 					disabled: off,
+					yieldedToResident: yielded,
 					tools: {
-						notes: !off.includes("notes"),
-						history: !off.includes("history"),
+						notes: notesOn,
+						history: !yielded && !off.includes("history"),
 						newContext:
+							notesOn &&
 							!off.includes("new-context") &&
-							!off.includes("notes") &&
 							use.newWindowRequests.value !== "off",
 						board: !off.includes("board"),
 					},
@@ -398,26 +477,30 @@ export default defineFacet((host, self) => {
 					normalCompaction: use.normalCompaction.value,
 					taskCompletionRollover: use.taskCompletionRollover.value,
 					rankedHistorySearch: use.rankedHistorySearch.value,
-					noteSaveMarkers: use.noteSaveMarkers.value,
+					noteSaveMarkers: !yielded && use.noteSaveMarkers.value,
 					shareSubagentContext: use.shareSubagentContext.value,
 					swarmActive: isSwarmActive,
 				});
 			},
 		});
 		const tools: HarnessTool[] = [
-			guarded(configTool, nearest, inEffect),
-			...baseTools.map((tool) => guarded(tool, nearest, inEffect)),
+			guarded(configTool, nearest, inEffect, () => yieldedToResident),
+			...baseTools.map((tool) =>
+				guarded(tool, nearest, inEffect, () => yieldedToResident),
+			),
 		];
 		const prompt = [
-			...(!disabled.includes("notes") ? [notesSection] : []),
-			...(!disabled.includes("board")
-				? [createBoardSection(!disabled.includes("notes"))]
+			...(!effectiveDisabled.includes("notes") ? [notesSection] : []),
+			...(!effectiveDisabled.includes("board")
+				? [createBoardSection(!effectiveDisabled.includes("notes"))]
 				: []),
 		];
 
 		// ONLY expose `needs_user` and `SWARM_GUIDANCE` when `/swarm` is active.
-		if (swarmToolsActive && !disabled.includes("board")) {
-			tools.push(guarded(needsUserTool, nearest, inEffect));
+		if (swarmToolsActive && !effectiveDisabled.includes("board")) {
+			tools.push(
+				guarded(needsUserTool, nearest, inEffect, () => yieldedToResident),
+			);
 			prompt.push(swarmSection);
 		}
 
@@ -689,7 +772,11 @@ export default defineFacet((host, self) => {
 				stopSwarm: async (_args, ctx) => {
 					const open = await openHarness(ctx);
 					const boardId = boardIdOf();
-					await open.durable.commit((tx) => stopSwarmInTx(tx, boardId), ctx);
+					const { openRequests } = await open.durable.commit(
+						(tx) => stopSwarmInTx(tx, boardId),
+						ctx,
+					);
+					await withdrawRequests(openRequests, ctx);
 					const active = await hasActiveSwarm(open.durable, ctx);
 					setSwarm(active);
 					bumpRevision();
@@ -698,15 +785,18 @@ export default defineFacet((host, self) => {
 				resolveSwarmNeed: async ({ id }, ctx) => {
 					const open = await openHarness(ctx);
 					const boardId = boardIdOf();
-					const changed = await open.durable.commit(async (tx) => {
+					const removed = await open.durable.commit(async (tx) => {
 						const swarm = (await tx.doc(SwarmDoc)).swarms[boardId];
-						if (!swarm?.needs?.length) return false;
-						const next = swarm.needs.filter((need) => need.id !== id);
-						if (next.length === swarm.needs.length) return false;
-						swarm.needs = next;
-						return true;
+						if (!swarm?.needs?.length) return undefined;
+						const target = swarm.needs.find((need) => need.id === id);
+						if (!target) return undefined;
+						swarm.needs = swarm.needs.filter((need) => need.id !== id);
+						return { request: target.request };
 					}, ctx);
-					if (changed) bumpRevision();
+					if (removed) {
+						if (removed.request) await withdrawRequests([removed.request], ctx);
+						bumpRevision();
+					}
 					return null;
 				},
 			};
@@ -719,6 +809,7 @@ function guarded(
 	tool: HarnessTool,
 	held: Held,
 	inEffect: (thing: string) => boolean,
+	yieldedToResident: () => boolean,
 ): HarnessTool {
 	const key = SWITCH_OF[tool.name];
 	const name = tool.name.split("__").at(-1);
@@ -742,6 +833,10 @@ function guarded(
 					? withTicks(held.ref, "use")
 					: undefined;
 			if (use === undefined) throw forbidden(`${name} is no longer available`);
+			if (key !== undefined && yieldedToResident() && MEMORY_SWITCHES.has(key))
+				throw forbidden(
+					`${name} is yielded to this session's resident memory owner`,
+				);
 			if (
 				key !== undefined &&
 				(use.disabled.value.includes(key) ||

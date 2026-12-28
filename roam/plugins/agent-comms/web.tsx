@@ -45,8 +45,8 @@ import { SwarmNeedDescription, SwarmNeedForm } from "./swarm/need-request.tsx";
 import { SwarmPaneView } from "./swarm/swarm-pane.tsx";
 import { registerSaveMarker } from "./notes/save-marker.tsx";
 
-export default defineFacet((_host, self) => {
-	registerSaveMarker(self);
+export default defineFacet((host, self) => {
+	registerSaveMarker(host, self);
 	entryRenderer(self, WindowEntry, function WindowNotice({ entry, committed }) {
 		const { t } = useMessages(messages);
 		// Every conversation starts in window 1. Only a fresh one is news.

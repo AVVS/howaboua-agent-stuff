@@ -8,6 +8,7 @@
 - The Swarm graph draws who talks to whom. The newest lines light up, and you can replay how it went.
 - What only you can decide now also lands in your **Inbox** as well as under **Needs you** in the Swarm pane.
 - Agents can inspect their active Comms settings (`config`), and starting `/swarm` with Board off guides a prefilled Make request instead of a dead-end error.
+- When Disca is active in a chat, Comms automatically yields Notes, History and rollover reminders while keeping Board and Swarm active.
 
 **CHANGES**
 
@@ -26,3 +27,4 @@
 - Agents show up in the Swarm pane as soon as they start.
 - The Board and Notes panes keep up while many agents write at once.
 - Text in the Swarm pane wraps instead of running over the edge.
+- Resolving a swarm need (from the agent, the Swarm pane or stopping the swarm) now withdraws its open Inbox request and never reuses old need IDs.

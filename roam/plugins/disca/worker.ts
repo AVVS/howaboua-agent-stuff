@@ -58,6 +58,7 @@ import { createResidency } from "./residency.ts";
 import { serveSession } from "./session-remote.ts";
 import { SETUP, setupTool } from "./setup/tool.ts";
 import { GuardianActionClassifiers } from "./shared/roam-guardian-policy/policy.ts";
+import { MemoryOwners } from "./shared/roam-resident/memory.ts";
 import { BotPresent, RestOwners } from "./shared/roam-resident/resident.ts";
 import { VoicePersonas } from "./shared/roam-voice/personas.ts";
 import { PccToolPresentation } from "./shared/roam-pcc/tool-presentation.ts";
@@ -148,6 +149,24 @@ export default defineFacet((host, self) => {
 
 	contribute(host, discaPlugin.id("rest-owner"), (part) => {
 		part.contribute(RestOwners, () => isResident() && settings.naps);
+	});
+
+	let syncMemoryOwner: () => void = () => {};
+	contribute(host, discaPlugin.id("memory-owner"), (part) => {
+		const owns = part.writable(isResident());
+		part.contribute(MemoryOwners, owns);
+		syncMemoryOwner = () => {
+			const next = isResident();
+			if (owns.value !== next) owns.set(next);
+		};
+		part.onLive(async (ctx) => {
+			syncMemoryOwner();
+			try {
+				await untilAborted(ctx);
+			} finally {
+				if (owns.value) owns.set(false);
+			}
+		});
 	});
 
 	const readDiskVoicePersona = async () => {
@@ -253,6 +272,7 @@ export default defineFacet((host, self) => {
 		part.onLive(async (live) => {
 			const session: SessionId = runtime.value.session;
 			sessionId = session;
+			syncMemoryOwner();
 			refresh?.();
 			workingFolder = async () => {
 				const known = sessions.value;
@@ -303,6 +323,8 @@ export default defineFacet((host, self) => {
 			} finally {
 				changed = () => {};
 				life = undefined;
+				if (sessionId === session) sessionId = undefined;
+				syncMemoryOwner();
 			}
 		});
 	});
@@ -372,6 +394,7 @@ export default defineFacet((host, self) => {
 			things.findLast(
 				(thing) => sessionId && homeOf(thing)?.value === sessionId,
 			) ?? things.at(-1);
+		syncMemoryOwner();
 		const use = held && withTicks(held.ref, "use");
 		if (!use) {
 			changed();
@@ -433,6 +456,7 @@ export default defineFacet((host, self) => {
 					],
 					(...values) => JSON.stringify(values),
 				)(() => {
+					syncMemoryOwner();
 					again();
 					changed();
 				});

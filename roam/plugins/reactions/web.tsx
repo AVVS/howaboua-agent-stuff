@@ -1,17 +1,10 @@
 import { IconButton } from "@earendil-works/elanor-react";
-import {
-	contribute,
-	defineFacet,
-	Translations,
-} from "@earendil-works/pi-roam/v1";
+import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import {
 	ArrowUpwardIcon,
-	Components,
-	componentOf,
-	ErrorLine,
 	ChatBubbleIcon,
+	ErrorLine,
 	Menu,
-	plugin,
 	thingPage,
 	useAction,
 	useCommandTakes,
@@ -19,10 +12,8 @@ import {
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import {
-	AnswerFoot,
 	type AnswerFootProps,
 	composerPart,
-	ComposerParts,
 	entryRenderer,
 	type SessionPartProps,
 	useSessionSide,
@@ -36,10 +27,11 @@ import {
 	type ReactionView,
 } from "./contract.ts";
 import { messages, settingsMessages } from "./messages.ts";
-import { ReactionSettings } from "./settings.tsx";
-import { shortcutFromKey } from "./shortcut.tsx";
 import { reactionsPlugin } from "./plugin.ts";
 import styles from "./reactions.module.css";
+import { ReactionSettings } from "./settings.tsx";
+import { registerAnswerFootItem } from "./shared/roam-answer-foot/actions.tsx";
+import { shortcutFromKey } from "./shortcut.tsx";
 
 const webMessages = reactionsPlugin.messages(
 	{
@@ -55,12 +47,6 @@ const webMessages = reactionsPlugin.messages(
 	},
 	"web",
 );
-
-/** Comms before 0.1.1 gives no answer. */
-type ActionProps = Pick<AnswerFootProps, "time"> &
-	Partial<Pick<AnswerFootProps, "answer">>;
-const ReactionAction =
-	plugin("howaboua.reactions").component<ActionProps>("answer-action");
 
 export default defineFacet((host, self) => {
 	self.contribute(Translations, [
@@ -93,29 +79,22 @@ export default defineFacet((host, self) => {
 			) : null;
 		},
 	});
-	// Roam resolves one replacement per token. Comms owns AnswerFoot while
-	// present and places ReactionAction in it. Otherwise we own the built-in row.
-	self.contribute(Components, [componentOf(ReactionAction, ReplyAction)]);
-	contribute(host, reactionsPlugin.id("foot-owner"), (owner) => {
-		const standalone = [
-			componentOf(AnswerFoot, WithReactions, { replaces: true }),
-		];
-		const components = owner.writable<typeof standalone>([]);
-		owner.contribute(Components, components);
-		owner.on(owner.registry(ComposerParts), ({ value }) => {
-			components.set(
-				value.has("howaboua.comms.note-save-marker") ? [] : standalone,
-			);
-		});
+	registerAnswerFootItem(host, {
+		id: reactionsPlugin.id("answer-action"),
+		slot: "actions",
+		order: 10,
+		render: ReplyAction,
 	});
 });
 
-// AnswerFoot gives a timestamp, but no conversation. Index the visible composers
-// by area and never guess between two replies with the same timestamp.
+// AnswerFoot has no conversation ID. Index visible composers by area using
+// `answer.key` (`a:<timestamp>`) primary with legacy timestamp fallback,
+// never guessing between two replies that collide.
 type Reply = ReactionView["replies"][number];
 type Source = {
 	area: string | undefined;
-	replies: Map<number, Reply | null>;
+	byKey: Map<string, Reply | null>;
+	byTime: Map<number, Reply | null>;
 	reactions: ReactionView["reactions"];
 	toggle: (replyId: string, reaction: string) => void;
 	pending: boolean;
@@ -128,14 +107,39 @@ function subscribe(listener: () => void) {
 		listeners.delete(listener);
 	};
 }
-function sourceFor(area: string | undefined, time: number) {
-	let found: Source | undefined;
+function lookupByKey(
+	area: string | undefined,
+	key: string,
+): { source: Source; reply: Reply } | undefined {
+	let found: { source: Source; reply: Reply } | undefined;
 	for (const source of sources) {
-		if (source.area !== area || !source.replies.has(time)) continue;
-		if (found || !source.replies.get(time)) return undefined;
-		found = source;
+		if (source.area !== area || !source.byKey.has(key)) continue;
+		const reply = source.byKey.get(key);
+		if (found || !reply) return undefined;
+		found = { source, reply };
 	}
 	return found;
+}
+function lookupByTime(
+	area: string | undefined,
+	time: number,
+): { source: Source; reply: Reply } | undefined {
+	if (Number.isNaN(time)) return undefined;
+	let found: { source: Source; reply: Reply } | undefined;
+	for (const source of sources) {
+		if (source.area !== area || !source.byTime.has(time)) continue;
+		const reply = source.byTime.get(time);
+		if (found || !reply) return undefined;
+		found = { source, reply };
+	}
+	return found;
+}
+function matchFor(
+	area: string | undefined,
+	key: string,
+	time: number,
+): { source: Source; reply: Reply } | undefined {
+	return lookupByKey(area, key) ?? lookupByTime(area, time);
 }
 
 function shortcutOf(event: KeyboardEvent, anchor: HTMLElement | null) {
@@ -171,9 +175,13 @@ function Replies({ session, conversation }: SessionPartProps) {
 	const shortcuts = view?.reactions.some((item) => item.shortcut);
 	useEffect(() => {
 		if (!send || !view?.reactions.length) return;
-		const replies = new Map<number, Reply | null>();
-		for (const reply of view.replies)
-			replies.set(reply.timestamp, replies.has(reply.timestamp) ? null : reply);
+		const byKey = new Map<string, Reply | null>();
+		const byTime = new Map<number, Reply | null>();
+		for (const reply of view.replies) {
+			const key = `a:${reply.timestamp}`;
+			byKey.set(key, byKey.has(key) ? null : reply);
+			byTime.set(reply.timestamp, byTime.has(reply.timestamp) ? null : reply);
+		}
 		function toggle(replyId: string | undefined, reaction: string) {
 			if (!send || pending) return;
 			void run(async (ctx) => {
@@ -182,9 +190,10 @@ function Replies({ session, conversation }: SessionPartProps) {
 					throw new Error(t("failed"));
 			});
 		}
-		const source = {
+		const source: Source = {
 			area,
-			replies,
+			byKey,
+			byTime,
 			reactions: view.reactions,
 			toggle,
 			pending,
@@ -215,31 +224,20 @@ function Replies({ session, conversation }: SessionPartProps) {
 	);
 }
 
-function WithReactions(props: AnswerFootProps) {
-	return (
-		<props.BuiltIn
-			{...props}
-			quoteButton={
-				<>
-					{props.quoteButton}
-					<ReactionAction answer={props.answer} time={props.time} />
-				</>
-			}
-		/>
-	);
-}
-
 const EMOJI = new RegExp("^\\p{RGI_Emoji}$", "v");
 
-function ReplyAction(props: ActionProps) {
+function ReplyAction(props: AnswerFootProps) {
 	const area = useSessionSide()?.area;
 	const time = props.time ? Date.parse(props.time.dateTime) : NaN;
-	const source = useSyncExternalStore(subscribe, () => sourceFor(area, time));
-	const reply = source?.replies.get(time);
+	const matched = useSyncExternalStore(subscribe, () =>
+		matchFor(area, props.answer.key, time),
+	);
 	// Nothing said, only a reaction. The styles tuck it under the message it answers.
-	if (EMOJI.test(props.answer?.markdown.trim() ?? ""))
+	if (EMOJI.test(props.answer.markdown.trim()))
 		return <span className={styles["onlyEmoji"]} hidden />;
-	return source && reply ? <Picker source={source} reply={reply} /> : null;
+	return matched ? (
+		<Picker source={matched.source} reply={matched.reply} />
+	) : null;
 }
 
 function Picker({ source, reply }: { source: Source; reply: Reply }) {

@@ -38,6 +38,8 @@ export type SwarmRecord = {
 	members: Record<string, SwarmMemberRecord>;
 	/** Absent in swarms started before agents could ask the user. */
 	needs?: SwarmNeed[];
+	/** Monotonic high-water mark so resolved need IDs are never reused. */
+	nextNeedId?: number;
 };
 
 /** Session-scoped swarm store, one swarm per board. */
@@ -131,21 +133,40 @@ export async function startSwarmInTx(
 			},
 		},
 		needs: [],
+		nextNeedId: 0,
 	};
 	return store.swarms[input.boardId]!;
 }
 
-/** Stops the active swarm for `boardId`. */
+/** Allocates a strictly monotonic need ID for `swarm`, preserving compatibility with older docs. */
+export function allocateNeedId(swarm: SwarmRecord): string {
+	const highest = Math.max(
+		swarm.nextNeedId ?? 0,
+		...(swarm.needs ?? []).map((need) => {
+			const parsed = Number(need.id);
+			return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+		}),
+	);
+	const next = highest + 1;
+	swarm.nextNeedId = next;
+	return String(next);
+}
+
+/** Stops the active swarm for `boardId` and returns open Inbox request IDs to withdraw. */
 export async function stopSwarmInTx(
 	tx: Tx,
 	boardId: string,
 	now: () => number = Date.now,
-): Promise<boolean> {
+): Promise<{ stopped: boolean; openRequests: string[] }> {
 	const swarm = (await tx.doc(SwarmDoc)).swarms[boardId];
-	if (!swarm?.active) return false;
+	if (!swarm?.active) return { stopped: false, openRequests: [] };
+	const openRequests = (swarm.needs ?? [])
+		.map((need) => need.request)
+		.filter((request): request is string => Boolean(request));
 	swarm.active = false;
 	swarm.endedAt = now();
-	return true;
+	swarm.needs = [];
+	return { stopped: true, openRequests };
 }
 
 /** Adds `id` to the swarm when it is one of the session's named agents. */
