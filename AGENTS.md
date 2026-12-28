@@ -28,6 +28,8 @@ Outside PRs target `dev` and follow `CONTRIBUTING.md`. Before touching one, read
 
 Use `.worktrees/<task>` for worktrees, never temporary storage.
 
+After every push, the PR owner checks open review threads against the remote head and resolves verified fixes without waiting for a reminder. Explain decisions in the thread, link duplicates to the original, and leave incomplete work open. Read back the unresolved list.
+
 One conversation owns follow-up. On PR creation or push, only the owner starts or confirms `github_watch` for the PR and separately for relevant Actions runs. Other agents report back without subscribing. After merge, watch Release when triggered. Read failures with `gh` and act on them. Don't poll. When done or after confirming handoff, cancel each remaining watch by URL.
 
 Amend latest unpublished commit ONLY tiny immediate behaviour-preserving fix; behaviour/approach changes or later fixes→new commit.
