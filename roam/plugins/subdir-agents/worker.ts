@@ -35,6 +35,22 @@ const ScopesDoc = defineDoc<{ environments: Revisions }>({
 type Context = Parameters<ExecutionEnv["joinPath"]>[1];
 type Guidance = { path: string; text: string; alreadyRead?: boolean };
 
+// Matches pi.prompt.agents-files precedence: first readable file per directory wins.
+const GUIDANCE_FILES = [
+	"AGENTS.override.md",
+	"AGENTS.md",
+	"AGENTS.MD",
+	"CLAUDE.md",
+	"CLAUDE.MD",
+] as const;
+
+function isGuidancePath(path: string) {
+	const name = path.split(/[\\/]/).at(-1);
+	return (
+		name !== undefined && (GUIDANCE_FILES as readonly string[]).includes(name)
+	);
+}
+
 // Nested results belong to the calling program, not the model. Carry guidance
 // up the task tree without changing what a cell reads from its tools.
 const NestedGuidance = defineDoc<{ files: Guidance[] }>({
@@ -90,7 +106,7 @@ async function discover(
 		if (
 			readText !== undefined &&
 			real.ok &&
-			[target, real.value].some((path) => /(?:^|[\\/])AGENTS\.md$/.test(path))
+			[target, real.value].some(isGuidancePath)
 		) {
 			readPath = real.value;
 		}
@@ -119,19 +135,25 @@ async function discover(
 		);
 	}
 	for (const dir of dirs) {
-		const path = await env.joinPath([dir, "AGENTS.md"], context);
-		if (!path.ok) continue;
-		const real = await env.canonicalPath(path.value, context);
-		if (!real.ok) continue;
-		const info = await env.fileInfo(real.value, context);
-		if (!info.ok || info.value.kind !== "file") continue;
-		const file = await env.readTextFile(real.value, context);
-		if (file.ok && file.value.trim())
-			files.push({
-				path: real.value,
-				text: file.value.trim(),
-				alreadyRead: real.value === readPath && file.value === readText,
-			});
+		for (const name of GUIDANCE_FILES) {
+			const path = await env.joinPath([dir, name], context);
+			if (!path.ok) continue;
+			const real = await env.canonicalPath(path.value, context);
+			if (!real.ok) continue;
+			const info = await env.fileInfo(real.value, context);
+			if (!info.ok || info.value.kind !== "file") continue;
+			const file = await env.readTextFile(real.value, context);
+			if (!file.ok) continue;
+			const text = file.value.trim();
+			if (text)
+				files.push({
+					path: real.value,
+					text,
+					alreadyRead: real.value === readPath && file.value === readText,
+				});
+			// Stop at the first readable guidance file so an empty override silences fallbacks.
+			break;
+		}
 	}
 	return files;
 }
