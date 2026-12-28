@@ -14,6 +14,16 @@ Use `howaboua__ask__settings__status` (read-only) to inspect the active Ask conf
 
 When `enabled` is true, call `howaboua__ask__settings__ask` (pass `{}` for compact usage). Subagent questions can also be supervised from the main conversation while human decisions remain in Inbox.
 
+- Use **Ask** for blocking decisions, multi-question `/grill` or `/fold` flows, and Inbox handoffs that require a human answer before continuing.
+- Use an interactive **Card** (when available) for non-blocking visual exploration, tables, calculators, or live forms in chat.
+
+## `/grill` plan workflow
+
+During `/grill`, the agent researches between rounds and maintains a concise plan (goal, agreed decisions, tradeoffs, user reasoning, open questions, next steps):
+
+- When Markdown Documents (`pi__markdown_documents__document__make`, `write`, `edit`) are available in the session, the plan is created/updated as a native Roam Document and opened beside chat via `pi__things__workspace__open` for inline comments on desktop and phone.
+- When Markdown Documents are not available, `/grill` falls back to saving `docs/<short-name>.md`.
+
 ## Requesting settings overrides
 
 `Ask` (`howaboua.ask.settings`) is an overriding configuration Thing. When Ask or a slash command is turned off for the current place, request an override through Roam's native Make flow:

@@ -45,7 +45,7 @@ import { ASK_DESCRIPTION, ASK_USAGE } from "./shared/tool-copy.ts";
 
 const instructions = {
 	grill:
-		"/grill: investigate first. Ask only for decisions the user must make. Use the Ask tool in Inbox repeatedly until dismissed, researching between rounds as needed. After each round save a usable plan, not a transcript, to docs/<short-name>.md: goal, agreed decisions, tradeoffs, user reasoning, open questions, next steps. On dismissal summarize agreement + link plan by path. MUST NOT implement without explicit approval.",
+		"/grill: investigate first. Ask only for decisions the user must make. Use the Ask tool in Inbox repeatedly until dismissed, researching between rounds as needed. After each round save a usable plan, not a transcript (goal, agreed decisions, tradeoffs, user reasoning, open questions, next steps): when Markdown Documents (pi__markdown_documents__document__make, write, edit) are available in this session, create or update a native Roam Document and open it beside chat via pi__things__workspace__open for inline comments; otherwise fall back to docs/<short-name>.md. On dismissal summarize agreement and link the plan. MUST NOT implement without explicit approval.",
 	fold: "/fold: present supplied material or latest long report/list only in one call to the Ask tool in Inbox. One prompt per independent decision; group coupled points. Explanations are context, not decisions. Short titles; preserve concrete evidence, consequences and recommendations in the body. Natural choices (findings default: Fix, Defer, Reject). After responses summarize dispositions briefly; act only within existing authorization.",
 };
 
@@ -168,7 +168,7 @@ export default defineFacet((host, _self) => {
 
 			const askTool = defineTool({
 				name: agentTool(AskSettingsKind.name, "ask"),
-				description: `${ASK_DESCRIPTION} via Inbox. Subagent questions also reach main. {} for usage`,
+				description: `${ASK_DESCRIPTION} via Inbox. Use Ask for blocking decisions, /grill or /fold, and Inbox handoffs; use an interactive Card (when available) for non-blocking visual exploration, tables, calculators, or live forms in chat. Subagent questions also reach main. {} for usage`,
 				parameters: askParameters,
 				structuredOutputSchema: unknown(),
 				executionMode: "sequential",
@@ -177,6 +177,7 @@ export default defineFacet((host, _self) => {
 					if (!Object.keys(args).length)
 						return answered(
 							ASK_USAGE +
+								"\nUse Ask for blocking decisions, /grill or /fold, and Inbox handoffs; use an interactive Card (when available) for non-blocking visual or live forms in chat." +
 								"\nMain only: {pending:true} or {reply:{id,responses:[{selections,other?,comment?}]}}. Prompt order, exact labels. Leave human decisions in Inbox",
 						);
 					if (args.pending !== undefined || args.reply)

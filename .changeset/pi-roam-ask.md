@@ -5,6 +5,7 @@
 **FEATURES**
 
 - Agents can inspect active Ask settings (`enabled`, `/grill`, `/fold`) and propose changes through Roam’s prefilled Make request form.
+- `/grill` now saves and opens its plan as a Roam Document when available so you can comment inline, falling back to `docs/<short-name>.md` otherwise.
 
 **CHANGES**
 
