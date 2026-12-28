@@ -71,6 +71,35 @@ async function canCallerKeyReadWorkspace(
 	}
 }
 
+const MAX_ANCESTOR_HOPS = 16;
+
+export async function isWorkspaceDescendant(
+	child: WorkspaceId,
+	ancestor: WorkspaceId,
+	runtime: ServerRuntime,
+	ctx: RoamContext,
+): Promise<boolean> {
+	if (child === ancestor) return true;
+	try {
+		return await runtime.host.root(async (root) => {
+			let current: WorkspaceId | null = child;
+			const visited = new Set<string>();
+			for (let hop = 0; hop < MAX_ANCESTOR_HOPS && current; hop += 1) {
+				if (current === ancestor) return true;
+				if (visited.has(current)) return false;
+				visited.add(current);
+				const step: WorkspaceId = current;
+				const ws = await root.get(Workspace, { workspace: step });
+				const info = await until(ws.info, () => true, root);
+				current = info.parent;
+			}
+			return false;
+		}, ctx);
+	} catch {
+		return false;
+	}
+}
+
 export async function canActorReadWorkspace(
 	actor: Pick<Actor, "kind" | "person" | "session">,
 	workspace: WorkspaceId | null,
@@ -95,7 +124,9 @@ export async function canActorReadWorkspace(
 		);
 	}
 	if ((actor.kind === "bot" || actor.kind === "session") && actor.session) {
-		if (workspaceOfSession(actor.session) === workspace) return true;
+		const home = workspaceOfSession(actor.session);
+		if (home === workspace) return true;
+		if (await isWorkspaceDescendant(home, workspace, runtime, ctx)) return true;
 		return canCallerKeyReadWorkspace(
 			sessionKey(actor.session),
 			workspace,
@@ -216,17 +247,40 @@ export class AccessChecker {
 		}
 		const hit = this.workspaceCache.get(workspace);
 		if (hit) return hit;
-		const key =
+		const work =
 			this.caller.kind === "person"
-				? personKey(this.caller.person)
-				: sessionKey(this.caller.session);
-		const work = canCallerKeyReadWorkspace(
-			key,
-			workspace,
-			this.runtime,
-			this.ctx,
-			this.propagateErrors,
-		);
+				? canCallerKeyReadWorkspace(
+						personKey(this.caller.person),
+						workspace,
+						this.runtime,
+						this.ctx,
+						this.propagateErrors,
+					)
+				: (async () => {
+						const session = (
+							this.caller as {
+								readonly kind: "session";
+								readonly session: SessionId;
+							}
+						).session;
+						if (
+							await isWorkspaceDescendant(
+								workspaceOfSession(session),
+								workspace,
+								this.runtime,
+								this.ctx,
+							)
+						) {
+							return true;
+						}
+						return canCallerKeyReadWorkspace(
+							sessionKey(session),
+							workspace,
+							this.runtime,
+							this.ctx,
+							this.propagateErrors,
+						);
+					})();
 		this.workspaceCache.set(workspace, work);
 		return work;
 	}

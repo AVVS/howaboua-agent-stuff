@@ -139,6 +139,15 @@ export default defineFacet((host, self) => {
 					await actor(ctx);
 					return requireService().actors(caller, viewerId, args, ctx);
 				},
+				mentionGroups: async ({ workspace }, ctx) => {
+					await actor(ctx);
+					return requireService().mentionGroups(
+						caller,
+						viewerId,
+						workspace ?? null,
+						ctx,
+					);
+				},
 				profile: async ({ actorId }, ctx) =>
 					requireService().profile(caller, viewerId, actorId, ctx),
 				updateProfile: async (args, ctx) =>

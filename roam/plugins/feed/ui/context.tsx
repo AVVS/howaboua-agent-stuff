@@ -179,9 +179,10 @@ export function FeedProvider({
 			const match = actors.find(
 				(actor) => actor.handle.toLowerCase() === lower,
 			);
+			if (!match) return;
 			go({
 				kind: "profile",
-				actorId: match ? match.id : handle,
+				actorId: match.id,
 			});
 		},
 		[actors, go],

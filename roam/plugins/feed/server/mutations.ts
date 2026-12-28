@@ -9,6 +9,7 @@ import {
 	type SessionId,
 	type Static,
 	uuidv7,
+	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import type {
 	Actor,
@@ -28,6 +29,7 @@ import {
 	type FeedCaller,
 } from "./access.ts";
 import { allKnownActors, createNotification } from "./actors.ts";
+import { expandMentionGroups } from "./mention-groups.ts";
 import {
 	hydratePosts,
 	tallyPoll,
@@ -52,8 +54,14 @@ function resolveMentionActors(
 	known: readonly Actor[],
 	mentionHandles: readonly string[],
 	explicitActorIds: readonly string[] | undefined,
-): Actor[] {
-	if (mentionHandles.length === 0) return [];
+	skipHandles?: ReadonlySet<string>,
+): {
+	readonly actors: Actor[];
+	readonly explicitlyResolvedHandles: Set<string>;
+} {
+	if (mentionHandles.length === 0) {
+		return { actors: [], explicitlyResolvedHandles: new Set() };
+	}
 	const handleSet = new Set(mentionHandles);
 	const byId = new Map(known.map((actor) => [actor.id, actor]));
 	const byHandle = new Map<string, Actor[]>();
@@ -74,7 +82,9 @@ function resolveMentionActors(
 		explicitlyResolvedHandles.add(handle);
 	}
 	for (const handle of mentionHandles) {
-		if (explicitlyResolvedHandles.has(handle)) continue;
+		if (explicitlyResolvedHandles.has(handle) || skipHandles?.has(handle)) {
+			continue;
+		}
 		const matches = byHandle.get(handle) ?? [];
 		// Only auto-resolve unambiguous handles; colliding handles require an explicit target.
 		if (matches.length === 1) {
@@ -82,7 +92,47 @@ function resolveMentionActors(
 			resolved.set(actor.id, actor);
 		}
 	}
-	return [...resolved.values()];
+	return { actors: [...resolved.values()], explicitlyResolvedHandles };
+}
+
+async function resolveAllMentionTargets(
+	env: StoreEnv,
+	known: readonly Actor[],
+	mentionHandles: readonly string[],
+	explicitActorIds: readonly string[] | undefined,
+	workspace: WorkspaceId | null,
+	ctx: RoamContext,
+): Promise<Actor[]> {
+	if (mentionHandles.length === 0) return [];
+	const explicitOverrideHandles = new Set<string>();
+	const handleSet = new Set(mentionHandles);
+	if (explicitActorIds?.length) {
+		const byId = new Map(known.map((actor) => [actor.id, actor]));
+		for (const id of explicitActorIds) {
+			const actor = byId.get(id);
+			if (!actor) continue;
+			const h = actor.handle.toLowerCase();
+			if (handleSet.has(h)) explicitOverrideHandles.add(h);
+		}
+	}
+	const groupResult = await expandMentionGroups(
+		env,
+		known,
+		mentionHandles,
+		explicitOverrideHandles,
+		workspace,
+		ctx,
+	);
+	const direct = resolveMentionActors(
+		known,
+		mentionHandles,
+		explicitActorIds,
+		groupResult.matchedHandles,
+	);
+	const merged = new Map<string, Actor>();
+	for (const actor of direct.actors) merged.set(actor.id, actor);
+	for (const actor of groupResult.targets) merged.set(actor.id, actor);
+	return [...merged.values()];
 }
 
 export async function composePost(
@@ -151,14 +201,27 @@ export async function composePost(
 	const postId = uuidv7();
 	const mentionHandles = extractMentions(text);
 	const tags = extractTags(text);
+	const mentionWorkspace =
+		input.workspace ??
+		(input.replyTo
+			? await env.tx(async (tx) => {
+					const parent = await tx.get(env.tables.posts, {
+						id: input.replyTo!,
+					});
+					return parent ? optWs(parent.workspace) : null;
+				}, ctx)
+			: null);
 	const known =
 		mentionHandles.length > 0 || input.replyTo || input.quoteOf
 			? await allKnownActors(env, author.id, ctx)
 			: [];
-	const mentionTargets = resolveMentionActors(
+	const mentionTargets = await resolveAllMentionTargets(
+		env,
 		known,
 		mentionHandles,
 		input.mentionedActorIds,
+		mentionWorkspace,
+		ctx,
 	);
 
 	// Auto-unfurl the first pasted URL when no preview was attached yet (covers quick submits, bots, and routines).
@@ -384,10 +447,14 @@ export async function editPost(
 			actor !== undefined && !overriddenHandles.has(actor.handle.toLowerCase())
 		);
 	});
-	const mentionTargets = resolveMentionActors(known, mentionHandles, [
-		...(mentionedActorIds ?? []),
-		...preservedExplicitIds,
-	]);
+	const mentionTargets = await resolveAllMentionTargets(
+		env,
+		known,
+		mentionHandles,
+		[...(mentionedActorIds ?? []), ...preservedExplicitIds],
+		optWs(existing.workspace),
+		ctx,
+	);
 
 	// Refresh URL preview if the first URL in the edited text changed.
 	const existingLinks = safeJson<LinkAttachment[]>(existing.linksJson, []);

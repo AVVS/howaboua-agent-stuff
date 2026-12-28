@@ -26,9 +26,11 @@ import {
 	MAX_MEDIA_PER_POST,
 	MAX_POST_TEXT,
 	type MediaRef,
+	type MentionGroup,
 	type PollSpec,
 	type Post,
 } from "../contract.ts";
+import { RESERVED_MENTION_GROUP_HANDLES } from "../mention-groups.ts";
 import { messages } from "../messages.ts";
 import { ActorAvatar } from "./avatar.tsx";
 import { useFeed } from "./context.tsx";
@@ -123,6 +125,9 @@ export function Composer({
 	const [pickedMentions, setPickedMentions] = useState<
 		readonly { readonly handle: string; readonly actorId: string }[]
 	>([]);
+	const [mentionGroups, setMentionGroups] = useState<readonly MentionGroup[]>(
+		[],
+	);
 	const [dragging, setDragging] = useState(false);
 	const [expanded, setExpanded] = useState(!compact);
 	const [linkPreview, setLinkPreview] = useState<{
@@ -167,10 +172,19 @@ export function Composer({
 		[directory.actors, meActorId, personName],
 	);
 
-	const knownHandles = useMemo(
-		() => new Set(directory.actors.map((actor) => actor.handle.toLowerCase())),
-		[directory.actors],
-	);
+	const effectiveWorkspace =
+		replyTo?.workspace ?? (scopeGlobal ? null : workspace);
+
+	const knownHandles = useMemo(() => {
+		const handles = new Set<string>(RESERVED_MENTION_GROUP_HANDLES);
+		for (const actor of directory.actors) {
+			handles.add(actor.handle.toLowerCase());
+		}
+		for (const group of mentionGroups) {
+			handles.add(group.handle.toLowerCase());
+		}
+		return handles;
+	}, [directory.actors, mentionGroups]);
 
 	const mention = useMemo(() => findMentionQuery(text, caret), [text, caret]);
 	const mentionDismissed =
@@ -180,11 +194,37 @@ export function Composer({
 	useEffect(() => {
 		if (mentionOpen) reloadDirectory();
 	}, [mentionOpen, reloadDirectory]);
+	useEffect(() => {
+		let cancelled = false;
+		void runUnfurl(async (ctx) => {
+			const groups = await api.mentionGroups(
+				effectiveWorkspace ? { workspace: effectiveWorkspace } : {},
+				ctx,
+			);
+			if (!cancelled) setMentionGroups(groups);
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [api, effectiveWorkspace, mentionOpen, runUnfurl]);
 
-	const mentionSuggestions = useMemo(() => {
+	type MentionSuggestion =
+		| { readonly kind: "actor"; readonly actor: Actor }
+		| { readonly kind: "group"; readonly group: MentionGroup };
+
+	const mentionSuggestions = useMemo<readonly MentionSuggestion[]>(() => {
 		if (!mention || mentionDismissed) return [];
 		const q = mention.query.toLowerCase();
-		return directory.actors
+		const matchingGroups: MentionSuggestion[] = mentionGroups
+			.filter(
+				(group) =>
+					!q ||
+					group.handle.toLowerCase().includes(q) ||
+					group.name.toLowerCase().includes(q) ||
+					group.description.toLowerCase().includes(q),
+			)
+			.map((group) => ({ kind: "group", group }));
+		const matchingActors: MentionSuggestion[] = directory.actors
 			.filter(
 				(actor) =>
 					!q ||
@@ -195,13 +235,18 @@ export function Composer({
 				const aMe = a.id === meActorId ? 1 : 0;
 				const bMe = b.id === meActorId ? 1 : 0;
 				return aMe - bMe;
-			});
-	}, [directory.actors, meActorId, mention, mentionDismissed]);
+			})
+			.map((actor) => ({ kind: "actor", actor }));
+		return q
+			? [...matchingGroups, ...matchingActors]
+			: [...matchingActors, ...matchingGroups];
+	}, [directory.actors, meActorId, mention, mentionDismissed, mentionGroups]);
 
 	const collidingMentionHandles = useMemo(() => {
 		const counts = new Map<string, number>();
-		for (const actor of mentionSuggestions) {
-			const h = actor.handle.toLowerCase();
+		for (const item of mentionSuggestions) {
+			if (item.kind !== "actor") continue;
+			const h = item.actor.handle.toLowerCase();
 			counts.set(h, (counts.get(h) ?? 0) + 1);
 		}
 		return new Set(
@@ -214,28 +259,37 @@ export function Composer({
 			? Math.min(mentionIndex, mentionSuggestions.length - 1)
 			: 0;
 
-	const insertMention = (actor: Actor) => {
+	const insertMention = (item: MentionSuggestion) => {
 		if (!mention) return;
-		const handle = actor.handle;
+		const handle =
+			item.kind === "actor" ? item.actor.handle : item.group.handle;
 		const handleLower = handle.toLowerCase();
 		const beforeMention = `${text.slice(0, mention.start)}${text.slice(caret)}`;
 		const alreadyPresent =
 			extractMentionHandles(beforeMention).has(handleLower);
 		const next = `${text.slice(0, mention.start)}@${handle} ${text.slice(caret)}`;
 		setText(next);
-		setPickedMentions((prev) => {
-			const base = alreadyPresent
-				? prev
-				: prev.filter((item) => item.handle !== handleLower);
-			if (
-				base.some(
-					(item) => item.handle === handleLower && item.actorId === actor.id,
-				)
-			) {
-				return base;
-			}
-			return [...base, { handle: handleLower, actorId: actor.id }];
-		});
+		if (item.kind === "actor") {
+			const actorId = item.actor.id;
+			setPickedMentions((prev) => {
+				const base = alreadyPresent
+					? prev
+					: prev.filter((entry) => entry.handle !== handleLower);
+				if (
+					base.some(
+						(entry) =>
+							entry.handle === handleLower && entry.actorId === actorId,
+					)
+				) {
+					return base;
+				}
+				return [...base, { handle: handleLower, actorId }];
+			});
+		} else {
+			setPickedMentions((prev) =>
+				prev.filter((entry) => entry.handle !== handleLower),
+			);
+		}
 		const nextCaret = mention.start + handle.length + 2;
 		setCaret(nextCaret);
 		setMentionIndex(0);
@@ -605,26 +659,58 @@ export function Composer({
 
 						{mentionSuggestions.length > 0 ? (
 							<div className={styles["mentionPopover"]}>
-								{mentionSuggestions.map((actor, idx) => (
-									<button
-										className={styles["mentionItem"]}
-										data-active={idx === activeMentionIndex || undefined}
-										key={actor.id}
-										onClick={() => insertMention(actor)}
-										onMouseDown={(event) => event.preventDefault()}
-										onMouseEnter={() => setMentionIndex(idx)}
-										type="button"
-									>
-										<ActorAvatar actor={actor} size={24} />
-										<span className={styles["mentionName"]}>{actor.name}</span>
-										<span className={styles["mentionHandle"]}>
-											@{actor.handle}
-											{collidingMentionHandles.has(actor.handle.toLowerCase())
-												? ` · ${actor.kind}`
-												: ""}
-										</span>
-									</button>
-								))}
+								{mentionSuggestions.map((item, idx) =>
+									item.kind === "actor" ? (
+										<button
+											className={styles["mentionItem"]}
+											data-active={idx === activeMentionIndex || undefined}
+											key={item.actor.id}
+											onClick={() => insertMention(item)}
+											onMouseDown={(event) => event.preventDefault()}
+											onMouseEnter={() => setMentionIndex(idx)}
+											type="button"
+										>
+											<ActorAvatar actor={item.actor} size={24} />
+											<span className={styles["mentionName"]}>
+												{item.actor.name}
+											</span>
+											<span className={styles["mentionHandle"]}>
+												@{item.actor.handle}
+												{collidingMentionHandles.has(
+													item.actor.handle.toLowerCase(),
+												)
+													? ` · ${item.actor.kind}`
+													: ""}
+											</span>
+										</button>
+									) : (
+										<button
+											className={styles["mentionItem"]}
+											data-active={idx === activeMentionIndex || undefined}
+											key={item.group.id}
+											onClick={() => insertMention(item)}
+											onMouseDown={(event) => event.preventDefault()}
+											onMouseEnter={() => setMentionIndex(idx)}
+											type="button"
+										>
+											<span
+												aria-hidden="true"
+												className={styles["mentionGroupBadge"]}
+											>
+												@
+											</span>
+											<span className={styles["mentionName"]}>
+												{item.group.name}
+											</span>
+											<span className={styles["mentionHandle"]}>
+												@{item.group.handle}
+											</span>
+											<span className={styles["mentionMeta"]}>
+												{item.group.count}
+											</span>
+										</button>
+									),
+								)}
 							</div>
 						) : null}
 					</div>

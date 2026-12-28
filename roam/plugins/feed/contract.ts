@@ -143,6 +143,17 @@ export const Actor = obj({
 });
 export type Actor = Static<typeof Actor>;
 
+export const MentionGroupKind = oneOf("builtin", "role", "group");
+export const MentionGroup = obj({
+	id: str(),
+	handle: str(),
+	name: str(),
+	kind: MentionGroupKind,
+	description: str(),
+	count: int({ min: 0 }),
+});
+export type MentionGroup = Static<typeof MentionGroup>;
+
 export const MediaRef = obj({
 	id: str({ min: 1, max: 128 }),
 	mime: str({ min: 1, max: 128 }),
@@ -379,7 +390,7 @@ export const UploadMediaInput = obj({
 export type UploadMediaInput = Static<typeof UploadMediaInput>;
 
 export const FeedApi = feedPlugin.remote("api", {
-	version: 2,
+	version: 3,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId, name: str() }),
@@ -454,6 +465,12 @@ export const FeedApi = feedPlugin.remote("api", {
 				active: arr(Actor),
 				trending: arr(TrendingTag),
 			}),
+		),
+		mentionGroups: method(
+			obj({
+				workspace: opt(WorkspaceId),
+			}),
+			arr(MentionGroup),
 		),
 		profile: method(
 			obj({ actorId: str({ min: 1 }) }),

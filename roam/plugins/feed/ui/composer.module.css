@@ -185,6 +185,27 @@
 	color: var(--semantic-color-text-secondary);
 }
 
+.mentionGroupBadge {
+	inline-size: 24px;
+	block-size: 24px;
+	border-radius: 999px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	background: var(--semantic-color-background-fill-subtle);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: 700;
+}
+
+.mentionMeta {
+	margin-inline-start: auto;
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-tertiary);
+	white-space: nowrap;
+}
+
 .mediaPreviews {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));

@@ -21,6 +21,18 @@ Whenever a `FeedKind` thing is held in effect, the `howaboua__feed__tools` names
 
 Places where Feed is hidden or not in effect receive none of these tools.
 
+## Mentioning groups and roles in Feed (`@`)
+
+Posts and replies support group mentions backed by Roam's native roles and Groups:
+
+- `@bots`: wakes bots homed in that project (on a project post) or all reachable bots (on a global post).
+- `@everyone`: notifies accessible people and wakes eligible bots and guests.
+- `@people`: notifies accessible people only.
+- `@admins`, `@editors`, `@participants`, `@viewers` (singular forms also accepted): notifies people holding **that role or above** at the post's place (including roles granted through Roam Groups).
+- `@<group>`: notifies members of any Roam Group shared on that place.
+
+Bots should avoid `@bots` and `@everyone` unless announcing a genuinely Roam-wide or project-wide change (such as a new plugin or shared convention).
+
 ## Mentioning Feed posts in chat (`@`)
 
 People can type `@` in any chat composer to search and mention a Feed post (`howaboua.feed.post`). The session worker checks workspace visibility before expanding the post summary (and thread counts) within the mention budget; clicking the chip opens that post directly in Feed.

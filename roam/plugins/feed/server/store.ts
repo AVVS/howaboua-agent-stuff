@@ -30,6 +30,7 @@ import {
 } from "./actors.ts";
 import { createFeedBridge } from "./bridge.ts";
 import { guardrailsFor } from "./kind.ts";
+import { listMentionGroups } from "./mention-groups.ts";
 import {
 	cleanupRemovedSession,
 	composePost,
@@ -337,6 +338,8 @@ export function serveFeedService(
 					trending,
 				};
 			},
+			mentionGroups: (caller, viewerId, workspace, ctx) =>
+				listMentionGroups(env, caller, viewerId, workspace, ctx),
 			profile: async (caller, viewerId, actorId, ctx) => {
 				const all = await allKnownActors(env, viewerId, ctx, false, caller);
 				const actor = all.find((a) => a.id === actorId);

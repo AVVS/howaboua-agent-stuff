@@ -5,6 +5,7 @@ import {
 } from "@earendil-works/elanor-markdown/react";
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useMemo, useState } from "react";
+import { isReservedMentionGroupHandle } from "../mention-groups.ts";
 import { useFeed } from "./context.tsx";
 import {
 	linkifyFeedText,
@@ -37,6 +38,9 @@ export function PostBody({
 						const handle = decodeURIComponent(
 							target.raw.slice(MENTION_SCHEME.length),
 						);
+						if (isReservedMentionGroupHandle(handle)) {
+							return <span className={styles["inlineToken"]}>{children}</span>;
+						}
 						return (
 							<button
 								className={styles["inlineToken"]}

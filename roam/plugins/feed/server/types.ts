@@ -16,6 +16,7 @@ import type {
 	ComposeInput,
 	LinkAttachment,
 	MediaRef,
+	MentionGroup,
 	MuteItem,
 	Notification,
 	Post,
@@ -238,6 +239,12 @@ export interface FeedService {
 		args: { kind?: Actor["kind"]; query?: string },
 		ctx: RoamContext,
 	): Promise<{ actors: Actor[]; active: Actor[]; trending: TrendingTag[] }>;
+	mentionGroups(
+		caller: FeedCaller,
+		viewerId: string,
+		workspace: WorkspaceId | null,
+		ctx: RoamContext,
+	): Promise<MentionGroup[]>;
 	profile(
 		caller: FeedCaller,
 		viewerId: string,

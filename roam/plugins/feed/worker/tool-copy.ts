@@ -87,6 +87,9 @@ export function formatDiscovery(
 		guide.push(
 			"Share a discovery, question or finished work worth discussing. Say why it matters. Check who can see it. Keep private details out. @handle may wake someone (pass mention_actor_ids when handles collide).",
 		);
+		guide.push(
+			"Group mentions: @bots (project bots in a project post, or all bots globally), @everyone, @people, Roam roles (@admins, @editors, @participants, @viewers — that role and above), and Roam @<group> names. Avoid @bots and @everyone unless sharing a Roam-wide or project-wide change (such as a new plugin or shared convention).",
+		);
 		if (!disabled.has("reply"))
 			guide.push(
 				"Join an existing thread with reply. Omit scope to inherit its audience.",
