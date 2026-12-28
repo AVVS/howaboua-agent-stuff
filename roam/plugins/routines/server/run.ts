@@ -6,7 +6,6 @@ import { type Outcome, type Routine, Runner } from "../contract.ts";
 import type { FeedBridgeService } from "../feed.ts";
 import type { RoamContext } from "../plugin.ts";
 import { failed } from "../tool-copy.ts";
-import type { PendingFeed } from "./rows.ts";
 
 const MAX_REPORTS = 3;
 
@@ -17,10 +16,8 @@ export function runRoutine(
 	failures: number,
 	runtime: ServerRuntime,
 	ctx: RoamContext,
-	savePending: (delivery: PendingFeed) => Promise<boolean>,
 	getFeedBridge?: () => FeedBridgeService | undefined,
-	pendingFeed?: PendingFeed,
-): Promise<Outcome | "gone" | "superseded"> {
+): Promise<Outcome | "gone"> {
 	return runtime.host.root(async (root) => {
 		const { session, name } = routine;
 		const things = await root.get(Things, {});
@@ -31,26 +28,15 @@ export function runRoutine(
 		);
 		if (!state) return "gone";
 		if (state.archived)
-			return {
-				ending: "quiet",
-				text: "Skipped: the session is archived",
-			};
-		const request = pendingFeed?.request ?? `routine:${routine.id}:${slot}`;
-		const outcome =
-			pendingFeed?.outcome ?? (await attempt(routine, request, root));
-		let result = outcome;
+			return { ending: "quiet", text: "Skipped: the session is archived" };
+		const request = `routine:${routine.id}:${slot}`;
+		const outcome = await attempt(routine, request, root);
 		const feedText =
 			outcome.feedText ??
 			(routine.feed && outcome.ending === "post" && outcome.postTo !== "chat"
 				? outcome.text
 				: undefined);
 		if (feedText) {
-			if (
-				outcome.feedText &&
-				!pendingFeed &&
-				!(await savePending({ request, outcome }))
-			)
-				return "superseded";
 			try {
 				const bridge = getFeedBridge?.();
 				if (!bridge && outcome.feedText) throw new Error("Feed is unavailable");
@@ -87,32 +73,38 @@ export function runRoutine(
 			} catch (error) {
 				root.abortSignal?.throwIfAborted();
 				reportError(`routines: feed publish failed for ${name}`, error, root);
-				// A routine-level mirror is optional. The original already reached chat.
-				if (!outcome.feedText) return outcome;
-				result = {
-					ending: "failed",
-					text: "Could not publish to Feed",
-				};
+				// Only explicit posts need a notice. Mirrors already reached chat.
+				if (outcome.feedText) {
+					try {
+						const runner = await root.get(Runner, { session });
+						await runner.feedFailed(
+							{ name, request: `${request}:feed-failed` },
+							root,
+						);
+					} catch (noticeError) {
+						root.abortSignal?.throwIfAborted();
+						reportError(
+							`routines: feed notice failed for ${name}`,
+							noticeError,
+							root,
+						);
+					}
+				}
 			}
 		}
-		if (result.ending === "failed" && failures > 0) {
-			try {
-				const control = await root.get(SessionControl, { session });
-				await control.send(
-					{
-						text: failed(name, result.text),
-						author: author(name),
-						requestId: `${request}:failed`,
-						whenBusy: "followUp",
-					},
-					root,
-				);
-			} catch (error) {
-				root.abortSignal?.throwIfAborted();
-				reportError(`routines: failure notice failed for ${name}`, error, root);
-			}
+		if (outcome.ending === "failed" && failures > 0) {
+			const control = await root.get(SessionControl, { session });
+			await control.send(
+				{
+					text: failed(name, outcome.text),
+					author: author(name),
+					requestId: `${request}:failed`,
+					whenBusy: "followUp",
+				},
+				root,
+			);
 		}
-		return result;
+		return outcome;
 	}, ctx);
 }
 

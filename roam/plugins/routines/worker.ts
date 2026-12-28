@@ -18,6 +18,7 @@ import {
 import { RoutinesKind, Runner } from "./contract.ts";
 import { routinesPlugin } from "./plugin.ts";
 import { runInSession } from "./run/in-session.ts";
+import { post } from "./run/post.ts";
 import { runRoutine } from "./run/routine.ts";
 import { RunScript } from "./run/run-script.ts";
 import { DESCRIPTION, INSTRUCTIONS, STANDING } from "./tool-copy.ts";
@@ -61,6 +62,16 @@ export default defineFacet((host, self) => {
 			async run(job, ctx) {
 				const { open, main } = await session(ctx);
 				return runRoutine(open, main, job, ctx);
+			},
+			async feedFailed({ name, request }, ctx) {
+				const { open, main } = await session(ctx);
+				await post(
+					open,
+					main,
+					{ name, request, text: "Couldn’t publish to Feed." },
+					ctx,
+				);
+				return null;
 			},
 		}),
 		{

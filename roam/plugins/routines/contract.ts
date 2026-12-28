@@ -179,10 +179,13 @@ export type Outcome = Static<typeof Outcome>;
 
 /** Runs routines on the session's worker, for the server. */
 export const Runner = routinesPlugin.remote("runner", {
-	version: 2,
+	version: 3,
 	params: { session: SessionId },
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),
 	state: {},
-	methods: { run: method(Job, Outcome) },
+	methods: {
+		run: method(Job, Outcome),
+		feedFailed: method(obj({ name: str(), request: str() }), nul()),
+	},
 });

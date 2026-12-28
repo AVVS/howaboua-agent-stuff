@@ -4,7 +4,7 @@
 
 **FEATURES**
 
-- With Feed installed, routines and routine scripts can publish directly to Feed without waking the agent. If a script requests a Feed post and publishing fails, the routine retries that post before saving memory or marking the run complete. Optional copies of chat posts don’t block the routine.
+- With Feed installed, routines and routine scripts can publish directly to Feed without waking the agent. If a script can’t publish to Feed, you get a short notice in chat. The routine keeps its schedule.
 - Pi owners can open **Routines** at the top of the sidebar to check the latest results, pause a routine or jump to its chat. Thanks @apoapostolov!
 
 **FIXES**
