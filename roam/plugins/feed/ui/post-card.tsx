@@ -183,7 +183,7 @@ export function PostCard({
 		readonly value: boolean;
 	} | null>(null);
 	const [repostState, setRepostState] = useState<{
-		readonly id: string;
+		readonly base: Post;
 		readonly reposted: boolean;
 		readonly count: number;
 	} | null>(null);
@@ -193,10 +193,9 @@ export function PostCard({
 
 	const bookmarked =
 		bookmarkState?.id === targetId ? bookmarkState.value : post.bookmarked;
-	const reposted =
-		repostState?.id === targetId ? repostState.reposted : post.reposted;
-	const repostCount =
-		repostState?.id === targetId ? repostState.count : post.repostCount;
+	const currentRepost = repostState?.base === post ? repostState : null;
+	const reposted = currentRepost?.reposted ?? post.reposted;
+	const repostCount = currentRepost?.count ?? post.repostCount;
 	const deleted = deletedId === post.id || post.deleted;
 
 	const reaction = useReactionControls({
@@ -226,7 +225,7 @@ export function PostCard({
 		);
 		if (res.kind === "done") {
 			setRepostState({
-				id: targetId,
+				base: post,
 				reposted: res.value.reposted,
 				count: res.value.count,
 			});

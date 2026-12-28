@@ -28,16 +28,16 @@ import {
 	type FeedCaller,
 } from "./access.ts";
 import { allKnownActors, createNotification } from "./actors.ts";
-import { hydratePosts, tallyPoll, tallyReactions } from "./hydrate.ts";
+import {
+	hydratePosts,
+	tallyPoll,
+	tallyReactions,
+	tallyReposts,
+} from "./hydrate.ts";
 import { storeMediaFile } from "./media.ts";
 import { extractMentions, extractTags } from "./parse.ts";
 import { extractFirstUrl, unfurlLink } from "./unfurl.ts";
-import {
-	FollowsTable,
-	MutesTable,
-	PollVotesTable,
-	PostsTable,
-} from "./tables.ts";
+import { FollowsTable, MutesTable, PollVotesTable } from "./tables.ts";
 import {
 	type ActorIdentity,
 	optWs,
@@ -440,14 +440,7 @@ export async function toggleRepost(
 		if (!(await access.canReadWorkspace(optWs(target.workspace)))) {
 			throw invalid("args", "You do not have access to this post");
 		}
-		const { items } = await tx.page(
-			env.tables.posts,
-			query(PostsTable)
-				.where((r) => and(eq(r.repostOf, postId), eq(r.authorId, author.id)))
-				.orderBy((r) => r.createdAt, "desc"),
-			10,
-		);
-		const active = items.find((r) => !r.deleted);
+		const { count, active } = await tallyReposts(env, tx, postId, author.id);
 		let reposted: boolean;
 		if (active) {
 			tx.update(env.tables.posts, { id: active.id }, { deleted: true });
@@ -478,16 +471,9 @@ export async function toggleRepost(
 			});
 			reposted = true;
 		}
-		const allReposts = await tx.page(
-			env.tables.posts,
-			query(PostsTable)
-				.where((r) => and(eq(r.repostOf, postId), eq(r.deleted, false)))
-				.orderBy((r) => r.createdAt, "desc"),
-			200,
-		);
 		return {
 			reposted,
-			count: allReposts.items.length,
+			count: count + (reposted ? 1 : -1),
 			targetAuthorId: target.authorId,
 			targetText: target.text,
 		};

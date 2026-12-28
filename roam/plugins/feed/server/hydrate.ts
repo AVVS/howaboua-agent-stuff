@@ -29,6 +29,24 @@ import {
 	type StoreEnv,
 } from "./types.ts";
 
+export async function tallyReposts(
+	env: StoreEnv,
+	tx: Tx,
+	postId: string,
+	viewerId: string,
+) {
+	const live = query(PostsTable)
+		.where((r) => and(eq(r.repostOf, postId), eq(r.deleted, false)))
+		.orderBy((r) => r.createdAt, "desc");
+	let count = 0;
+	let active: { id: string } | undefined;
+	for await (const row of tx.rows(env.tables.posts, live)) {
+		count++;
+		if (row.authorId === viewerId) active = row;
+	}
+	return { count, active };
+}
+
 export async function tallyReactions(
 	env: StoreEnv,
 	tx: Tx,
@@ -187,26 +205,25 @@ export async function hydratePosts(
 						? tallyPoll(env, tx, original.id, viewerId)
 						: undefined,
 					tx.get(env.tables.bookmarks, { key: `${viewerId}:${postId}` }),
+					tallyReposts(env, tx, row.repostOf || postId, viewerId),
 					tx.page(
 						env.tables.posts,
 						query(PostsTable)
-							.where((r) => and(eq(r.repostOf, postId), eq(r.deleted, false)))
-							.orderBy((r) => r.createdAt, "desc"),
-						200,
-					),
-					tx.page(
-						env.tables.posts,
-						query(PostsTable)
-							.where((r) => and(eq(r.quoteOf, postId), eq(r.deleted, false)))
+							.where((r) =>
+								and(
+									eq(r.quoteOf, row.repostOf || postId),
+									eq(r.deleted, false),
+								),
+							)
 							.orderBy((r) => r.createdAt, "desc"),
 						200,
 					),
 					tx.get(env.tables.edits, { postId }),
 				]);
 			if (editRow) editedAtMap.set(postId, editRow.editedAt);
-			repostCounts.set(postId, reposts.items.length);
+			repostCounts.set(postId, reposts.count);
 			quoteCounts.set(postId, quotes.items.length);
-			if (reposts.items.some((r) => r.authorId === viewerId)) {
+			if (reposts.active) {
 				repostedSet.add(postId);
 			}
 			if (bmark) bookmarkedSet.add(postId);
