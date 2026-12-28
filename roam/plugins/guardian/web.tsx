@@ -4,10 +4,13 @@ import {
 	requestForm,
 	thingPage,
 } from "@earendil-works/pi-roam/v1/web";
+import { ShareParts } from "@earendil-works/pi-roam/v1/web/things";
 import { ApprovalForm, ApprovalTitle } from "./approval.tsx";
 import { ApprovalRequest, GuardianKind } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { GuardianSettings } from "./settings.tsx";
+import { guardianPlugin } from "./plugin.ts";
+import { GuardianMake, GuardianSettings } from "./settings.tsx";
+import { GuardianShareNote } from "./share.tsx";
 
 export default defineFacet((_host, self) => {
 	thingPage(self, GuardianKind, {
@@ -15,6 +18,7 @@ export default defineFacet((_host, self) => {
 		icon: PolicyIcon,
 		views: [],
 		configuration: true,
+		make: { component: GuardianMake },
 		settings: { component: GuardianSettings },
 	});
 	requestForm(self, ApprovalRequest, ApprovalForm, {
@@ -22,5 +26,19 @@ export default defineFacet((_host, self) => {
 		icon: PolicyIcon,
 		description: ApprovalTitle,
 	});
+	self.contribute(ShareParts, [
+		{
+			slot: "share",
+			part: guardianPlugin.id("share"),
+			order: 20,
+			component: GuardianShareNote,
+		},
+		{
+			slot: "invite",
+			part: guardianPlugin.id("invite"),
+			order: 20,
+			component: GuardianShareNote,
+		},
+	]);
 	self.contribute(Translations, messages.translations);
 });

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { defineFacet, obj } from "@earendil-works/pi-roam/v1";
 import {
 	serveRequestTypes,
@@ -27,8 +28,25 @@ export default defineFacet((host, self) => {
 	serveRequestTypes(self, [ApprovalRequest]);
 	thingServer(host, GuardianKind, {
 		values: [settings],
-		making: async ({ thing }, ctx) => {
-			await settings.start(thing, none, ctx);
+		making: async ({ thing, input }, ctx) => {
+			const seen = new Set<string>();
+			const rules: Rule[] = (input.rules ?? []).map((rule) => {
+				checkPattern(rule.pattern);
+				const rawId = rule.id?.trim();
+				const id = rawId && !seen.has(rawId) ? rawId : randomUUID();
+				seen.add(id);
+				return {
+					id,
+					tool: rule.tool.trim(),
+					pattern: rule.pattern,
+					action: rule.action,
+				};
+			});
+			await settings.start(
+				thing,
+				{ rules, reviewer: input.reviewer ?? null },
+				ctx,
+			);
 		},
 		implement: ({ self: object, thing }) => {
 			const config = settings.at(object, thing);

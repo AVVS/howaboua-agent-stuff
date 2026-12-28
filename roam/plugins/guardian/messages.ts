@@ -38,5 +38,9 @@ export const messages = guardianPlugin.messages({
 		approvalTitle: "Approval needed",
 		runCommand: "Run this command?",
 		run: (tool: string) => `Run ${tool}?`,
+		shareGuardianThing:
+			"Guardian rules stack down the workspace tree. Editors can change these rules; participants in places where they apply can answer approval prompts.",
+		shareGuardianPlace:
+			"Guardian rules apply in this place. Participants can answer Guardian approval prompts for agents working here.",
 	},
 });

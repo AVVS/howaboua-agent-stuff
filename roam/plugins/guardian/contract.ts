@@ -8,6 +8,7 @@ import {
 	nullable,
 	obj,
 	oneOf,
+	opt,
 	participant,
 	type Static,
 	str,
@@ -17,15 +18,24 @@ import type { ModelId, ProviderId } from "@earendil-works/pi-roam/v1/providers";
 import { messages } from "./messages.ts";
 import { guardianPlugin } from "./plugin.ts";
 
+const RuleAction = oneOf("block", "ask", "review");
+
 export const Rule = obj({
 	id: str({ min: 1, max: 100 }),
 	/** `""` for shell commands, whichever tool runs them. */
 	tool: str({ max: 300 }),
 	/** A regular expression, `""` for every call. */
 	pattern: str({ max: 4096 }),
-	action: oneOf("block", "ask", "review"),
+	action: RuleAction,
 });
 export type Rule = Static<typeof Rule>;
+
+const RuleDraft = obj({
+	id: opt(str({ max: 100 })),
+	tool: str({ max: 300 }),
+	pattern: str({ max: 4096 }),
+	action: RuleAction,
+});
 
 export const Rules = arr(Rule, { max: 200 });
 /** The model that checks calls, null for the conversation's own. */
@@ -66,7 +76,10 @@ export const GuardianKind = guardianPlugin.thing("rules", {
 			atLeast: editor,
 		},
 	},
-	input: obj({}),
+	input: obj({
+		rules: opt(arr(RuleDraft, { max: 200 })),
+		reviewer: opt(Reviewer),
+	}),
 	seed: { name: "Guardian", input: {} },
 });
 

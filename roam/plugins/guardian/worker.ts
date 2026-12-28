@@ -1,10 +1,15 @@
 import {
+	agentTool,
+	arr,
 	BACKGROUND_CONTEXT,
+	bool,
 	contribute,
 	defineFacet,
+	int,
 	type JsonValue,
 	map,
 	obj,
+	oneOf,
 	type RequestId,
 	str,
 	unknown,
@@ -32,7 +37,7 @@ import {
 	ApprovalRequest,
 	GuardianKind,
 	MAX_SHOWN,
-	type Reviewer,
+	Reviewer,
 	type Rule,
 } from "./contract.ts";
 import { actionFor, CHECK_SHELL, realCall } from "./matching.ts";
@@ -68,24 +73,59 @@ export default defineFacet((host, self) => {
 			const use = withTicks(ref, "use");
 			return use ? [use] : [];
 		});
+		if (held.length === 0) {
+			current = [];
+			return {};
+		}
 		const rules = held.flatMap((use) => use.rules.value);
 		const reviewer =
 			held.findLast((use) => use.reviewer.value)?.reviewer.value ?? null;
 		current = rules;
+		const status = statusTool(rules, reviewer);
 		return {
 			again: againWhen<unknown, unknown>(
 				held.flatMap((use) => [use.rules, use.reviewer]),
 				(value) => value,
 			),
+			tools: rules.length > 0 ? [status, checkShell()] : [status],
 			...(rules.length > 0
-				? {
-						hooks: [gate(rules, reviewer, () => open)],
-						tools: [checkShell()],
-					}
+				? { hooks: [gate(rules, reviewer, () => open)] }
 				: {}),
 		};
 	});
 });
+
+const statusTool = (rules: readonly Rule[], reviewer: Reviewer) =>
+	defineTool({
+		name: agentTool(GuardianKind.name, "status"),
+		description:
+			"Inspect the effective stacked Guardian tool-call rules and checking model in this session (read-only).",
+		parameters: obj({}),
+		structuredOutputSchema: obj({
+			active: bool(),
+			ruleCount: int(),
+			rules: arr(
+				obj({
+					tool: str(),
+					pattern: str(),
+					action: oneOf("block", "ask", "review"),
+				}),
+			),
+			reviewer: Reviewer,
+		}),
+		replay: "safe",
+		execute: async () =>
+			answered({
+				active: rules.length > 0,
+				ruleCount: rules.length,
+				rules: rules.map(({ tool, pattern, action }) => ({
+					tool,
+					pattern,
+					action,
+				})),
+				reviewer,
+			}),
+	});
 
 /** Does nothing itself: the gate holds it back when the command isn't allowed. */
 const checkShell = () =>
