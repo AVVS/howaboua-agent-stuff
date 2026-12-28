@@ -15,7 +15,11 @@ import { useFeed, useFeedRevision } from "./context.tsx";
 import { webMessages } from "./messages.ts";
 import { EmbeddedNavActions } from "./nav.tsx";
 import { PostCard } from "./post-card.tsx";
-import { reconcileTimeline } from "./reconcile-timeline.ts";
+import {
+	prependPosts,
+	reconcileTimeline,
+	refreshTimeline,
+} from "./reconcile-timeline.ts";
 import { FeedHomeTabSlot, type HomeTab } from "./slots.ts";
 import { TipIconButton } from "./tooltip-button.tsx";
 import styles from "./feed.module.css";
@@ -72,6 +76,8 @@ export function HomeView({
 	const syncSeq = useRef(0);
 	const loadedRevRef = useRef<number | undefined>(undefined);
 	const postsRef = useRef<Post[]>([]);
+	// A locally composed post isn't evidence that the intervening posts loaded.
+	const loadedHead = useRef<Post | undefined>(undefined);
 	postsRef.current = posts;
 
 	const effectiveTab: TimelineTab = tagFilter
@@ -102,6 +108,7 @@ export function HomeView({
 					return [...prev, ...page.posts.filter((p) => !seen.has(p.id))];
 				});
 			} else {
+				loadedHead.current = page.posts[0];
 				setPosts(page.posts);
 				setPendingNew([]);
 				loadedRevRef.current = liveRevision;
@@ -127,14 +134,17 @@ export function HomeView({
 	const syncLatest = useCallback(async () => {
 		const seq = ++syncSeq.current;
 		const res = await syncOverlap(async (ctx) => {
-			const page = await api.timeline(
-				{
-					tab: effectiveTab,
-					...(workspaceFilter ? { workspace: workspaceFilter } : {}),
-					...(tagFilter ? { tag: tagFilter } : {}),
-					limit: 30,
-				},
-				ctx,
+			const head = loadedHead.current;
+			const page = await refreshTimeline(head, (before) =>
+				api.timeline(
+					{
+						tab: effectiveTab,
+						...(workspaceFilter ? { workspace: workspaceFilter } : {}),
+						...(tagFilter ? { tag: tagFilter } : {}),
+						...(before ? { before } : {}),
+					},
+					ctx,
+				),
 			);
 			const freshIds = new Set(page.posts.map((p) => p.id));
 			const check = new Set<string>();
@@ -152,22 +162,25 @@ export function HomeView({
 					unavailable.add(id);
 				}
 			}
-			return { page, unavailable };
+			return { page, unavailable, head };
 		});
 		if (seq !== syncSeq.current || res.kind !== "done") return;
 		const current = postsRef.current;
-		const { page, unavailable } = res.value;
+		const { page, unavailable, head } = res.value;
 		const { incoming, merged } = reconcileTimeline(
 			current,
 			page.posts,
 			unavailable,
+			head,
 		);
-		if (merged.length === 0) {
+		if (!head || merged.length === 0) {
+			loadedHead.current = page.posts[0];
 			setPosts(page.posts);
 			setPendingNew([]);
 			setNextCursor(page.nextCursor);
 		} else if (incoming.length > 0 && isNearTop(viewRef.current)) {
-			setPosts([...incoming, ...merged]);
+			loadedHead.current = page.posts[0];
+			setPosts(prependPosts(merged, incoming));
 			setPendingNew([]);
 		} else {
 			setPosts(merged);
@@ -220,10 +233,8 @@ export function HomeView({
 
 	const revealPending = () => {
 		if (pendingNew.length === 0) return;
-		setPosts((prev) => {
-			const seen = new Set(prev.map((p) => p.id));
-			return [...pendingNew.filter((p) => !seen.has(p.id)), ...prev];
-		});
+		loadedHead.current = pendingNew[0];
+		setPosts((prev) => prependPosts(prev, pendingNew));
 		setPendingNew([]);
 	};
 
