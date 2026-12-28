@@ -10,6 +10,7 @@ import {
 	pageHold,
 	PiSettings,
 	plugin,
+	PolicyIcon,
 	Recommended,
 	requestForm,
 	SmartToyIcon,
@@ -17,6 +18,7 @@ import {
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
+import { ShareParts } from "@earendil-works/pi-roam/v1/web/things";
 import {
 	composerPart,
 	entryRenderer,
@@ -27,6 +29,7 @@ import {
 	BotKind,
 	BotPost,
 	BotReaction,
+	BotRulesKind,
 	FeedWake,
 	FromChat,
 	JobTurn,
@@ -54,7 +57,9 @@ import { Post, Reaction } from "./ui/post.tsx";
 import { QuestionForm, QuestionTitle } from "./ui/question.tsx";
 import { NewBot as MakeBot } from "./ui/new-bot.tsx";
 import { BotsSection, BotRowStyles } from "./ui/rail.tsx";
+import { BotRulesSettings, MakeBotRules } from "./ui/rules.tsx";
 import { BotSettings } from "./ui/settings.tsx";
+import { BotShareNote } from "./ui/share.tsx";
 import { WatchedChat } from "./ui/watching.tsx";
 
 export default defineFacet((host, self) => {
@@ -160,6 +165,28 @@ export default defineFacet((host, self) => {
 		make: { component: MakeBot },
 		settings: { component: BotSettings },
 	});
+	thingPage(self, BotRulesKind, {
+		title: messages.message("hardRulesKindTitle"),
+		icon: PolicyIcon,
+		views: [],
+		configuration: true,
+		make: { component: MakeBotRules },
+		settings: { component: BotRulesSettings },
+	});
+	self.contribute(ShareParts, [
+		{
+			slot: "share",
+			part: botsPlugin.id("share"),
+			order: 20,
+			component: BotShareNote,
+		},
+		{
+			slot: "invite",
+			part: botsPlugin.id("invite"),
+			order: 20,
+			component: BotShareNote,
+		},
+	]);
 	// Between Pinned (10) and the places (50).
 	self.contribute(CodingRailSections, [
 		{
@@ -171,8 +198,8 @@ export default defineFacet((host, self) => {
 	]);
 	pageHold(self, BotRowStyles);
 	self.contribute(Recommended, [
-		{ place: Pi, kinds: [BotKind] },
-		{ place: Project, kinds: [BotKind] },
+		{ place: Pi, kinds: [BotKind, BotRulesKind] },
+		{ place: Project, kinds: [BotKind, BotRulesKind] },
 		{ place: SessionWorkspace, kinds: [BotKind] },
 	]);
 });

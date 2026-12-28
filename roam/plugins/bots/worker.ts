@@ -26,6 +26,7 @@ import {
 import {
 	againWhen,
 	HarnessPlugins,
+	type HeldThing,
 	type OpenHarness,
 	SessionHarness,
 	type SessionObjects,
@@ -55,7 +56,13 @@ import { listen } from "./chat/listen.ts";
 import { page } from "./chat/pages.ts";
 import { startsTurn } from "./chat/spoken.ts";
 import { post } from "./chat/post.ts";
-import { BotKind, BotMention, ChatWorker, type Rest } from "./contract.ts";
+import {
+	BotKind,
+	BotMention,
+	BotRulesKind,
+	ChatWorker,
+	type Rest,
+} from "./contract.ts";
 import { hubIn, turnHub } from "./hub.ts";
 import { botsPlugin, type RoamContext } from "./plugin.ts";
 import { GuestChatAgents } from "./guests.ts";
@@ -307,6 +314,12 @@ export default defineFacet((host, self) => {
 		},
 	);
 
+	let placeRules: readonly HeldThing<typeof BotRulesKind>[] = [];
+	thingHarness(self, BotRulesKind, (things) => {
+		placeRules = things;
+		return {};
+	});
+
 	const suggest = suggestTool(turnHub);
 	const tools = [
 		quiet.tool,
@@ -323,6 +336,7 @@ export default defineFacet((host, self) => {
 		if (!use) return {};
 		const { prompt, introduction } = residentPrompt(
 			use,
+			() => placeRules,
 			skillsSection(() => session),
 			(id) => id === main,
 		);
@@ -335,10 +349,7 @@ export default defineFacet((host, self) => {
 			],
 			prompt,
 			hooks: [introduction, keepsItsName],
-			again: againWhen(
-				[use.handle, use.rules, use.sharedRules, use.may],
-				JSON.stringify,
-			),
+			again: againWhen([use.handle, use.rules, use.may], JSON.stringify),
 		};
 	});
 });

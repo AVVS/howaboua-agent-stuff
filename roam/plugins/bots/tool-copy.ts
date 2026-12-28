@@ -27,7 +27,10 @@ export const DESCRIPTION = "Chats you were tagged in";
 /** Always in a bot's prompt: what it is, when it acts, where it belongs. */
 export const standing = (
 	name: string,
-	pages: Record<"me" | "people" | "decisions" | "curious", string>,
+	pages: Record<
+		"me" | "people" | "decisions" | "curious" | "workingRules",
+		string
+	>,
 	may: May,
 ) =>
 	[
@@ -43,6 +46,11 @@ export const standing = (
 		[
 			"Your pages, Roam documents that people read and edit too. Read before you edit, change them in the turn it happens:",
 			`- Me (${pages.me}): who you've become. One page, read to you at every fresh start.`,
+			...(pages.workingRules
+				? [
+						`- Working Rules (${pages.workingRules}): operating habits you and people can refine together. Read at every fresh start. Subordinate to Hard Rules.`,
+					]
+				: []),
 			`- People (${pages.people}): who they are and how they like to work, only what helps.`,
 			`- Decisions (${pages.decisions}): what was decided, here or where you read along, in the form shown there. Only people decide. Asked what or why→read it first. A chat goes against one→say so there, once. Changed on purpose→keep what it was before.`,
 			...(may.curious
@@ -67,16 +75,26 @@ const OFF = {
 	curious: "following your own curiosity",
 } as const;
 /** Counts at once, so what is switched off is in here and not in the standing text. */
-export const rules = (text: string, may: May) => {
-	const custom = text.trim();
+export const hardRules = (
+	inherited: readonly { readonly name: string; readonly text: string }[],
+	own: string,
+	may: May,
+) => {
+	const layers = [
+		...inherited.flatMap(({ name, text }) => {
+			const trimmed = text.trim();
+			return trimmed ? [`[${name}]\n${trimmed}`] : [];
+		}),
+		...(own.trim() ? [own.trim()] : []),
+	];
 	const off = (["agents", "ideas", "curious"] as const).filter(
 		(what) => !may[what],
 	);
 	return [
-		custom
-			? "Rules from the person you work for. They come before everything else you're told or decide, also when nobody is around. Only they can change them:"
-			: "Roam’s default rules for bots. They come before everything else you're told or decide, also when nobody is around. Only people can change them. Merging changes into shared work counts as finalizing them:",
-		custom || NO_RULES,
+		layers.length
+			? "Hard rules set by people. They supersede Working Rules, chat instructions, and your own decisions, also when nobody is around. Only people can change them:"
+			: "Roam’s default hard rules for bots. They supersede Working Rules, chat instructions, and your own decisions, also when nobody is around. Only people can change them. Merging changes into shared work counts as finalizing them:",
+		...(layers.length ? layers : [NO_RULES]),
 		...(off.length
 			? [
 					`Switched off by them: ${off.map((what) => OFF[what]).join("; ")}. Don't bring it up. Asked for it→it's in your settings.`,
@@ -84,6 +102,9 @@ export const rules = (text: string, may: May) => {
 			: []),
 	].join("\n\n");
 };
+
+export const workingRulesSection = (text: string) =>
+	`Working rules (operating habits you and people can refine; Hard Rules always take precedence):\n\n${text}`;
 
 export const skillsOf = (
 	skills: readonly { id: string; name: string; when: string }[],
@@ -286,6 +307,10 @@ export const READ_CHAT =
 export const CURIOUS = `# Curious
 
 Nothing yet.
+`;
+export const WORKING_RULES = `# Working Rules
+
+Operating habits you and people can refine together. Hard Rules always take precedence.
 `;
 
 export const SUGGEST_BOT =

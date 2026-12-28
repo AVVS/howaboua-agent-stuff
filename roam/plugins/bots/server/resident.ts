@@ -2,6 +2,7 @@
 import {
 	invalid,
 	obj,
+	reportError,
 	SessionId,
 	type Static,
 	until,
@@ -9,6 +10,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import {
 	makeThing,
+	ServerRuntime,
 	thingIdFor,
 	Things,
 	thingServer,
@@ -34,17 +36,30 @@ import {
 	Rules,
 	Welcome,
 } from "../contract.ts";
+import { placeOf } from "../place.ts";
 import { botsPlugin, type RoamFacetHost } from "../plugin.ts";
 import { FIRST_SKILLS } from "../skills/first.ts";
-import { CURIOUS, DECISIONS, hello, ME, PEOPLE } from "../tool-copy.ts";
+import {
+	CURIOUS,
+	DECISIONS,
+	hello,
+	ME,
+	PEOPLE,
+	WORKING_RULES,
+} from "../tool-copy.ts";
 import { BotStore } from "./store.ts";
 import { Wakes } from "./wakes.ts";
 
 const START = {
-	me: { name: "Me", markdown: ME },
-	people: { name: "People", markdown: PEOPLE },
-	decisions: { name: "Decisions", markdown: DECISIONS },
-	curious: { name: "Curious", markdown: CURIOUS },
+	me: { key: "me", name: "Me", markdown: ME },
+	people: { key: "people", name: "People", markdown: PEOPLE },
+	decisions: { key: "decisions", name: "Decisions", markdown: DECISIONS },
+	curious: { key: "curious", name: "Curious", markdown: CURIOUS },
+	workingRules: {
+		key: "working-rules",
+		name: "Working Rules",
+		markdown: WORKING_RULES,
+	},
 } as const;
 const NO_PAGE = "" as DocumentId;
 
@@ -58,30 +73,43 @@ const Profile = obj({
 		people: DocumentId,
 		decisions: DocumentId,
 		curious: DocumentId,
+		workingRules: DocumentId,
 	}),
 	rest: Rest,
 	rules: Rules,
 	may: May,
 });
+
+function migrateResident(old: unknown): Static<typeof Profile> {
+	const {
+		rest,
+		pages,
+		rules = "",
+		...others
+	} = old as Omit<Static<typeof Profile>, "rules" | "pages"> & {
+		rules?: string;
+		pages: Partial<Static<typeof Profile>["pages"]>;
+	};
+	const { freshAt, away, prompt, wakes, hours } = { ...REST, ...rest };
+	return {
+		...others,
+		may: others.may ?? MAY,
+		pages: {
+			me: pages.me ?? NO_PAGE,
+			people: pages.people ?? NO_PAGE,
+			decisions: pages.decisions ?? NO_PAGE,
+			curious: pages.curious ?? NO_PAGE,
+			workingRules: pages.workingRules ?? NO_PAGE,
+		},
+		rules,
+		rest: { freshAt, away, prompt, wakes, hours },
+	};
+}
+
 const Resident = botsPlugin.thingValue(BotKind, "profile", {
-	version: 7,
-	// Version 1 had no quiet time, version 2 no rules, version 3 slept until called, versions 4 and 5 had no hours to start with, version 6 wasn't curious and had no switches.
-	migrate: (old) => {
-		const {
-			rest,
-			pages,
-			rules = "",
-			...others
-		} = old as Omit<Static<typeof Profile>, "rules"> & { rules?: string };
-		const { freshAt, away, prompt, wakes, hours } = { ...REST, ...rest };
-		return {
-			...others,
-			may: others.may ?? MAY,
-			pages: { ...pages, curious: pages.curious ?? NO_PAGE },
-			rules,
-			rest: { freshAt, away, prompt, wakes, hours },
-		};
-	},
+	version: 8,
+	// Version 1 had no quiet time, version 2 no rules, version 3 slept until called, versions 4 and 5 had no hours to start with, version 6 wasn't curious and had no switches, version 7 had no workingRules page.
+	migrate: migrateResident,
 	schema: Profile,
 	empty: {
 		session: "" as SessionId,
@@ -93,6 +121,7 @@ const Resident = botsPlugin.thingValue(BotKind, "profile", {
 			people: NO_PAGE,
 			decisions: NO_PAGE,
 			curious: NO_PAGE,
+			workingRules: NO_PAGE,
 		},
 		rest: REST,
 		rules: "",
@@ -104,9 +133,27 @@ const Resident = botsPlugin.thingValue(BotKind, "profile", {
 const pageKey = (thing: string, page: string) =>
 	`${botsPlugin.id(page)}:${thing}`;
 
-export function serveResidents(host: RoamFacetHost) {
+export function serveResidents(
+	host: RoamFacetHost,
+	currentGlobalRules: () => string = () => "",
+) {
+	const ensuringWorkingRules = new Map<string, Promise<void>>();
+
 	thingServer(host, BotKind, {
 		values: [Resident],
+		accepts: {
+			8: {
+				state: {
+					sharedRules: () => currentGlobalRules(),
+					pages: ({ me, people, decisions, curious }) => ({
+						me,
+						people,
+						decisions,
+						curious,
+					}),
+				},
+			},
+		},
 		making: async ({ thing, workspace, input }, ctx) => {
 			const { handle, about = "" } = input;
 			const held = await ctx.get(Workspace, { workspace });
@@ -115,8 +162,8 @@ export function serveResidents(host: RoamFacetHost) {
 				throw invalid("args", "Open the chat that should become a bot first");
 			const session = workspace as unknown as SessionId;
 			const pi = await (await ctx.get(Things, {})).pi({}, ctx);
-			const page = (name: string) =>
-				thingIdFor(pi, DocumentKind, pageKey(thing, name));
+			const page = (name: (typeof PAGES)[number]) =>
+				thingIdFor(pi, DocumentKind, pageKey(thing, START[name].key));
 			const bot = { session, about, face: "" };
 			await (
 				await ctx.get(BotStore, {})
@@ -131,6 +178,7 @@ export function serveResidents(host: RoamFacetHost) {
 						people: page("people"),
 						decisions: page("decisions"),
 						curious: page("curious"),
+						workingRules: page("workingRules"),
 					},
 					rest: REST,
 					rules: "",
@@ -142,7 +190,7 @@ export function serveResidents(host: RoamFacetHost) {
 		made: async ({ thing, workspace, input, by }, ctx) => {
 			const things = await ctx.get(Things, {});
 			for (const page of PAGES) {
-				const { name, markdown } = START[page];
+				const { key, name, markdown } = START[page];
 				await makeThing(
 					things,
 					DocumentKind,
@@ -151,7 +199,7 @@ export function serveResidents(host: RoamFacetHost) {
 						name,
 						input: { markdown },
 						by,
-						key: pageKey(thing, page),
+						key: pageKey(thing, key),
 					},
 					ctx,
 				);
@@ -189,6 +237,61 @@ export function serveResidents(host: RoamFacetHost) {
 			const resident = Resident.at(self, thing);
 			const store = self.get(BotStore, {});
 			const wakes = self.get(Wakes, {});
+			const runtime = self.registry(ServerRuntime);
+			self.onLive(async (ctx) => {
+				const { session, pages } = resident.value.value;
+				if (!session || pages.workingRules !== NO_PAGE) return;
+				let work = ensuringWorkingRules.get(thing);
+				if (!work) {
+					work = runtime.value.host
+						.root(async (root) => {
+							const now = resident.value.value;
+							if (!now.session || now.pages.workingRules !== NO_PAGE) return;
+							const workspace = placeOf(now.session);
+							const things = await root.get(Things, {});
+							const [state] = await things.archivedOf(
+								{ workspaces: [workspace] },
+								root,
+							);
+							if (!state || state.archived) return;
+							const { thing: docId } = await makeThing(
+								things,
+								DocumentKind,
+								{
+									workspace,
+									name: START.workingRules.name,
+									input: { markdown: START.workingRules.markdown },
+									by: { kind: "plugin", plugin: botsPlugin.name },
+									key: pageKey(thing, START.workingRules.key),
+								},
+								root,
+							);
+							await resident.update(
+								(value) =>
+									value.pages.workingRules !== NO_PAGE
+										? value
+										: {
+												...value,
+												pages: { ...value.pages, workingRules: docId },
+											},
+								ctx,
+							);
+						}, ctx)
+						.catch((error: unknown) => {
+							if (!ctx.abortSignal?.aborted)
+								reportError(
+									"bots: could not create Working Rules page",
+									error,
+									ctx,
+								);
+						})
+						.finally(() => {
+							ensuringWorkingRules.delete(thing);
+						});
+					ensuringWorkingRules.set(thing, work);
+				}
+				await work;
+			});
 			return {
 				handle: () => self.derive([resident.value], ([value]) => value.handle),
 				about: () => self.derive([resident.value], ([value]) => value.about),
@@ -217,7 +320,6 @@ export function serveResidents(host: RoamFacetHost) {
 					await resident.update((value) => ({ ...value, may }), ctx);
 					return null;
 				},
-				sharedRules: () => store.sharedRules,
 				rules: () => self.derive([resident.value], ([value]) => value.rules),
 				setRules: async ({ rules }, ctx) => {
 					await resident.update((value) => ({ ...value, rules }), ctx);

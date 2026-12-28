@@ -1,4 +1,5 @@
 import {
+	admin,
 	arr,
 	bool,
 	bytes,
@@ -35,13 +36,28 @@ export const Why = str({ min: 1, max: 1_000 });
 export const Face = str({ max: 40_000 });
 export const FACE_SIZE = 96;
 
-export const PAGES = ["me", "people", "decisions", "curious"] as const;
+export const PAGES = [
+	"me",
+	"people",
+	"decisions",
+	"curious",
+	"workingRules",
+] as const;
+const PagesV8 = obj({
+	me: DocumentId,
+	people: DocumentId,
+	decisions: DocumentId,
+	/** What it would like to know or try, asked for by nobody. */
+	curious: DocumentId,
+});
 const Pages = obj({
 	me: DocumentId,
 	people: DocumentId,
 	decisions: DocumentId,
 	/** What it would like to know or try, asked for by nobody. */
 	curious: DocumentId,
+	/** Operating habits the bot and people can refine together. Subordinate to hard rules. */
+	workingRules: DocumentId,
 });
 
 /** When people usually use the project, as a person says it. `to` before `from` is the next day. */
@@ -88,8 +104,33 @@ export const MAY: May = { agents: true, ideas: true, curious: true };
 /** What a person allows and forbids. The bot reads it and can't change it. */
 export const Rules = str({ max: 8_000 });
 
-/** Makes the chat it sits in a bot. */
-export const BotKind = botsPlugin.thing("resident", {
+/** Place-inheritable hard rules for bots. Human-locked; stacks cumulatively outermost to innermost. */
+export const BotRulesKind = botsPlugin.thing("rules", {
+	version: 1,
+	make: { atLeast: editor, for: "people" },
+	placeAtLeast: { people: editor, agents: admin },
+	state: { rules: Rules },
+	methods: {
+		setRules: method(obj({ rules: Rules }), nul()),
+	},
+	ticks: {
+		read: {
+			label: messages.message("tickRead"),
+			gives: ["rules"],
+			atLeast: viewer,
+		},
+		configure: {
+			label: messages.message("tickConfigure"),
+			for: "people",
+			gives: ["read", "setRules"],
+			atLeast: editor,
+		},
+	},
+	input: obj({ rules: opt(Rules) }),
+});
+
+/** Makes the chat it sits in a bot (v8 base retained for evolution compatibility). */
+const BotKindV8 = botsPlugin.thing("resident", {
 	implements: AgentTools,
 	version: 8,
 	make: { atLeast: editor, for: "people" },
@@ -98,7 +139,7 @@ export const BotKind = botsPlugin.thing("resident", {
 		handle: BotName,
 		about: About,
 		face: Face,
-		pages: Pages,
+		pages: PagesV8,
 		rest: Rest,
 		rules: Rules,
 		sharedRules: Rules,
@@ -151,6 +192,16 @@ export const BotKind = botsPlugin.thing("resident", {
 	/** `idea`: why another bot suggested this one. */
 	input: obj({ handle: BotName, about: opt(About), idea: opt(Why) }),
 });
+
+/** Makes the chat it sits in a bot (v9: adds Working Rules page, drops sharedRules in favor of BotRulesKind). */
+export const BotKind = BotKindV8.evolve((e) =>
+	e
+		.state("pages", Pages)
+		.removeState("sharedRules")
+		.changeTick("use", {
+			gives: ["handle", "about", "pages", "rest", "rules", "may", "introduce"],
+		}),
+);
 
 export const Bot = obj({ session: SessionId, name: str(), about: str() });
 export type Bot = Static<typeof Bot>;
@@ -467,15 +518,15 @@ export const ChatWorker = botsPlugin.remote("chat-worker", {
 });
 
 export const BotsSettings = botsPlugin.remote("settings", {
-	version: 1,
+	version: 2,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
 	state: {
-		rules: Rules,
+		globalRules: nullable(ThingId),
 		bots: arr(obj({ session: SessionId, name: str(), thing: ThingId })),
 	},
-	methods: { setRules: method(obj({ rules: Rules }), nul()) },
+	methods: {},
 });
 
 /** The bots the person on the page may tag. */

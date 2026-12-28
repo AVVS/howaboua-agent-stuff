@@ -3,6 +3,8 @@ import { botsPlugin } from "./plugin.ts";
 export const messages = botsPlugin.messages({
 	en: {
 		kindTitle: "Bot",
+		hardRulesKindTitle: "Bot hard rules",
+		tickRead: "Read",
 		tickUse: "Use",
 		tickConfigure: "Configure",
 		peopleAndAgents: "People and agents",
@@ -20,10 +22,14 @@ export const messages = botsPlugin.messages({
 		pictureChange: "Change the picture",
 		pictureDraw: "Let it draw an animated picture",
 		pictureDrawing: "Drawing its picture…",
-		rules: "Rules",
-		sharedRules: "Rules for all bots",
+		rules: "Hard rules",
+		inheritedHardRules: "Inherited hard rules",
+		globalHardRules: "Global hard rules",
+		addGlobalHardRules: "Add global hard rules",
 		rulesNote:
-			"Leave this blank to use the rules shown above. Changes take effect immediately.",
+			"Applied after inherited hard rules. Changes take effect immediately. Leave blank to use inherited or default rules.",
+		placeHardRulesNote:
+			"Applies to every bot in this place and below. Only people can edit these. Changes take effect immediately.",
 		may: "What it may do",
 		mayAgents: "Talk with other agents",
 		mayIdeas: "Suggest new bots",
@@ -33,8 +39,13 @@ export const messages = botsPlugin.messages({
 		people: "People",
 		decisions: "Decisions",
 		curious: "Curious",
+		workingRules: "Working Rules",
 		pagesNote:
 			"The bot keeps these up to date. You can edit them, or select something and comment on it.",
+		shareBot:
+			"People with edit access can tag this bot into shared chats and read or edit its pages.",
+		sharePlaceBots:
+			"People with edit access can tag bots in this place into shared chats and read or edit their pages.",
 		rest: "When it’s quiet",
 		restNote:
 			"After about two hours without anybody needing it, the bot writes itself a note and starts fresh, so the next chat doesn’t pay for all of today again.",

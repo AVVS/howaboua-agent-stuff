@@ -1,4 +1,9 @@
-import { Stack } from "@earendil-works/elanor-react";
+import { Stack, TextArea } from "@earendil-works/elanor-react";
+import {
+	compareNames,
+	type ThingListRow,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
 import {
 	ActionRow,
 	CheckIcon,
@@ -6,18 +11,23 @@ import {
 	EditIcon,
 	ErrorLine,
 	InputRow,
+	PolicyIcon,
 	RowHeading,
 	RowList,
 	RowNote,
 	type ThingSettingsProps,
 	useAction,
+	useHeldEach,
 	useLinks,
+	useLocate,
 	useMessages,
+	useNames,
+	useThings,
 	useWatch,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
 import { useRef, useState } from "react";
-import { type BotKind, FACE_SIZE, PAGES } from "../contract.ts";
+import { type BotKind, BotRulesKind, FACE_SIZE, PAGES } from "../contract.ts";
 import { messages } from "../messages.ts";
 import styles from "./bots.module.css";
 import { DrawPicture } from "./draw.tsx";
@@ -142,6 +152,7 @@ export function BotSettings({
 				)}
 			</RowList>
 			{action.error ? <ErrorLine text={action.error} /> : null}
+			<InheritedHardRules workspace={workspace} />
 			<RulesSettings
 				busy={action.pending}
 				rules={rules}
@@ -185,6 +196,81 @@ export function BotSettings({
 								void action.run(async (ctx) => configure.setRest(next, ctx))
 				}
 			/>
+		</Stack>
+	);
+}
+
+const RULE_FIELDS = ["rules"] as const;
+
+function InheritedHardRules({ workspace }: { workspace: WorkspaceId }) {
+	const { t } = useMessages(messages);
+	const list = useThings(workspace, { kind: BotRulesKind });
+	const rows =
+		list.kind === "ready"
+			? list.rows
+					.filter((row) => row.available && !row.hidden && row.letIn)
+					.sort((a, b) => a.level - b.level || compareNames(a, b))
+			: [];
+	const holds = useHeldEach(
+		BotRulesKind.contract,
+		rows.map((row) => ({ workspace, thing: row.thing })),
+		RULE_FIELDS,
+	);
+	if (!rows.length) return null;
+	return (
+		<Stack align="stretch" gap="xxSmall">
+			<RowHeading>{t("inheritedHardRules")}</RowHeading>
+			{rows.map((row, index) => (
+				<InheritedRulesRow
+					key={row.thing}
+					owner={row.from ?? workspace}
+					row={row}
+					rules={
+						holds[index]?.kind === "ready"
+							? holds[index].held.data.rules
+							: undefined
+					}
+				/>
+			))}
+		</Stack>
+	);
+}
+
+function InheritedRulesRow({
+	owner,
+	row,
+	rules,
+}: {
+	owner: WorkspaceId;
+	row: ThingListRow;
+	rules: string | undefined;
+}) {
+	const links = useLinks();
+	const names = useNames();
+	const located = useLocate({ kind: "workspace", workspace: owner });
+	const place = located.kind === "ready" ? located.path.at(-1) : undefined;
+	const description = place ? names.place(place.kind, place.name) : undefined;
+	return (
+		<Stack align="stretch" gap="xxSmall">
+			<RowList>
+				<ValueRow
+					Icon={PolicyIcon}
+					description={description}
+					href={links.href(
+						{ kind: "thing", workspace: owner, thing: row.thing },
+						{ kind: "settings" },
+					)}
+					label={row.name}
+				/>
+			</RowList>
+			{rules?.trim() ? (
+				<TextArea
+					aria-label={row.name}
+					readOnly
+					rows={Math.min(6, Math.max(2, rules.split("\n").length))}
+					value={rules}
+				/>
+			) : null}
 		</Stack>
 	);
 }

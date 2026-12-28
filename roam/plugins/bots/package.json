@@ -27,6 +27,7 @@
     "*.tsx",
     "bot",
     "chat",
+    "docs",
     "server",
     "shared",
     "skills",

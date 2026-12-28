@@ -6,9 +6,11 @@ import {
 	deny,
 	invalid,
 	type PersonId,
+	PI_WORKSPACE,
 	type Reference,
 	type SessionId,
 	type ThingId,
+	ThingsList,
 	untilAborted,
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
@@ -21,6 +23,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import {
+	BotRulesKind,
 	BotsSettings,
 	ChatWorker,
 	type FacedBot,
@@ -46,6 +49,7 @@ import { botsPlugin, type RoamContext } from "./plugin.ts";
 import { placeOf } from "./place.ts";
 import { agentIn, describe, linkTo } from "./server/deliver.ts";
 import { serveResidents } from "./server/resident.ts";
+import { serveBotRules } from "./server/rules.ts";
 import { BotStore, serveStore } from "./server/store.ts";
 import { serveWakes, Wakes } from "./server/wakes.ts";
 import { serveWatched, Watched } from "./server/watched.ts";
@@ -112,7 +116,8 @@ export default defineFacet((host, self) => {
 		await (await ctx.get(BotStore, {})).forgetSession({ session }, ctx);
 	});
 
-	serveResidents(host);
+	const { currentGlobalRules } = serveBotRules(host);
+	serveResidents(host, currentGlobalRules);
 
 	contribute(host, botsPlugin.id("feed-actors"), (part) => {
 		const runtime = part.registry(ServerRuntime);
@@ -364,8 +369,30 @@ export default defineFacet((host, self) => {
 		BotsSettings,
 		(_params, principal, _admitted, object) => {
 			const store = object.get(BotStore, {});
+			const globalRulesList = object.get(ThingsList, {
+				workspace: PI_WORKSPACE,
+				kind: BotRulesKind.name,
+				from: "here",
+			});
 			const runtime = object.registry(ServerRuntime);
 			const visible = object.writable<FacedBot[]>([]);
+			const globalRules = object.writable<ThingId | null>(null);
+			object.onLive(async (ctx) => {
+				const watch = await globalRulesList.list.watch(ctx);
+				const update = () => {
+					const row = watch.value.rows.find(
+						(item) => item.available && !item.hidden,
+					);
+					globalRules.set(row ? row.thing : null);
+				};
+				watch.start(async () => update());
+				update();
+				try {
+					await untilAborted(ctx);
+				} finally {
+					await watch.stop();
+				}
+			});
 			if (principal?.kind === "person")
 				object.onLive(
 					follow(
@@ -376,8 +403,7 @@ export default defineFacet((host, self) => {
 					),
 				);
 			return {
-				rules: store.sharedRules,
-				setRules: (args, ctx) => store.setSharedRules(args, ctx),
+				globalRules: object.derive([globalRules], ([thing]) => thing),
 				bots: object.derive([store.known, visible], ([{ bots }, shown]) =>
 					bots
 						.filter(({ session }) =>

@@ -1,6 +1,7 @@
 // Who a bot is, as its own agent reads and changes it.
 import {
 	bool,
+	compareNames,
 	type Context,
 	described,
 	type IdOf,
@@ -29,22 +30,23 @@ import {
 	type SessionObjects,
 	shownText,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { BotKind, FACE_SIZE } from "../contract.ts";
+import { BotKind, type BotRulesKind, FACE_SIZE } from "../contract.ts";
 import type { RoamContext } from "../plugin.ts";
 import { turnHub } from "../hub.ts";
 import { sheetFrom } from "./moods.ts";
 import { isPetSheet, keepPet, sheetIn } from "./pet.ts";
 import {
 	ANIMATED,
+	hardRules,
 	HOW_PET,
 	INTRODUCE,
 	OWN_NAME,
-	rules,
 	standing,
 	STEP_ASIDE,
 	UNWATCHED,
 	WATCHED,
 	WATCHED_AGAIN,
+	workingRulesSection,
 } from "../tool-copy.ts";
 
 type Images = Parameters<typeof fitImages>[2];
@@ -72,8 +74,26 @@ export async function readPageWith(
 const readPage = (page: IdOf<typeof DocumentKind>, context: Context) =>
 	chord((ctx) => readPageWith(page, ctx), context);
 
-/** The first two keep what this window saw first. Changed rules count at once. */
-const residentSections = (use: Use) => [
+function inheritedHardRules(
+	things: readonly HeldThing<typeof BotRulesKind>[],
+): readonly { readonly name: string; readonly text: string }[] {
+	const named = things.map((held) => ({
+		held,
+		thing: held.thing,
+		name: held.ref.name.value,
+	}));
+	named.sort((a, b) => b.held.depth - a.held.depth || compareNames(a, b));
+	return named.flatMap(({ held: { ref }, name }) => {
+		const text = withTicks(ref, "read")?.rules.value.trim();
+		return text ? [{ name, text }] : [];
+	});
+}
+
+/** First three keep what this window saw first. Changed hard rules count at once. */
+const residentSections = (
+	use: Use,
+	placeRules: () => readonly HeldThing<typeof BotRulesKind>[],
+) => [
 	section("who_you_are", async ({ shown }, context) => {
 		const kept = shownText(shown, "who_you_are");
 		if (kept !== undefined) return kept;
@@ -87,8 +107,17 @@ const residentSections = (use: Use) => [
 			shownText(shown, "being_a_bot") ??
 			standing(use.handle.value, use.pages.value, use.may.value),
 	),
-	section("shared_bot_rules", () => use.sharedRules.value.trim() || undefined),
-	section("rules", () => rules(use.rules.value, use.may.value)),
+	section("working_rules", async ({ shown }, context) => {
+		const kept = shownText(shown, "working_rules");
+		if (kept !== undefined) return kept;
+		const id = use.pages.value.workingRules;
+		if (!id) return undefined;
+		const text = await readPage(id, context).catch(() => "");
+		return text.trim() ? workingRulesSection(text.trim()) : undefined;
+	}),
+	section("hard_rules", () =>
+		hardRules(inheritedHardRules(placeRules()), use.rules.value, use.may.value),
+	),
 	// Read before every request, so it notices in the middle of its work that somebody left or came back.
 	section("who_is_looking", async ({ shown }, context) => {
 		const before = shownText(shown, "who_is_looking");
@@ -103,12 +132,13 @@ const residentSections = (use: Use) => [
 
 export function residentPrompt(
 	use: Use,
+	placeRules: () => readonly HeldThing<typeof BotRulesKind>[],
 	skills: PromptSection,
 	isMain: (id: ConversationId) => boolean,
 ) {
 	const local = new Set<string>();
-	const prompt = [...residentSections(use), skills].map((part) => {
-		if (part.key === "rules") return part;
+	const prompt = [...residentSections(use, placeRules), skills].map((part) => {
+		if (part.key === "hard_rules") return part;
 		local.add(part.key);
 		return section(part.key, (input, context) =>
 			isMain(input.conversationId) ? part.render(input, context) : undefined,

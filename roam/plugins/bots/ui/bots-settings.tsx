@@ -1,8 +1,14 @@
-import type { SessionId, ThingId } from "@earendil-works/pi-roam/v1";
+import {
+	PI_WORKSPACE,
+	type SessionId,
+	type ThingId,
+} from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import {
+	ActionRow,
 	ErrorLine,
 	NotAvailable,
+	PolicyIcon,
 	RowHeading,
 	RowList,
 	RowSheet,
@@ -11,15 +17,19 @@ import {
 	useHeld,
 	useLinks,
 	useLocate,
+	useMakeIn,
 	useMessages,
 	useNames,
+	useWorkspace,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
-import { BotsSettings } from "../contract.ts";
+import { BotRulesKind, BotsSettings } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { placeOf } from "../place.ts";
-import { RulesSettings } from "./rules.tsx";
+
+const SETTINGS_FIELDS = ["globalRules", "bots"] as const;
+const INFO = ["info"] as const;
 
 export function BotsSettingsRow() {
 	const { t } = useMessages(messages);
@@ -47,25 +57,59 @@ export function BotsSettingsRow() {
 
 function Settings() {
 	const { t } = useMessages(messages);
-	const hold = useHeld(BotsSettings, {}, ["rules", "bots"]);
+	const links = useLinks();
+	const makeIn = useMakeIn();
+	const hold = useHeld(BotsSettings, {}, SETTINGS_FIELDS);
+	const pi = useWorkspace(PI_WORKSPACE, INFO);
 	const action = useAction();
-	if (hold.kind === "loading") return null;
+	if (hold.kind === "loading" || pi.kind === "loading") return null;
 	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
 	if (hold.kind !== "ready") return <NotAvailable />;
-	const {
-		plain,
-		data: { rules, bots },
-	} = hold.held;
+	const { globalRules, bots } = hold.held.data;
+	const piWorkspace =
+		pi.kind === "ready" ? pi.held.data.info.workspace : undefined;
 	return (
 		<>
-			<RulesSettings
-				shared
-				rules={rules}
-				busy={action.pending}
-				save={(next) =>
-					void action.run((ctx) => plain.setRules({ rules: next }, ctx))
-				}
-			/>
+			{piWorkspace ? (
+				<>
+					<RowHeading>{t("rules")}</RowHeading>
+					<RowList>
+						{globalRules ? (
+							<ValueRow
+								Icon={PolicyIcon}
+								href={links.href(
+									{ kind: "thing", workspace: piWorkspace, thing: globalRules },
+									{ kind: "settings" },
+								)}
+								label={t("globalHardRules")}
+							/>
+						) : (
+							<ActionRow
+								Icon={PolicyIcon}
+								disabled={action.pending}
+								label={t("addGlobalHardRules")}
+								onChoose={() =>
+									void action.run(async (ctx) => {
+										const { thing } = await makeIn(
+											piWorkspace,
+											BotRulesKind,
+											{
+												name: t("hardRulesKindTitle"),
+												input: { rules: "" },
+											},
+											ctx,
+										);
+										links.open(
+											{ kind: "thing", workspace: piWorkspace, thing },
+											{ kind: "settings" },
+										);
+									})
+								}
+							/>
+						)}
+					</RowList>
+				</>
+			) : null}
 			{action.error ? <ErrorLine text={action.error} /> : null}
 			{bots.length ? (
 				<>
