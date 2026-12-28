@@ -9,7 +9,7 @@
 
 **CHANGES**
 
-- Failed runs no longer trigger extra retries or pause the routine. The agent gets one alert when a run fails and won’t get another until a run succeeds. One-time routines still end after their scheduled run.
+- Failed runs no longer trigger extra retries or pause the routine. The agent gets an alert only for the first failure in a row. A successful run, resuming the routine or saving it again resets the count. One-time routines still end after their scheduled run.
 
 **FIXES**
 
