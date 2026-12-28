@@ -642,14 +642,15 @@ export async function toggleFollow(
 			});
 			following = true;
 		}
-		const { items } = await tx.page(
-			env.tables.follows,
-			query(FollowsTable)
-				.where((r) => eq(r.followeeId, actorId))
-				.orderBy((r) => r.createdAt, "desc"),
-			1_000,
+		// The query sees the previous follow. Count this actor only in its new state.
+		let followersCount = following ? 1 : 0;
+		const followers = query(FollowsTable).where((r) =>
+			eq(r.followeeId, actorId),
 		);
-		return { following, followersCount: items.length };
+		for await (const row of tx.rows(env.tables.follows, followers)) {
+			if (row.followerId !== follower.id) followersCount++;
+		}
+		return { following, followersCount };
 	}, ctx);
 	if (following) {
 		await createNotification(
