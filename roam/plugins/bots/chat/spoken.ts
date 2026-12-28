@@ -10,6 +10,7 @@ import type { EntryRecord } from "@earendil-works/pi-roam/v1/worker";
 import type { ChatAgent } from "../agent.ts";
 import {
 	BotMention,
+	DirectMessage,
 	FeedWake,
 	FromChat,
 	JobTurn,
@@ -47,7 +48,9 @@ const tagged = (mentions: readonly Mention[]) =>
 	);
 
 const TURNS = new Set<string>(
-	[FeedWake, FromChat, JobTurn, RestTime, WakeUp].map(({ kind }) => kind),
+	[DirectMessage, FeedWake, FromChat, JobTurn, RestTime, WakeUp].map(
+		({ kind }) => kind,
+	),
 );
 /** Written to the bot by this plugin, never said to anybody in this chat. */
 const isInternal = (entry: EntryRecord) => TURNS.has(entry.kind);

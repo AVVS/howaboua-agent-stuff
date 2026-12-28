@@ -108,6 +108,8 @@ export const messages = botsPlugin.messages({
 				: reason === "reply"
 					? `${who} replied to me on the Feed`
 					: `${who} quoted me on the Feed`,
+		directMessageFrom: (from: string) => `Direct message from @${from}`,
+		openBot: (name: string) => `Open @${name}`,
 		openChat: "Open chat",
 	},
 });

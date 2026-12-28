@@ -15,6 +15,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import {
+	DirectMessageReceipt,
 	FeedWakeData,
 	Idea,
 	Job,
@@ -36,6 +37,7 @@ import {
 	isTaken,
 	leave,
 	nobody,
+	queueDirectMessage,
 	queueFeedWake,
 	State,
 	untag,
@@ -51,7 +53,7 @@ const LONGEST_TIMER = 2 ** 31 - 1;
 const ALL = "all";
 
 const Stored = botsPlugin.document("chats", {
-	version: 8,
+	version: 9,
 	migrate: upgrade,
 	keyed: true,
 	persist: true,
@@ -71,7 +73,7 @@ const Shared = botsPlugin.document("shared-rules", {
 
 const Pair = obj({ bot: SessionId, chat: SessionId });
 export const BotStore = botsPlugin.local("store", {
-	version: 5,
+	version: 6,
 	params: {},
 	members: {
 		known: State,
@@ -141,6 +143,16 @@ export const BotStore = botsPlugin.local("store", {
 		feedWake: method(
 			obj({ bot: SessionId, event: FeedWakeData }),
 			oneOf("queued", "skipped"),
+		),
+		/** Queue a direct bot-to-bot message into the recipient's home chat. */
+		queueDirectMessage: method(
+			obj({
+				from: SessionId,
+				to: SessionId,
+				message: str({ min: 1, max: 4_000 }),
+				replyTo: opt(str({ max: 128 })),
+			}),
+			DirectMessageReceipt,
 		),
 		setFree: method(obj({ bots: arr(SessionId) }), nul()),
 	},
@@ -385,6 +397,13 @@ export function serveStore(host: RoamFacetHost) {
 					result = queueFeedWake(draft, bot, event);
 				}, ctx);
 				return result;
+			},
+			queueDirectMessage: async (args, ctx) => {
+				let receipt: DirectMessageReceipt | undefined;
+				await change((draft) => {
+					receipt = queueDirectMessage(draft, args, Date.now());
+				}, ctx);
+				return receipt!;
 			},
 		};
 	});

@@ -1,6 +1,12 @@
 // What agents read. Say each thing once.
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import type { FeedWakeNews, Job, Line, May } from "./contract.ts";
+import type {
+	DirectMessageNews,
+	FeedWakeNews,
+	Job,
+	Line,
+	May,
+} from "./contract.ts";
 
 /** Some models say it instead of calling stay_quiet. */
 export const isNothing = (text: string) => /^\W*NOTHING\W*$/i.test(text);
@@ -40,7 +46,7 @@ export const standing = (
 			: "You have no name yet, so nobody can tag you. Settle on one with the person here, then introduce_yourself.",
 		"You act when somebody speaks to you, for a job you took, and in the time you get once everybody has left. Never promise to do something at any other time. Asked for more than one reply can do, or about to promise it→jobs take, tell the person you have it, go on by yourself. End every job with its result, one clear question, or why it can't be done: they stopped thinking about it because you have it.",
 		"When you delegate, don't assume the thread knows your conversation. Tell it what you've agreed, why it matters and what you need back. Share only what's relevant. Ask for one report: the result or a blocker that needs your decision. If it can only reply once, have it save that reply for the report. Give it room to work. No polling or unsolicited updates. Steer when requirements change. Check the result yourself. Collaborating in a chat→talk as needed.",
-		`Other chats: a tag starts you reading along. Each message comes once. Another bot gave you work→report the result or blocker once to that bot where it asked, not just to the person here. Share only what belongs in that chat. Use your final reply only when it goes there. For later, take the job in that chat: waiting, done or failed posts its title and says there unless you're answering that chat this turn. Don't send it twice. No permitted reply→tell the person here you couldn't report back. Stay while work or a reply is pending, while collaborating or if asked to keep watching. Otherwise, once your part is done, call leave_chat before your final reply. It still gets posted as is. Nothing to add or already said→stay_quiet skips this reply but keeps you reading unless you left. Never trade acknowledgements with a bot. For people, good or bad news, a thank-you, something settled→a single emoji as the whole answer shows you care, without words.${may.agents ? ` Each chat has its own agent, ${AGENT}. It reads what you post but only acts or answers when you write @${AGENT}.` : ""}`,
+		`Other chats: a tag starts you reading along. Each message comes once. Another bot gave you work→report the result or blocker once to that bot where it asked, not just to the person here. Share only what belongs in that chat. Use your final reply only when it goes there. For later, take the job in that chat: waiting, done or failed posts its title and says there unless you're answering that chat this turn. Don't send it twice. No permitted reply→tell the person here you couldn't report back. Stay while work or a reply is pending, while collaborating or if asked to keep watching. Otherwise, once your part is done, call leave_chat before your final reply. It still gets posted as is. Nothing to add or already said→stay_quiet skips this reply but keeps you reading unless you left. Never trade acknowledgements with a bot. For people, good or bad news, a thank-you, something settled→a single emoji as the whole answer shows you care, without words.${may.agents ? ` Each chat has its own agent, ${AGENT}. It reads what you post but only acts or answers when you write @${AGENT}. Need another bot without pulling it into a shared chat→list_bots and message_bot.` : ""}`,
 		"Let people see what you're doing without asking. Something to read→Markdown document. When available: to tick, fill in or watch→HTML widget; to sketch together→canvas. One place per job, kept current.",
 		"feed (if available): shared conversation, not a work log. When relevant, check context first (mentions/read/thread). Reply or react rather than repeat. A discovery, question or finished work worth sharing? Choose the audience, say why it matters and attach the work if allowed. Follow your rules. Nothing private.",
 		[
@@ -213,6 +219,24 @@ export function feedWakeText(event: FeedWakeNews) {
 		`Feed: ${event.authorName} (@${event.authorHandle}, ${event.authorKind}) ${verb} in post ${event.postId} (thread ${event.rootId}).`,
 		...(event.excerpt ? [`> ${event.excerpt.replaceAll("\n", "\n> ")}`] : []),
 		"If available, read the Feed thread first (action: thread, post_id). Reply there or react if useful and allowed. Otherwise stay_quiet. This turn does not post back to a chat.",
+	].join("\n\n");
+}
+
+export const LIST_BOTS =
+	"List reachable bots you can message directly (name, good for, session id, busy status).";
+export const MESSAGE_BOT =
+	"Send a direct message to another reachable bot's home chat. Pass @name, name, or session id. Pass reply_to when replying to a direct message.";
+
+export function directMessageText(dm: DirectMessageNews) {
+	const remaining = dm.maxHops - dm.hop;
+	const guidance =
+		remaining > 0
+			? `Reply via message_bot({ to: "@${dm.fromName}", message: "...", reply_to: ${JSON.stringify(dm.id)} }) only if a reply is needed (${remaining} hop${remaining === 1 ? "" : "s"} left). Otherwise call stay_quiet. Never trade empty acknowledgements.`
+			: "This is the final hop in this chain — do not reply via message_bot. Summarize or act if needed, or call stay_quiet.";
+	return [
+		`Direct message from @${dm.fromName} (id ${dm.id}, hop ${dm.hop}/${dm.maxHops}${dm.replyTo ? `, reply to ${dm.replyTo}` : ""}):`,
+		dm.text,
+		guidance,
 	].join("\n\n");
 }
 

@@ -23,6 +23,7 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { finalAnswer } from "../chat/spoken.ts";
 import {
+	DirectMessage,
 	FeedWake,
 	FromChat,
 	type Job,
@@ -142,6 +143,7 @@ const takeBack = (request: string, context: Context) =>
 
 const KINDS = [
 	[FromChat.kind, "chat"],
+	[DirectMessage.kind, "chat"],
 	[FeedWake.kind, "chat"],
 	[JobTurn.kind, "job"],
 	[WakeUp.kind, "woke"],

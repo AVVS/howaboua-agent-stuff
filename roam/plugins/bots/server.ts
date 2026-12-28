@@ -39,7 +39,13 @@ import {
 	RoamVilleWakeBridge,
 	type RoamVilleWakeBridgeService,
 } from "./roamville.ts";
-import { keyOf, mayWrite, personMay, reachable } from "./server/access.ts";
+import {
+	keyOf,
+	mayWrite,
+	personMay,
+	reachable,
+	reachablePeers,
+} from "./server/access.ts";
 import { followIdeas } from "./server/ideas.ts";
 import { readPet, takePet } from "./server/pets.ts";
 import { followQuestions } from "./server/questions.ts";
@@ -202,6 +208,23 @@ export default defineFacet((host, self) => {
 			const runtime = object.registry(ServerRuntime);
 			const followers = () =>
 				store.known.value.follows.filter(({ chat }) => chat === session);
+			const requireDirectSender = () => {
+				const current = store.known.value;
+				const sender = current.bots.find((bot) => bot.session === session);
+				if (!sender)
+					throw invalid("args", "Only bots can use direct bot messaging");
+				if (!sender.may.agents)
+					throw invalid(
+						"args",
+						"You have 'Talk with other agents' switched off",
+					);
+				if (!sender.name)
+					throw invalid(
+						"args",
+						"Set your name with introduce_yourself before messaging other bots",
+					);
+				return { current, sender };
+			};
 			return {
 				here: async (_args, ctx) => ({
 					bots: await runtime.value.host.root(
@@ -218,6 +241,56 @@ export default defineFacet((host, self) => {
 						.filter(({ on }) => on)
 						.map(({ bot, seen }) => ({ bot, seen })),
 				}),
+				bots: async (_args, ctx) => {
+					const { current } = requireDirectSender();
+					const peers = await runtime.value.host.root(
+						(root) => reachablePeers(current, session, root),
+						ctx,
+					);
+					const { work, own, jobs } = store.known.value;
+					return peers
+						.filter((bot) => bot.may.agents)
+						.map((bot) => ({
+							session: bot.session,
+							name: bot.name,
+							about: bot.about,
+							busy:
+								work.some((item) => item.bot === bot.session) ||
+								own.includes(bot.session) ||
+								jobs.some(
+									(job) => job.bot === bot.session && job.state === "working",
+								),
+						}));
+				},
+				directMessage: async ({ to, message, replyTo }, ctx) => {
+					const { current } = requireDirectSender();
+					const trimmed = to.trim();
+					const normalized = trimmed.replace(/^@/, "").toLowerCase();
+					const peers = await runtime.value.host.root(
+						(root) => reachablePeers(current, session, root),
+						ctx,
+					);
+					const target = peers.find(
+						(bot) =>
+							bot.session === trimmed || bot.name.toLowerCase() === normalized,
+					);
+					if (!target)
+						throw invalid("args", `No reachable bot called ${trimmed}`);
+					if (!target.may.agents)
+						throw invalid(
+							"args",
+							`@${target.name} has 'Talk with other agents' switched off`,
+						);
+					return store.queueDirectMessage(
+						{
+							from: session,
+							to: target.session,
+							message,
+							...(replyTo !== undefined ? { replyTo } : {}),
+						},
+						ctx,
+					);
+				},
 				heard: async ({ lines, tags, settled }, ctx) => {
 					const bots = new Set(
 						store.known.value.bots.map((bot) => bot.session),

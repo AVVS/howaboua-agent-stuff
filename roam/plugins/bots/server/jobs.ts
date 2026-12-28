@@ -39,6 +39,7 @@ function push(state: State, job: Job, why: string) {
 		job: { title: job.title, why },
 		woke: false,
 		feed: null,
+		direct: null,
 	});
 }
 
@@ -61,6 +62,7 @@ function report(state: State, job: Job) {
 		job: null,
 		woke: false,
 		feed: null,
+		direct: null,
 	});
 }
 

@@ -12,6 +12,7 @@ import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	ChatWorker,
 	type ChatNews,
+	DirectMessage,
 	FeedWake,
 	FromChat,
 	JobTurn,
@@ -20,7 +21,7 @@ import {
 } from "../contract.ts";
 import type { RoamContext } from "../plugin.ts";
 import { placeOf } from "../place.ts";
-import { feedWakeText, news } from "../tool-copy.ts";
+import { directMessageText, feedWakeText, news } from "../tool-copy.ts";
 import type { Outgoing } from "./state.ts";
 
 type Entry = Static<typeof Turn>["entry"];
@@ -87,6 +88,11 @@ export function deliver(
 			return start("Feed", feedWakeText(item.feed), {
 				kind: FeedWake.kind,
 				data: item.feed,
+			});
+		if (item.direct)
+			return start(`@${item.direct.fromName}`, directMessageText(item.direct), {
+				kind: DirectMessage.kind,
+				data: item.direct,
 			});
 		if (item.job || item.woke)
 			return start(

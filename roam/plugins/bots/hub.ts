@@ -18,6 +18,16 @@ type Call = <T>(
 const over = (call: Call) => ({
 	here: (context: Context) =>
 		call(async (ctx) => (await ctx.get(Hub, {})).here({}, ctx), context),
+	bots: (context: Context) =>
+		call(async (ctx) => (await ctx.get(Hub, {})).bots({}, ctx), context),
+	directMessage: (
+		args: { to: string; message: string; replyTo?: string },
+		context: Context,
+	) =>
+		call(
+			async (ctx) => (await ctx.get(Hub, {})).directMessage(args, ctx),
+			context,
+		),
 	heard: (
 		news: { lines: Line[]; tags: Tag[]; settled: boolean },
 		context: Context,

@@ -30,6 +30,7 @@ import {
 	BotPost,
 	BotReaction,
 	BotRulesKind,
+	DirectMessage,
 	FeedWake,
 	FromChat,
 	JobTurn,
@@ -46,6 +47,7 @@ import { botsPlugin } from "./plugin.ts";
 import { besideSend } from "./shared/roam-readers/readers.tsx";
 import { BotsSettingsRow } from "./ui/bots-settings.tsx";
 import { Companion } from "./ui/companion.tsx";
+import { DirectMessageNotice } from "./ui/direct-message.tsx";
 import { Face } from "./ui/face.tsx";
 import { FollowingBots, useIsFollowed } from "./ui/following.tsx";
 import { FromChatNews } from "./ui/from-chat.tsx";
@@ -75,6 +77,9 @@ export default defineFacet((host, self) => {
 	]);
 	entryRenderer(self, FromChat, ({ entry }) => (
 		<FromChatNews news={entry.data} />
+	));
+	entryRenderer(self, DirectMessage, ({ entry }) => (
+		<DirectMessageNotice news={entry.data} />
 	));
 	entryRenderer(self, FeedWake, function FeedWoke({ entry }) {
 		const { t } = useMessages(messages);

@@ -205,6 +205,13 @@ export const BotKind = BotKindV8.evolve((e) =>
 
 export const Bot = obj({ session: SessionId, name: str(), about: str() });
 export type Bot = Static<typeof Bot>;
+export const PeerBot = obj({
+	session: SessionId,
+	name: str(),
+	about: str(),
+	busy: bool(),
+});
+export type PeerBot = Static<typeof PeerBot>;
 const FacedBot = obj({
 	session: SessionId,
 	name: str(),
@@ -276,6 +283,32 @@ export const FeedWakeData = obj({
 });
 export type FeedWakeNews = Static<typeof FeedWakeData>;
 export const FeedWake = botsPlugin.entry<FeedWakeNews>("feed-wake");
+
+/** A direct message from one bot to another, delivered into the recipient's home chat. */
+export const DirectMessageData = obj({
+	id: str(),
+	from: SessionId,
+	fromName: str(),
+	to: SessionId,
+	toName: str(),
+	text: str({ min: 1, max: 4_000 }),
+	replyTo: nullable(str()),
+	hop: int({ min: 1 }),
+	maxHops: int({ min: 1 }),
+	at: int(),
+});
+export type DirectMessageNews = Static<typeof DirectMessageData>;
+export const DirectMessage =
+	botsPlugin.entry<DirectMessageNews>("direct-message");
+
+export const DirectMessageReceipt = obj({
+	id: str(),
+	to: str(),
+	session: SessionId,
+	hop: int({ min: 1 }),
+	maxHops: int({ min: 1 }),
+});
+export type DirectMessageReceipt = Static<typeof DirectMessageReceipt>;
 
 /** The first message in a new bot's chat. */
 export const Welcome = botsPlugin.entry<Record<string, never>>("welcome");
@@ -406,7 +439,7 @@ export const People = obj({
 
 /** The server, for a session's own worker: as a chat that bots follow, and as a bot. */
 export const Hub = botsPlugin.remote("hub", {
-	version: 2,
+	version: 3,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ session: SessionId }),
@@ -419,6 +452,17 @@ export const Hub = botsPlugin.remote("hub", {
 				bots: arr(Bot),
 				follows: arr(obj({ bot: SessionId, seen: int() })),
 			}),
+		),
+		/** Reachable bots with 'Talk with other agents' enabled (for a bot with it enabled). */
+		bots: method(obj({}), arr(PeerBot)),
+		/** Send a direct message to another reachable bot's home chat. */
+		directMessage: method(
+			obj({
+				to: str({ min: 1, max: 128 }),
+				message: str({ min: 1, max: 4_000 }),
+				replyTo: opt(str({ max: 128 })),
+			}),
+			DirectMessageReceipt,
 		),
 		heard: method(
 			obj({ lines: arr(Line), tags: arr(Tag), settled: bool() }),

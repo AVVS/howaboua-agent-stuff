@@ -4,6 +4,7 @@ import {
 	arr,
 	bool,
 	int,
+	invalid,
 	nullable,
 	obj,
 	SessionId,
@@ -12,6 +13,9 @@ import {
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
 import {
+	DirectMessageData,
+	type DirectMessageNews,
+	type DirectMessageReceipt,
 	FeedWakeData,
 	type FeedWakeNews,
 	Idea,
@@ -25,6 +29,12 @@ import { AGENT, cut, isNothing, wake as wakeText } from "../tool-copy.ts";
 
 const MAX_LINES = 60;
 const MAX_TEXT = 6_000;
+const MAX_DIRECT_HOPS = 6;
+const MAX_PAIR_MESSAGES = 8;
+const MAX_SENDER_MESSAGES = 16;
+const DIRECT_WINDOW_MS = 10 * 60_000;
+const DIRECT_CHAIN_WINDOW_MS = 2 * 60_000;
+const MAX_DIRECT_HISTORY = 200;
 
 const Follow = obj({
 	bot: SessionId,
@@ -70,8 +80,19 @@ const Outgoing = obj({
 	woke: bool(),
 	/** A turn triggered by Feed activity. `chat` is then its own. */
 	feed: nullable(FeedWakeData),
+	/** A direct message from another bot. `chat` is then its own. */
+	direct: nullable(DirectMessageData),
 });
 export type Outgoing = Static<typeof Outgoing>;
+
+const DirectRecord = obj({
+	id: str(),
+	from: SessionId,
+	to: SessionId,
+	replyTo: nullable(str()),
+	hop: int({ min: 1 }),
+	at: int(),
+});
 
 export const State = obj({
 	/** `thing`: the settings entry that makes it a bot. */
@@ -98,6 +119,8 @@ export const State = obj({
 	own: arr(SessionId),
 	/** Recently queued Feed wake keys, so retries never double-wake. */
 	seenFeed: arr(str()),
+	/** Recent bot-to-bot direct message metadata for loop and rate limiting. */
+	directHistory: arr(DirectRecord),
 });
 export type State = Static<typeof State>;
 export const nobody = (): State => ({
@@ -110,11 +133,22 @@ export const nobody = (): State => ({
 	free: [],
 	own: [],
 	seenFeed: [],
+	directHistory: [],
 });
-/** Version 1 woke the chat's agent for everything a bot said. Version 2 had no jobs, version 3 slept until called, version 4 worked at any time, version 5 suggested nobody and had no switches, version 7 had no feed wakes. */
+/** Version 1 woke the chat's agent for everything a bot said. Version 2 had no jobs, version 3 slept until called, version 4 worked at any time, version 5 suggested nobody and had no switches, version 7 had no feed wakes, version 8 had no direct messages. */
 export function upgrade(old: unknown): State {
-	const { bots, follows, outgoing, jobs, ideas, free, own, seenFeed, ...rest } =
-		old as State;
+	const {
+		bots,
+		follows,
+		outgoing,
+		jobs,
+		ideas,
+		free,
+		own,
+		seenFeed,
+		directHistory,
+		...rest
+	} = old as State;
 	return {
 		...rest,
 		bots: bots.map((bot) => ({ ...bot, may: bot.may ?? MAY })),
@@ -125,12 +159,14 @@ export function upgrade(old: unknown): State {
 			job: item.job ?? null,
 			woke: item.woke ?? false,
 			feed: item.feed ?? null,
+			direct: item.direct ?? null,
 		})),
 		jobs: (jobs ?? []).map((job) => ({ ...job, own: job.own ?? false })),
 		ideas: ideas ?? [],
 		free: free ?? [],
 		own: own ?? [],
 		seenFeed: seenFeed ?? [],
+		directHistory: directHistory ?? [],
 	};
 }
 
@@ -261,6 +297,7 @@ function hand(state: State) {
 			job: null,
 			woke: false,
 			feed: null,
+			direct: null,
 		});
 		// To the back of the queue.
 		state.follows.push({
@@ -315,6 +352,7 @@ export function answered(
 			job: null,
 			woke: false,
 			feed: null,
+			direct: null,
 		});
 	}
 	hand(state);
@@ -349,6 +387,7 @@ export function wakeBot(state: State, bot: SessionId, feedDigest = "") {
 		job: null,
 		woke: true,
 		feed: null,
+		direct: null,
 	});
 }
 
@@ -384,8 +423,133 @@ export function queueFeedWake(
 		job: null,
 		woke: false,
 		feed: event,
+		direct: null,
 	});
 	return "queued";
+}
+
+/** Queues a direct bot-to-bot message into the recipient's home chat with anti-loop caps. */
+export function queueDirectMessage(
+	state: State,
+	args: {
+		readonly from: SessionId;
+		readonly to: SessionId;
+		readonly message: string;
+		readonly replyTo?: string | undefined;
+	},
+	now: number,
+): DirectMessageReceipt {
+	const sender = state.bots.find((bot) => bot.session === args.from);
+	if (!sender) throw invalid("args", "Only bots can send direct messages");
+	if (!sender.may.agents)
+		throw invalid("args", "You have 'Talk with other agents' switched off");
+	if (!sender.name)
+		throw invalid(
+			"args",
+			"Set your name with introduce_yourself before messaging other bots",
+		);
+	const recipient = state.bots.find((bot) => bot.session === args.to);
+	if (!recipient || !recipient.name)
+		throw invalid("args", `No reachable bot called ${args.to}`);
+	if (!recipient.may.agents)
+		throw invalid(
+			"args",
+			`@${recipient.name} has 'Talk with other agents' switched off`,
+		);
+	const text = args.message.trim();
+	if (!text) throw invalid("args", "Message cannot be empty");
+
+	const replyToId = args.replyTo?.trim() || null;
+	const parent = replyToId
+		? state.directHistory.find(
+				(row) =>
+					row.id === replyToId &&
+					row.to === sender.session &&
+					row.from === recipient.session,
+			)
+		: undefined;
+	const recentIncoming = state.directHistory.findLast(
+		(row) =>
+			row.from === recipient.session &&
+			row.to === sender.session &&
+			now - row.at <= DIRECT_CHAIN_WINDOW_MS,
+	);
+	const hop = Math.max(
+		parent ? parent.hop + 1 : 1,
+		recentIncoming ? recentIncoming.hop + 1 : 1,
+	);
+
+	const windowStart = now - DIRECT_WINDOW_MS;
+	let pairCount = 0;
+	let senderCount = 0;
+	for (const row of state.directHistory) {
+		if (row.at < windowStart) continue;
+		if (row.from === sender.session) senderCount++;
+		if (
+			(row.from === sender.session && row.to === recipient.session) ||
+			(row.from === recipient.session && row.to === sender.session)
+		) {
+			pairCount++;
+		}
+	}
+	if (
+		hop > MAX_DIRECT_HOPS ||
+		pairCount >= MAX_PAIR_MESSAGES ||
+		senderCount >= MAX_SENDER_MESSAGES
+	) {
+		throw invalid(
+			"args",
+			`Direct message limit reached with @${recipient.name}. Stop the back-and-forth, summarize where things stand, and ask a person if a decision is needed.`,
+		);
+	}
+
+	const id = uuidv7();
+	const news: DirectMessageNews = {
+		id,
+		from: sender.session,
+		fromName: sender.name,
+		to: recipient.session,
+		toName: recipient.name,
+		text,
+		replyTo: parent ? parent.id : replyToId,
+		hop,
+		maxHops: MAX_DIRECT_HOPS,
+		at: now,
+	};
+	state.directHistory = [
+		...state.directHistory,
+		{
+			id,
+			from: sender.session,
+			to: recipient.session,
+			replyTo: news.replyTo,
+			hop,
+			at: now,
+		},
+	].slice(-MAX_DIRECT_HISTORY);
+	state.outgoing.push({
+		id,
+		bot: recipient.session,
+		chat: recipient.session,
+		toBot: true,
+		lines: [],
+		by: null,
+		before: [],
+		older: null,
+		text: "",
+		wake: true,
+		job: null,
+		woke: false,
+		feed: null,
+		direct: news,
+	});
+	return {
+		id,
+		to: recipient.name,
+		session: recipient.session,
+		hop,
+		maxHops: MAX_DIRECT_HOPS,
+	};
 }
 
 /** The bot leaves. What it still says in this turn is posted. */

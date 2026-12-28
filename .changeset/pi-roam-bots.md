@@ -15,6 +15,7 @@
 - The sidebar lists all your bots under **Bots**, with pictures beside their names. In a project, bots come first and their pictures take the place of the time and spinner.
 - A bot session can also run Disca on the same chat: Discord turns stay out of Roam chat-following and Jobs, and Disca’s naps take over quiet rest when enabled.
 - Bots can set their picture directly from an Image Thing ID or Browser screenshot handle without saving a temporary `.png` file first.
+- Bots with **Talk with other agents** enabled can list reachable peer bots (`list_bots`) and send direct messages (`message_bot`) without needing Feed or a shared chat; messages appear as collapsible notices in the recipient’s home chat with built-in hop and rate caps.
 
 **CHANGES**
 

@@ -57,7 +57,7 @@ import { jobsTool, keepsGoing } from "./bot/jobs.ts";
 import { quietTurns } from "./bot/quiet.ts";
 import { resting } from "./bot/rest.ts";
 import { skillsSection } from "./bot/skills.ts";
-import { botTools, suggestTool } from "./bot/tools.ts";
+import { botTools, directBotTools, suggestTool } from "./bot/tools.ts";
 import { startTurn, tell } from "./bot/turn.ts";
 import { listen } from "./chat/listen.ts";
 import { page } from "./chat/pages.ts";
@@ -323,6 +323,7 @@ export default defineFacet((host, self) => {
 	});
 
 	const suggest = suggestTool(turnHub);
+	const direct = directBotTools(turnHub);
 	const tools = [
 		quiet.tool,
 		jobsTool(turnHub, quiet.mustTell),
@@ -351,6 +352,7 @@ export default defineFacet((host, self) => {
 					() => imageSources,
 				),
 				...tools,
+				...(use.may.value.agents ? direct : []),
 				...(use.may.value.ideas ? [suggest] : []),
 			],
 			prompt,
