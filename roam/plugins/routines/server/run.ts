@@ -98,6 +98,11 @@ export function runRoutine(
 							root,
 						);
 					}
+					return {
+						ending: "failed",
+						text: `Feed publish failed: ${error instanceof Error ? error.message : String(error)}`,
+						...(outcome.cost ? { cost: outcome.cost } : {}),
+					};
 				}
 			}
 		}
