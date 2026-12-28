@@ -261,6 +261,7 @@ export class CellTools {
 		const references = cellReferences(this.#public);
 		const route = this.#catalog.get(name);
 		if (action !== undefined) {
+			if (route && !route.grouped) return describeRoute(route, references);
 			const tool = route && actionTool(route, action);
 			if (!route || !tool)
 				throw Host.fail(
