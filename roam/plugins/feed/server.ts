@@ -12,13 +12,7 @@ import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import { FeedApi, FeedInbox, FeedWorkerApi } from "./contract.ts";
 import { feedPlugin } from "./plugin.ts";
-import {
-	FeedActors,
-	FeedBridge,
-	FeedCardValidator,
-	type FeedActorProvider,
-	type FeedCardValidatorService,
-} from "./registries.ts";
+import { FeedActors, FeedBridge, FeedCardValidator } from "./registries.ts";
 import { describeWorkspaceName, workspaceOfSession } from "./server/access.ts";
 import { serveFeedKind } from "./server/kind.ts";
 import { toHandle } from "./server/parse.ts";
@@ -31,8 +25,6 @@ import {
 } from "./server/store.ts";
 
 export default defineFacet((host, self) => {
-	let actorProviders: readonly FeedActorProvider[] = [];
-	let cardValidator: FeedCardValidatorService | undefined;
 	let service: FeedService | undefined;
 	const readyWaiters = new Set<(svc: FeedService) => void>();
 
@@ -61,16 +53,13 @@ export default defineFacet((host, self) => {
 
 	host.serve(FeedActors, {
 		compose(table) {
-			actorProviders = table.flatMap(({ value }) => (value ? [value] : []));
-			service?.invalidateActors();
-			return actorProviders;
+			return table.flatMap(({ value }) => (value ? [value] : []));
 		},
 	});
 
 	host.serve(FeedCardValidator, {
 		compose(table) {
-			cardValidator = table.find(({ value }) => value)?.value;
-			return cardValidator;
+			return table.find(({ value }) => value)?.value;
 		},
 	});
 
@@ -82,8 +71,6 @@ export default defineFacet((host, self) => {
 
 	serveFeedKind(host);
 	serveFeedService(host, {
-		actorProviders: () => actorProviders,
-		cardValidator: () => cardValidator,
 		onReady: (ready) => {
 			service = ready;
 			for (const waiter of readyWaiters) waiter(ready);

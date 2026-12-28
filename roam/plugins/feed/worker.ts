@@ -1,4 +1,9 @@
-import { defineFacet, withTicks } from "@earendil-works/pi-roam/v1";
+import {
+	contribute,
+	defineFacet,
+	untilAborted,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
 import { defineExtension, section } from "@earendil-works/pi-roam/v1/worker";
 import {
 	againWhen,
@@ -23,9 +28,23 @@ export default defineFacet((host, self) => {
 
 	host.serve(FeedCardValidator, {
 		compose(table) {
-			cardValidator = table.find(({ value }) => value)?.value;
-			return cardValidator;
+			return table.find(({ value }) => value)?.value;
 		},
+	});
+
+	contribute(host, feedPlugin.id("card-validator"), (part) => {
+		const validator = part.registry(FeedCardValidator);
+		part.on(validator, ({ value }) => {
+			cardValidator = value;
+		});
+		part.onLive(async (ctx) => {
+			cardValidator = validator.value;
+			try {
+				await untilAborted(ctx);
+			} finally {
+				cardValidator = undefined;
+			}
+		});
 	});
 
 	self.contribute(HarnessPlugins, [

@@ -152,7 +152,6 @@ export function sessionActorId(session: SessionId): string {
 
 export interface FeedService {
 	getRevision(): number;
-	invalidateActors(): void;
 	subscribeRevision(fn: (rev: number) => void): () => void;
 	getUnread(personId: string, ctx: RoamContext): Promise<number>;
 	subscribeUnread(personId: string, fn: (count: number) => void): () => void;

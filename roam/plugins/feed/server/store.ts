@@ -15,10 +15,10 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { DEFAULT_GUARDRAILS, FeedKind } from "../contract.ts";
 import { feedPlugin, type RoamContext, type RoamFacetHost } from "../plugin.ts";
-import type {
-	ExternalActor,
-	FeedActorProvider,
-	FeedCardValidatorService,
+import {
+	type ExternalActor,
+	FeedActors,
+	FeedCardValidator,
 } from "../registries.ts";
 import {
 	allKnownActors,
@@ -95,13 +95,13 @@ export const FeedServiceHost = feedPlugin.local("service-host", {
 export function serveFeedService(
 	host: RoamFacetHost,
 	deps: {
-		actorProviders: () => readonly FeedActorProvider[];
-		cardValidator: () => FeedCardValidatorService | undefined;
 		onReady: (service: FeedService) => void;
 	},
 ) {
 	host.serve(FeedServiceHost, (_params, self) => {
 		const runtime = self.registry(ServerRuntime);
+		const actorProvidersReg = self.registry(FeedActors);
+		const cardValidatorReg = self.registry(FeedCardValidator);
 		const tables = {
 			posts: self.table(PostsTable),
 			reactions: self.table(ReactionsTable),
@@ -130,7 +130,8 @@ export function serveFeedService(
 			items: [],
 		};
 
-		const waker = new WakeDispatcher(deps.actorProviders, (workspace, ctx) =>
+		const actorProviders = () => actorProvidersReg.value ?? [];
+		const waker = new WakeDispatcher(actorProviders, (workspace, ctx) =>
 			runtime.value.host.root((root) => guardrailsFor(workspace, root), ctx),
 		);
 
@@ -139,6 +140,11 @@ export function serveFeedService(
 			revisionW.set(revision);
 			for (const fn of revisionListeners) fn(revision);
 		};
+
+		self.on(actorProvidersReg, () => {
+			externalCache = { at: 0, items: [] };
+			bumpRevision();
+		});
 
 		const loadExternalActors = async (
 			ctx: RoamContext,
@@ -149,7 +155,7 @@ export function serveFeedService(
 				return externalCache.items;
 			}
 			const lists = await Promise.all(
-				deps.actorProviders().map((p) => p.list(ctx).catch(() => [])),
+				actorProviders().map((p) => p.list(ctx).catch(() => [])),
 			);
 			const byId = new Map<string, ExternalActor>();
 			for (const actor of lists.flat()) {
@@ -190,7 +196,7 @@ export function serveFeedService(
 				for (const fn of unreadListeners) fn(personId, count);
 			},
 			loadExternalActors,
-			cardValidator: deps.cardValidator,
+			cardValidator: () => cardValidatorReg.value,
 			waker,
 			getLiveCtx: () => liveCtx,
 		};
@@ -259,10 +265,6 @@ export function serveFeedService(
 
 		const service: FeedService = {
 			getRevision: () => revision,
-			invalidateActors: () => {
-				externalCache = { at: 0, items: [] };
-				bumpRevision();
-			},
 			subscribeRevision: (fn) => {
 				revisionListeners.add(fn);
 				return () => revisionListeners.delete(fn);
