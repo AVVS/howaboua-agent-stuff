@@ -10,6 +10,7 @@ import {
 	GuardianKind,
 	Reviewer,
 	type Rule,
+	type RuleV1,
 	Rules,
 } from "./contract.ts";
 import { guardianPlugin } from "./plugin.ts";
@@ -19,14 +20,35 @@ const none: { rules: Rule[]; reviewer: Reviewer } = {
 	reviewer: null,
 };
 const settings = guardianPlugin.thingValue(GuardianKind, "config", {
-	version: 1,
+	version: 2,
+	migrate(old, from) {
+		if (from !== 1 || !old || typeof old !== "object" || Array.isArray(old))
+			throw new Error("Invalid Guardian settings migration");
+		return old as { rules: Rule[]; reviewer: Reviewer };
+	},
 	schema: obj({ rules: Rules, reviewer: Reviewer }),
 	empty: none,
 });
 
+function isV1Rule(rule: Rule): rule is RuleV1 {
+	return rule.action !== "allow";
+}
+
 export default defineFacet((host, self) => {
 	serveRequestTypes(self, [ApprovalRequest]);
 	thingServer(host, GuardianKind, {
+		accepts: {
+			1: {
+				state: {
+					rules: (current) => current.filter(isV1Rule),
+				},
+				methods: {
+					setRules: {
+						args: (old) => old,
+					},
+				},
+			},
+		},
 		values: [settings],
 		making: async ({ thing, input }, ctx) => {
 			const seen = new Set<string>();

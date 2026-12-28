@@ -11,8 +11,12 @@ import { messages } from "./messages.ts";
 import { guardianPlugin } from "./plugin.ts";
 import { GuardianMake, GuardianSettings } from "./settings.tsx";
 import { GuardianShareNote } from "./share.tsx";
+import { GuardianActionCatalog } from "./shared/roam-guardian-policy/policy.ts";
 
-export default defineFacet((_host, self) => {
+export default defineFacet((host, self) => {
+	host.serve(GuardianActionCatalog, {
+		compose: (table) => table.flatMap(({ value }) => value ?? []),
+	});
 	thingPage(self, GuardianKind, {
 		title: messages.message("kindTitle"),
 		icon: PolicyIcon,
