@@ -27,14 +27,34 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { browserTools } from "./automation/tools.ts";
 import { BrowserSettingsKind } from "./contract.ts";
+import { createBrowserGuardianClassifier } from "./guardian-policy.ts";
 import { browserPlugin } from "./plugin.ts";
 import { Routing } from "./machine/routing.ts";
 import { keepTabs } from "./pane/saved.ts";
 import { servePane } from "./pane/worker.ts";
+import { GuardianActionClassifiers } from "./shared/roam-guardian-policy/policy.ts";
 
 export default defineFacet((host) => {
 	const routing = new Routing();
 	servePane(host, routing);
+	contribute(host, browserPlugin.id("guardian-policy"), (part) => {
+		part.contribute(
+			GuardianActionClassifiers,
+			createBrowserGuardianClassifier((refId, targetHost) => {
+				const machines = routing.list();
+				const candidates = targetHost
+					? machines.filter(
+							(m) => m.machine === targetHost || m.name === targetHost,
+						)
+					: machines;
+				for (const { machine } of candidates) {
+					const info = routing.pane(machine).info(refId);
+					if (info) return { url: info.url, profile: info.profile };
+				}
+				return undefined;
+			}),
+		);
+	});
 	let nameOf: (id: ConversationId) => string = () => "";
 	contribute(host, browserPlugin.id("presence"), (part) => {
 		const settings = part.registry(SessionSettings);

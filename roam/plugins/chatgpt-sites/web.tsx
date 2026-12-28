@@ -12,7 +12,9 @@ import {
 	useWatch,
 } from "@earendil-works/pi-roam/v1/web";
 import { SitesSettingsKind } from "./contract.ts";
+import { SITES_ACTION_CATALOG } from "./guardian-policy.ts";
 import { messages } from "./messages.ts";
+import { GuardianActionCatalog } from "./shared/roam-guardian-policy/policy.ts";
 
 import { registerCards } from "./publication/cards.tsx";
 
@@ -25,6 +27,7 @@ export default defineFacet((_host, self) => {
 		configuration: true,
 		settings: { component: SitesSettings },
 	});
+	self.contribute(GuardianActionCatalog, SITES_ACTION_CATALOG);
 	self.contribute(Translations, messages.translations);
 });
 function SitesSettings({

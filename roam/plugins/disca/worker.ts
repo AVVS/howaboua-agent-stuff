@@ -38,6 +38,7 @@ import {
 } from "./contract.ts";
 import { defaults } from "./defaults.ts";
 import type { DiscordLife } from "./discord-host.ts";
+import { DISCA_GUARDIAN_CLASSIFIER } from "./guardian-policy.ts";
 import {
 	identitySections,
 	readDiscaPageWith,
@@ -56,6 +57,7 @@ import { discaPlugin } from "./plugin.ts";
 import { createResidency } from "./residency.ts";
 import { serveSession } from "./session-remote.ts";
 import { SETUP, setupTool } from "./setup/tool.ts";
+import { GuardianActionClassifiers } from "./shared/roam-guardian-policy/policy.ts";
 import { BotPresent, RestOwners } from "./shared/roam-resident/resident.ts";
 import { VoicePersonas } from "./shared/roam-voice/personas.ts";
 import { PccToolPresentation } from "./shared/tool-presentation.ts";
@@ -110,6 +112,9 @@ export default defineFacet((host, self) => {
 		part.contribute(HarnessPlugins, [
 			defineExtension({ name: "howaboua.disca.naps", tasks: [naps.task] }),
 		]);
+	});
+	contribute(host, discaPlugin.id("guardian-policy"), (part) => {
+		part.contribute(GuardianActionClassifiers, DISCA_GUARDIAN_CLASSIFIER);
 	});
 	contribute(host, discaPlugin.id("pcc-tools"), (part) => {
 		part.contribute(PccToolPresentation, {

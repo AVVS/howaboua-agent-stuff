@@ -26,7 +26,9 @@ import {
 	SITES_TOOL,
 	SitesSettingsKind,
 } from "./contract.ts";
+import { SITES_GUARDIAN_CLASSIFIER } from "./guardian-policy.ts";
 import { sitesPlugin } from "./plugin.ts";
+import { GuardianActionClassifiers } from "./shared/roam-guardian-policy/policy.ts";
 import { PccToolPresentation } from "./shared/tool-presentation.ts";
 import {
 	NodeExecutionEnv,
@@ -53,6 +55,9 @@ async function result(run: () => Promise<unknown>) {
 }
 
 export default defineFacet((host) => {
+	contribute(host, sitesPlugin.id("guardian-policy"), (part) => {
+		part.contribute(GuardianActionClassifiers, SITES_GUARDIAN_CLASSIFIER);
+	});
 	contribute(host, sitesPlugin.id("pcc-tools"), (part) => {
 		part.contribute(PccToolPresentation, {
 			[SITES_TOOL]: { alias: "sites", exposure: "hidden" },

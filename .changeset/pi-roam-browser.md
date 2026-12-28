@@ -8,3 +8,4 @@
 - Agents can check passive per-machine browser readiness (Chromium, Ardia, CDP and personal-browser access) through `status` without launching a browser.
 - Agents can ask you to enable personal-browser access or update Browser settings via a prefilled Inbox Make request.
 - Sharing a place with Browser enabled now shows a reminder about the shared agent profile and personal browser access.
+- With Guardian installed, Browser actions expose readable summaries and semantic rule presets (`browser.user`, `browser.evaluate`, `browser.upload`, `browser.navigate`, `browser.submit`).

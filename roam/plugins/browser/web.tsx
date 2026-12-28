@@ -45,8 +45,10 @@ import {
 	DEFAULT_CDP_URL,
 } from "./contract.ts";
 import { BrowserPane, browserRoute, type BrowserSpot } from "./contract.web.ts";
+import { BROWSER_ACTION_CATALOG } from "./guardian-policy.ts";
 import { messages } from "./messages.ts";
 import { browserPlugin } from "./plugin.ts";
+import { GuardianActionCatalog } from "./shared/roam-guardian-policy/policy.ts";
 
 export default defineFacet((_host, self) => {
 	thingPage(self, BrowserSettingsKind, {
@@ -89,6 +91,7 @@ export default defineFacet((_host, self) => {
 			commands: Arrivals,
 		}),
 	]);
+	self.contribute(GuardianActionCatalog, BROWSER_ACTION_CATALOG);
 	self.contribute(Translations, messages.translations);
 });
 
