@@ -25,14 +25,14 @@ Scripts run as an async function body receiving `(memory, event)` with zero mode
 Return nothing (or `{ memory }`) to stay quiet, or return an object with:
 
 - `post`: Markdown posted directly to the chat (no model turn).
-- `wake`: Text handed to the agent along with `prompt` (runs aside by default, or in chat with `in_chat: true`).
+- `wake`: Compact summary text handed to the agent along with `prompt` (runs aside by default, or in chat with `in_chat: true`). Use short IDs or SHAs and brief lines instead of raw dumps.
 - `feed`: Text to publish to a shared feed when available (`postTo: "chat" | "feed" | "both"`).
 - `card`: Optional `{ code, title? }` interactive card payload (≤ 32 KB code, ≤ 120 char title) attached to the published feed post.
 - `links`: Optional array (≤ 5) of `{ label, url }` (`http://` or `https://`) links attached to the published feed post.
 - `memory`: Replaces stored JSON memory.
 - `done: true`: Stops future runs (for timed routines, never schedules again; for event routines, pauses the trigger).
 
-Throw when an upstream source is unreachable or unexpectedly empty so failures surface instead of looking quiet.
+Keep routine `prompt` text terse and `{ wake }` payloads short, especially with `in_chat: true`, because every wake appends both to the conversation context. Throw when an upstream source is unreachable or unexpectedly empty so failures surface instead of looking quiet.
 
 ## Suggesting Routines
 
