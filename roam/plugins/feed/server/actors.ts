@@ -14,7 +14,13 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import type { Actor, NotificationKind, TrendingTag } from "../contract.ts";
 import type { RoamContext } from "../plugin.ts";
-import { AccessChecker, type FeedCaller } from "./access.ts";
+import {
+	AccessChecker,
+	canPersonReadSession,
+	canPersonWriteSession,
+	type FeedCaller,
+	workspaceOfSession,
+} from "./access.ts";
 import { excerpt, toHandle } from "./parse.ts";
 import {
 	FollowsTable,
@@ -199,6 +205,7 @@ export async function allKnownActors(
 	viewerId: string,
 	ctx: RoamContext,
 	force = false,
+	caller: FeedCaller | null = null,
 ): Promise<Actor[]> {
 	const externals = await env.loadExternalActors(ctx, force);
 	const externalPersonIds = new Set<PersonId>(
@@ -245,6 +252,11 @@ export async function allKnownActors(
 		),
 	]);
 
+	const enforceAcl = caller !== null && caller.kind !== "server";
+	const access = enforceAcl
+		? new AccessChecker(caller, env.runtime(), ctx)
+		: undefined;
+
 	const followers = new Map<string, number>();
 	const following = new Map<string, number>();
 	const viewerFollows = new Set<string>();
@@ -256,6 +268,9 @@ export async function allKnownActors(
 	const postsCount = new Map<string, number>();
 	const seenAuthors = new Map<string, Actor>();
 	for (const p of postRows) {
+		if (access && !(await access.canReadWorkspace(optWs(p.workspace)))) {
+			continue;
+		}
 		postsCount.set(p.authorId, (postsCount.get(p.authorId) ?? 0) + 1);
 		if (!seenAuthors.has(p.authorId)) {
 			const parsed = safeJson<Actor | null>(p.authorJson, null);
@@ -278,6 +293,62 @@ export async function allKnownActors(
 		});
 	}
 	for (const ext of externals) {
+		const hasPrivateHome = Boolean(ext.session || ext.workspace);
+		if (enforceAcl && access && hasPrivateHome) {
+			const canReadHome =
+				caller.kind === "person" && ext.session
+					? await canPersonReadSession(
+							caller.person,
+							ext.session,
+							env.runtime(),
+							ctx,
+						)
+					: await access.canReadWorkspace(
+							ext.workspace ??
+								(ext.session ? workspaceOfSession(ext.session) : null),
+						);
+			if (!canReadHome) {
+				if (ext.id !== viewerId && (postsCount.get(ext.id) ?? 0) === 0) {
+					continue;
+				}
+				byId.set(ext.id, {
+					id: ext.id,
+					kind: ext.kind,
+					handle: toHandle(ext.handle || ext.name, ext.kind),
+					name: ext.name,
+					about: ext.about,
+					face: ext.face,
+					...(ext.person ? { person: ext.person } : {}),
+				});
+				continue;
+			}
+			const canSeeJob =
+				caller.kind === "person" && ext.session
+					? await canPersonWriteSession(
+							caller.person,
+							ext.session,
+							env.runtime(),
+							ctx,
+						)
+					: caller.kind === "session" && ext.session
+						? caller.session === ext.session
+						: false;
+			byId.set(ext.id, {
+				id: ext.id,
+				kind: ext.kind,
+				handle: toHandle(ext.handle || ext.name, ext.kind),
+				name: ext.name,
+				about: ext.about,
+				face: ext.face,
+				...(ext.session ? { session: ext.session } : {}),
+				...(ext.person ? { person: ext.person } : {}),
+				...(ext.workspace ? { workspace: ext.workspace } : {}),
+				...(ext.busy !== undefined ? { busy: ext.busy } : {}),
+				...(canSeeJob && ext.activeJob ? { activeJob: ext.activeJob } : {}),
+				...(ext.connected !== undefined ? { connected: ext.connected } : {}),
+			});
+			continue;
+		}
 		byId.set(ext.id, {
 			id: ext.id,
 			kind: ext.kind,

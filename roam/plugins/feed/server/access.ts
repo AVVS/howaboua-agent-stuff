@@ -93,6 +93,24 @@ export async function canActorReadWorkspace(
 	return false;
 }
 
+export async function canPersonReadSession(
+	person: PersonId,
+	session: SessionId,
+	runtime: ServerRuntime,
+	ctx: RoamContext,
+): Promise<boolean> {
+	return runtime.host
+		.root(async (root) => {
+			const access = await root.get(SessionAccess, {
+				session,
+				callerKey: personKey(person),
+			});
+			const answer = await until(access.answer, () => true, root);
+			return !!answer?.ticks.includes("read");
+		}, ctx)
+		.catch(() => false);
+}
+
 export async function canPersonWriteSession(
 	person: PersonId,
 	session: SessionId,

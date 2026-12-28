@@ -337,7 +337,7 @@ export async function querySearch(
 	const needle = args.query.trim().toLowerCase();
 	const limit = Math.min(args.limit ?? DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT);
 	const access = new AccessChecker(caller, env.runtime(), ctx);
-	const allActors = await allKnownActors(env, viewerId, ctx);
+	const allActors = await allKnownActors(env, viewerId, ctx, false, caller);
 
 	const matchedActors = needle
 		? allActors.filter(
@@ -381,7 +381,7 @@ export async function queryMentions(
 ) {
 	const limit = Math.min(args.limit ?? 20, MAX_PAGE_LIMIT);
 	const sinceMs = args.sinceMs ?? 0;
-	const known = await allKnownActors(env, viewerId, ctx);
+	const known = await allKnownActors(env, viewerId, ctx, false, caller);
 	const me = known.find((a) => a.id === viewerId);
 	const myHandle = me?.handle.toLowerCase();
 	const access = new AccessChecker(caller, env.runtime(), ctx);
@@ -510,30 +510,65 @@ export async function queryBookmarks(
 	ctx: RoamContext,
 ) {
 	const limit = Math.min(args.limit ?? DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT);
-	const cursor = decodeCursor(args.before);
+	const batchSize = Math.max(limit * 2, 50);
+	let cur = decodeCursor(args.before);
 	const access = new AccessChecker(caller, env.runtime(), ctx);
-	const rows = await env.tx(async (tx) => {
-		const { items } = await tx.page(
-			env.tables.bookmarks,
-			query(BookmarksTable)
+	const visible: { createdAt: number; id: string; post: PostRow }[] = [];
+
+	while (visible.length <= limit) {
+		const batch = await env.tx(async (tx) => {
+			let q = query(BookmarksTable)
 				.where((r) => eq(r.actorId, viewerId))
-				.orderBy((r) => r.createdAt, "desc"),
-			SCAN_CAP,
-		);
-		const out: { createdAt: number; id: string; post: PostRow }[] = [];
-		for (const b of items) {
-			const key = { createdAt: b.createdAt, id: b.postId };
-			if (cursor && !isBeforeCursor(key, cursor)) continue;
-			const post = await tx.get(env.tables.posts, { id: b.postId });
-			if (post && !post.deleted) out.push({ ...key, post: post as PostRow });
+				.orderBy((r) => r.createdAt, "desc")
+				.orderBy((r) => r.postId, "desc");
+			const cursor = cur;
+			if (cursor) {
+				const at = epochOf(cursor.createdAt);
+				q = q.where((r) =>
+					or(
+						lt(r.createdAt, at),
+						and(eq(r.createdAt, at), lt(r.postId, cursor.id)),
+					),
+				);
+			}
+			const { items } = await tx.page(env.tables.bookmarks, q, batchSize);
+			const loaded: {
+				createdAt: number;
+				id: string;
+				post: PostRow | undefined;
+			}[] = [];
+			for (const b of items) {
+				const post = (await tx.get(env.tables.posts, {
+					id: b.postId,
+				})) as PostRow | undefined;
+				loaded.push({
+					createdAt: b.createdAt,
+					id: b.postId,
+					post: post && !post.deleted ? post : undefined,
+				});
+			}
+			return { count: items.length, loaded };
+		}, ctx);
+
+		for (const item of batch.loaded) {
+			if (
+				item.post &&
+				(await access.canReadWorkspace(optWs(item.post.workspace)))
+			) {
+				visible.push({
+					createdAt: item.createdAt,
+					id: item.id,
+					post: item.post,
+				});
+				if (visible.length > limit) break;
+			}
 		}
-		return out.sort(comparePostOrder);
-	}, ctx);
-	const visible: typeof rows = [];
-	for (const r of rows) {
-		if (await access.canReadWorkspace(optWs(r.post.workspace))) visible.push(r);
-		if (visible.length > limit) break;
+
+		const tail = batch.loaded[batch.loaded.length - 1];
+		if (batch.count < batchSize || !tail) break;
+		cur = { createdAt: tail.createdAt, id: tail.id };
 	}
+
 	const hasMore = visible.length > limit;
 	const page = hasMore ? visible.slice(0, limit) : visible;
 	const last = page[page.length - 1];

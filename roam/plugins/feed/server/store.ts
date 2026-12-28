@@ -316,7 +316,7 @@ export function serveFeedService(
 				queryBookmarks(env, caller, viewerId, args, ctx),
 			actors: async (caller, viewerId, args, ctx) => {
 				const [all, trending] = await Promise.all([
-					allKnownActors(env, viewerId, ctx, true),
+					allKnownActors(env, viewerId, ctx, true, caller),
 					// Identity lookups have no audience and need no post data.
 					caller ? computeTrending(env, caller, ctx) : [],
 				]);
@@ -336,8 +336,8 @@ export function serveFeedService(
 					trending,
 				};
 			},
-			profile: async (_caller, viewerId, actorId, ctx) => {
-				const all = await allKnownActors(env, viewerId, ctx);
+			profile: async (caller, viewerId, actorId, ctx) => {
+				const all = await allKnownActors(env, viewerId, ctx, false, caller);
 				const actor = all.find((a) => a.id === actorId);
 				if (!actor) throw invalid("args", "Actor not found");
 				return { actor, pinnedPost: null };
