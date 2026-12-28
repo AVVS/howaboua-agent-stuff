@@ -1,7 +1,7 @@
 // A card inside a feed post. It loads the sandboxed renderer lazily once visible.
 import { ErrorLine, useMe, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useRef, useState } from "react";
-import type { FeedCardRendererProps } from "../feed.ts";
+import type { CardRendererProps } from "../shared/roam-cards/cards.ts";
 import { messages } from "../messages.ts";
 import { CardFrame } from "./card-frame.tsx";
 import styles from "./cards.module.css";
@@ -13,7 +13,7 @@ export function FeedCard({
 	title,
 	onSay,
 	onFailed,
-}: FeedCardRendererProps) {
+}: CardRendererProps) {
 	const { t } = useMessages(messages);
 	const place = useRef<HTMLDivElement>(null);
 	const [seen, setSeen] = useState(false);

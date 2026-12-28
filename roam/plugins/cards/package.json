@@ -24,6 +24,7 @@
     "plugin.json",
     "*.ts",
     "*.tsx",
+    "docs",
     "renderer",
     "server",
     "shared",

@@ -6,7 +6,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useState } from "react";
 import type { CardAttachment } from "../contract.ts";
-import { FeedCardRenderer } from "../registries.ts";
+import { CardRenderer } from "../registries.ts";
 import { useFeed } from "./context.tsx";
 import { CardIcon } from "./icons.tsx";
 import { webMessages } from "./messages.ts";
@@ -21,7 +21,7 @@ export function CardEmbed({
 }) {
 	const { t } = useMessages(webMessages);
 	const { api, apiHeld, notifyChanged } = useFeed();
-	const renderer = useRegistry(FeedCardRenderer);
+	const renderer = useRegistry(CardRenderer);
 	const action = useAction(apiHeld);
 	const [failedReason, setFailedReason] = useState<string | undefined>();
 

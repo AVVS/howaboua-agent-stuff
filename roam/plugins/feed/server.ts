@@ -12,7 +12,7 @@ import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import { FeedApi, FeedInbox, FeedWorkerApi } from "./contract.ts";
 import { feedPlugin } from "./plugin.ts";
-import { FeedActors, FeedBridge, FeedCardValidator } from "./registries.ts";
+import { CardValidator, FeedActors, FeedBridge } from "./registries.ts";
 import { describeWorkspaceName, workspaceOfSession } from "./server/access.ts";
 import { serveFeedKind } from "./server/kind.ts";
 import { toHandle } from "./server/parse.ts";
@@ -57,7 +57,7 @@ export default defineFacet((host, self) => {
 		},
 	});
 
-	host.serve(FeedCardValidator, {
+	host.serve(CardValidator, {
 		compose(table) {
 			return table.find(({ value }) => value)?.value;
 		},

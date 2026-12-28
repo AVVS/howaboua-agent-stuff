@@ -9,13 +9,20 @@ import {
 	method,
 	obj,
 	type PiRoamPrincipal,
+	type SessionId,
 	type Static,
 	str,
 	union,
 	until,
 } from "@earendil-works/pi-roam/v1";
-import { conversationId } from "@earendil-works/pi-roam/v1/harness";
-import { admitBySessionAccess } from "@earendil-works/pi-roam/v1/worker";
+import {
+	conversationId,
+	type ConversationKey,
+} from "@earendil-works/pi-roam/v1/harness";
+import {
+	admitBySessionAccess,
+	type chord,
+} from "@earendil-works/pi-roam/v1/worker";
 import { SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import {
 	type CardData,
@@ -51,9 +58,28 @@ const Store = cardsPlugin.local("shared-controls-store", {
 	params: {},
 	members: {
 		snapshots: keyed(Snapshot),
+		read: method(obj({ key: str() }), Snapshot),
 		edit: method(obj({ key: str(), edit: Edit })),
 	},
 });
+
+function sharedCardKey(
+	session: SessionId,
+	conversation: ConversationKey,
+	entry: number,
+) {
+	return [session, conversation, entry].join(":");
+}
+
+export async function readSharedCard(
+	session: SessionId,
+	conversation: ConversationKey,
+	entry: number,
+	ctx: Parameters<Parameters<typeof chord>[0]>[0],
+): Promise<Snapshot> {
+	const store = await ctx.get(Store, {});
+	return store.read({ key: sharedCardKey(session, conversation, entry) }, ctx);
+}
 
 function declared(card: CardData, edit: Edit) {
 	switch (edit.kind) {
@@ -74,6 +100,17 @@ function serveStore(host: RoamFacetHost) {
 		const snapshots = self.document(Controls);
 		return {
 			snapshots,
+			read: async ({ key }, ctx) => {
+				const value = await snapshots.get(key, ctx);
+				return value
+					? {
+							revision: value.revision,
+							checked: [...value.checked],
+							choice: value.choice,
+							number: value.number,
+						}
+					: { revision: 0, checked: [], choice: null, number: null };
+			},
 			edit: async ({ key, edit }, ctx) => {
 				// Apply just this control to the latest committed value, not the viewer's copy.
 				await snapshots.change(
@@ -106,7 +143,7 @@ export function serveSharedCards(host: RoamFacetHost) {
 		({ session, conversation, entry }, _principal, _admitted, self) => {
 			const harness = self.registry(SessionHarness);
 			const store = self.get(Store, {});
-			const key = [session, conversation, entry].join(":");
+			const key = sharedCardKey(session, conversation, entry);
 			const snapshot = store.snapshots.at(key);
 			async function apply(
 				edit: Edit,

@@ -24,10 +24,7 @@ import {
 } from "./contract.ts";
 import { formatPost } from "./format-post.ts";
 import { feedPlugin } from "./plugin.ts";
-import {
-	FeedCardValidator,
-	type FeedCardValidatorService,
-} from "./registries.ts";
+import { CardValidator, type CardValidatorService } from "./registries.ts";
 import { buildFeedConfigTools } from "./worker/config-tools.ts";
 import { DESCRIPTION, STANDING } from "./worker/tool-copy.ts";
 import { buildFeedTool, FEED_TOOL } from "./worker/tools.ts";
@@ -64,16 +61,16 @@ function trimToBudget(text: string, budget: Budget, postId: string) {
 }
 
 export default defineFacet((host, self) => {
-	let cardValidator: FeedCardValidatorService | undefined;
+	let cardValidator: CardValidatorService | undefined;
 
-	host.serve(FeedCardValidator, {
+	host.serve(CardValidator, {
 		compose(table) {
 			return table.find(({ value }) => value)?.value;
 		},
 	});
 
 	contribute(host, feedPlugin.id("card-validator"), (part) => {
-		const validator = part.registry(FeedCardValidator);
+		const validator = part.registry(CardValidator);
 		part.on(validator, ({ value }) => {
 			cardValidator = value;
 		});

@@ -25,7 +25,7 @@ const PARTS = {
 shared:["Book room","Send invites"] → checklist, 1–32 items
 sharedChoice:{label:"Venue",options:["Park","Hall"]} → one selection, 2–32 options
 sharedNumber:{label:"Guests",min:2,max:20,step:2,initial:4} → integers ±1000000, min < max, positive step, initial in range. Both initial and max must land on steps from min.
-Distinct items and options. Labels up to 120 characters. Everyone in chat sees the same controls below the card. No Shared() or duplicate inputs in the card. Card variables stay local and cannot read shared values.`,
+Distinct items and options. Labels up to 120 characters. Everyone in chat sees the same controls below the card. Call howaboua__cards__tools__state (optionally with {entry}) to read back live checked items, selected choice, or saved number. No Shared() or duplicate inputs in the card. Card variables stay local and cannot read shared values.`,
 	Box: `Box([children], direction?:row|col, gap?, padding?, background?, radius?, border?, width?, height?, flex?, align?, justify?, wrap?)`,
 	Grid: `Grid([children], columns?, minChildWidth?, gap?)`,
 	Carousel: `Carousel([children], itemWidth?, gap?)`,

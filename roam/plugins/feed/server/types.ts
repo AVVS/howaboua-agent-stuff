@@ -27,9 +27,9 @@ import type {
 } from "../contract.ts";
 import type { RoamContext } from "../plugin.ts";
 import type {
+	CardValidatorService,
 	ExternalActor,
 	FeedBridgeService,
-	FeedCardValidatorService,
 } from "../registries.ts";
 import type { FeedCaller } from "./access.ts";
 import type {
@@ -120,7 +120,7 @@ export type StoreEnv = {
 		ctx: RoamContext,
 		force?: boolean,
 	) => Promise<ExternalActor[]>;
-	readonly cardValidator: () => FeedCardValidatorService | undefined;
+	readonly cardValidator: () => CardValidatorService | undefined;
 	readonly waker: WakeDispatcher;
 	readonly getLiveCtx: () => RoamContext | undefined;
 };

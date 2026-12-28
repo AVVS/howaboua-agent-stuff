@@ -1,22 +1,33 @@
 import { agentKind, contribute, defineFacet } from "@earendil-works/pi-roam/v1";
+import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { defineExtension, section } from "@earendil-works/pi-roam/v1/worker";
 import {
 	HarnessPlugins,
 	switchedTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { CardsKind } from "./contract.ts";
-import { FeedCardValidator } from "./feed.ts";
 import { cardsPlugin } from "./plugin.ts";
+import { SuggestionSuppressors } from "./shared/roam-attention/attention.ts";
+import { CardValidator } from "./shared/roam-cards/cards.ts";
 import { PccToolPresentation } from "./shared/tool-presentation.ts";
 import { checkCard } from "./worker/check-card.ts";
-import { DRAW_TOOL, drawTool } from "./worker/draw-tool.ts";
+import { createDrawTool, DRAW_TOOL } from "./worker/draw-tool.ts";
 import { serveSharedCards } from "./worker/shared-state.ts";
+import { stateTool } from "./worker/state-tool.ts";
 import { DESCRIPTION, STANDING } from "./worker/tool-copy.ts";
 
 export default defineFacet((host, self) => {
 	serveSharedCards(host);
-	self.contribute(FeedCardValidator, {
+	const lastInteractiveEntry = new Map<ConversationKey, number>();
+	const drawTool = createDrawTool((conversation, entryId) => {
+		lastInteractiveEntry.set(conversation, entryId);
+	});
+	self.contribute(CardValidator, {
 		validate: (code) => checkCard(code),
+	});
+	self.contribute(SuggestionSuppressors, (conversation, run) => {
+		const id = lastInteractiveEntry.get(conversation);
+		return id !== undefined && id >= run.first && id <= run.last;
 	});
 	// A card is full of quotes and dollar signs, which a cell would need escaped.
 	contribute(host, cardsPlugin.id("pcc-tools"), (part) => {
@@ -36,7 +47,7 @@ export default defineFacet((host, self) => {
 			],
 		}),
 	]);
-	switchedTools(self, CardsKind, [drawTool], {
+	switchedTools(self, CardsKind, [drawTool, stateTool], {
 		name: agentKind(CardsKind.name),
 		description: DESCRIPTION,
 	});

@@ -16,7 +16,7 @@ import {
 	FeedThingView,
 	FeedWorkspaceView,
 } from "./plugin.ts";
-import { FeedActorFace, FeedCardRenderer } from "./registries.ts";
+import { CardRenderer, FeedActorFace } from "./registries.ts";
 import { mentionFeedPosts } from "./ui/mentions.tsx";
 import {
 	FeedHomeTile,
@@ -46,7 +46,7 @@ export default defineFacet((host, self) => {
 		},
 	]);
 
-	host.serve(FeedCardRenderer, {
+	host.serve(CardRenderer, {
 		compose: (table) => table.find(({ value }) => value)?.value,
 	});
 	host.serve(FeedActorFace, {

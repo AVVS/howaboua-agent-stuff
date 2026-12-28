@@ -1,6 +1,5 @@
 // Shared optional cross-plugin registry tokens for `howaboua.feed`.
-// Actor/bridge/face registries live in `shared/roam-feed-actors/actors.ts` (Layer 1, zero hard deps).
-import { plugin } from "@earendil-works/pi-roam/v1";
+// Actor/bridge/face/card registries live in `shared/` (Layer 1, zero hard deps).
 
 export {
 	type ExternalActor,
@@ -23,30 +22,10 @@ export {
 	type GuestFeedCall,
 } from "./shared/roam-feed-actors/actors.ts";
 
-const feed = plugin("howaboua.feed");
-
-export type FeedCardValidatorService = {
-	validate(code: string): string[];
-};
-
-export const FeedCardValidator = feed.registry<
-	FeedCardValidatorService | undefined,
-	FeedCardValidatorService | undefined
->("card-validator", { version: 1 });
-
-export type FeedCardRendererProps = {
-	readonly id: string;
-	readonly code: string;
-	readonly title?: string;
-	readonly onSay: (text: string) => void;
-	readonly onFailed?: (reason: string) => void;
-};
-
-export type FeedCardRendererService = {
-	render(props: FeedCardRendererProps): unknown;
-};
-
-export const FeedCardRenderer = feed.registry<
-	FeedCardRendererService | undefined,
-	FeedCardRendererService | undefined
->("card-renderer", { version: 1 });
+export {
+	CardRenderer,
+	type CardRendererProps,
+	type CardRendererService,
+	CardValidator,
+	type CardValidatorService,
+} from "./shared/roam-cards/cards.ts";

@@ -98,11 +98,31 @@ for (const name of paired) {
 			["agent-comms", "better-skills-tool", "subdir-agents"].includes(name)
 		)
 			sources.set("pi/shared/only-copy", "only-copy");
+		if (host === "roam/plugins" && name === "suggestions")
+			sources.set("shared/roam-attention", "roam-attention");
+		if (host === "roam/plugins" && ["browser", "chatgpt-sites"].includes(name))
+			sources.set("shared/roam-guardian-policy", "roam-guardian-policy");
 		sharedSources.set(host + "/" + name, sources);
 	}
 }
-for (const dir of ["pi/extensions/codex-guardian", "roam/plugins/guardian"])
-	sharedSources.set(dir, new Map([["shared/guardian", ""]]));
+sharedSources.set(
+	"pi/extensions/codex-guardian",
+	new Map([["shared/guardian", ""]]),
+);
+sharedSources.set(
+	"roam/plugins/guardian",
+	new Map([
+		["shared/guardian", ""],
+		["shared/roam-guardian-policy", "roam-guardian-policy"],
+	]),
+);
+sharedSources.set(
+	"roam/plugins/cards",
+	new Map([
+		["shared/roam-cards", "roam-cards"],
+		["shared/roam-attention", "roam-attention"],
+	]),
+);
 sharedSources.set(
 	"roam/plugins/bots",
 	new Map([
@@ -121,11 +141,15 @@ sharedSources.set(
 		["shared/roam-voice", "roam-voice"],
 		["shared/roam-feed-actors", "roam-feed-actors"],
 		["shared/roam-resident", "roam-resident"],
+		["shared/roam-guardian-policy", "roam-guardian-policy"],
 	]),
 );
 sharedSources.set(
 	"roam/plugins/feed",
-	new Map([["shared/roam-feed-actors", "roam-feed-actors"]]),
+	new Map([
+		["shared/roam-feed-actors", "roam-feed-actors"],
+		["shared/roam-cards", "roam-cards"],
+	]),
 );
 // The plugin runs Agent Bridge's own service for people without Agent Bridge.
 const bridge = "apps/agent-bridge/";

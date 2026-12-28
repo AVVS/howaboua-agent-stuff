@@ -16,9 +16,9 @@ import {
 import { DEFAULT_GUARDRAILS, FeedKind } from "../contract.ts";
 import { feedPlugin, type RoamContext, type RoamFacetHost } from "../plugin.ts";
 import {
+	CardValidator,
 	type ExternalActor,
 	FeedActors,
-	FeedCardValidator,
 } from "../registries.ts";
 import {
 	allKnownActors,
@@ -102,7 +102,7 @@ export function serveFeedService(
 	host.serve(FeedServiceHost, (_params, self) => {
 		const runtime = self.registry(ServerRuntime);
 		const actorProvidersReg = self.registry(FeedActors);
-		const cardValidatorReg = self.registry(FeedCardValidator);
+		const cardValidatorReg = self.registry(CardValidator);
 		const tables = {
 			posts: self.table(PostsTable),
 			reactions: self.table(ReactionsTable),

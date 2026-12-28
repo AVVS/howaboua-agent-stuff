@@ -32,7 +32,7 @@ import {
 	PollSpec,
 	TimelineTab,
 } from "../contract.ts";
-import type { FeedCardValidatorService } from "../registries.ts";
+import type { CardValidatorService } from "../registries.ts";
 import { formatPost } from "../format-post.ts";
 import { readLocalMedia } from "./media.ts";
 import { DESCRIPTION, formatDiscovery } from "./tool-copy.ts";
@@ -103,7 +103,7 @@ function formatActor(a: Actor): string {
 
 function validateCard(
 	card: { code: string; title?: string } | undefined,
-	validator: () => FeedCardValidatorService | undefined,
+	validator: () => CardValidatorService | undefined,
 ) {
 	if (!card) return;
 	const svc = validator();
@@ -171,7 +171,7 @@ const FeedParameters = obj({
 
 export function buildFeedTool(
 	disabled: ReadonlySet<string>,
-	validator: () => FeedCardValidatorService | undefined,
+	validator: () => CardValidatorService | undefined,
 	parent: () => WorkspaceId | null,
 ): CodeModeTool {
 	async function project(context: Parameters<typeof chord>[1]) {

@@ -7,6 +7,7 @@
 - Cards can include recent images, mentions and files from the chat.
 - Everyone in the chat can share a checklist, choice or number. Other inputs stay private to each account.
 - With Feed installed, cards can appear in posts and their buttons can send replies to the thread.
+- Agents can now read back live shared checklist, choice and number state from cards in the conversation (`state`).
 
 **CHANGES**
 
