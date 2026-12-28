@@ -165,11 +165,6 @@ export async function hydratePosts(
 		if (r.repostOf) refIds.add(r.repostOf);
 	}
 
-	const threadRoots = new Set<string>();
-	for (const r of rows) {
-		threadRoots.add(r.rootId || r.id);
-	}
-
 	const hydrated = await env.tx(async (tx) => {
 		const refRows = new Map<string, PostRow>();
 		const editedAtMap = new Map<string, EpochMs>();
@@ -182,10 +177,8 @@ export async function hydratePosts(
 			if (editRow) editedAtMap.set(id, editRow.editedAt);
 		}
 
+		const replyTargets = new Map<string, PostRow>();
 		const descendantsByRoot = new Map<string, PostRow[]>();
-		for (const rootId of threadRoots) {
-			descendantsByRoot.set(rootId, await threadDescendants(env, tx, rootId));
-		}
 
 		const repostCounts = new Map<string, number>();
 		const quoteCounts = new Map<string, number>();
@@ -199,6 +192,16 @@ export async function hydratePosts(
 			const postId = row.id;
 			const targetId = row.repostOf || postId;
 			const original = row.repostOf ? refRows.get(row.repostOf) : row;
+			if (original) {
+				replyTargets.set(original.id, original);
+				const rootId = original.rootId || original.id;
+				if (!descendantsByRoot.has(rootId)) {
+					descendantsByRoot.set(
+						rootId,
+						await threadDescendants(env, tx, rootId),
+					);
+				}
+			}
 			const [reacts, votes, bmark, reposts, quotes, editRow] =
 				await Promise.all([
 					tallyReactions(env, tx, targetId, viewerId),
@@ -235,6 +238,7 @@ export async function hydratePosts(
 		return {
 			refRows,
 			editedAtMap,
+			replyTargets,
 			descendantsByRoot,
 			repostCounts,
 			quoteCounts,
@@ -267,7 +271,7 @@ export async function hydratePosts(
 			}
 			return total;
 		};
-		for (const row of rows) {
+		for (const row of hydrated.replyTargets.values()) {
 			if ((row.rootId || row.id) !== rootId) continue;
 			replyCounts.set(row.id, countSubtree(row.id, new Set([row.id])));
 		}
@@ -345,7 +349,10 @@ export async function hydratePosts(
 					}
 				: {}),
 			links: row.deleted ? [] : safeJson<LinkAttachment[]>(row.linksJson, []),
-			replyCount: replyCounts.get(row.id) ?? 0,
+			replyCount:
+				replyCounts.get(
+					repostedPost && !repostedPost.deleted ? repostedPost.id : row.id,
+				) ?? 0,
 			repostCount: hydrated.repostCounts.get(row.id) ?? 0,
 			quoteCount: hydrated.quoteCounts.get(row.id) ?? 0,
 			reactions,
