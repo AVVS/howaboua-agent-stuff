@@ -453,29 +453,31 @@ export async function queryBookmarks(
 				.orderBy((r) => r.createdAt, "desc"),
 			SCAN_CAP,
 		);
-		const out: PostRow[] = [];
+		const out: { createdAt: number; id: string; post: PostRow }[] = [];
 		for (const b of items) {
-			if (
-				cursor &&
-				!isBeforeCursor({ createdAt: b.createdAt, id: b.postId }, cursor)
-			) {
-				continue;
-			}
+			const key = { createdAt: b.createdAt, id: b.postId };
+			if (cursor && !isBeforeCursor(key, cursor)) continue;
 			const post = await tx.get(env.tables.posts, { id: b.postId });
-			if (post && !post.deleted) out.push(post as PostRow);
+			if (post && !post.deleted) out.push({ ...key, post: post as PostRow });
 		}
-		return out;
+		return out.sort(comparePostOrder);
 	}, ctx);
-	const visible: PostRow[] = [];
+	const visible: typeof rows = [];
 	for (const r of rows) {
-		if (await access.canReadWorkspace(optWs(r.workspace))) visible.push(r);
+		if (await access.canReadWorkspace(optWs(r.post.workspace))) visible.push(r);
 		if (visible.length > limit) break;
 	}
 	const hasMore = visible.length > limit;
 	const page = hasMore ? visible.slice(0, limit) : visible;
 	const last = page[page.length - 1];
 	return {
-		posts: await hydratePosts(env, page, viewerId, access, ctx),
+		posts: await hydratePosts(
+			env,
+			page.map((row) => row.post),
+			viewerId,
+			access,
+			ctx,
+		),
 		nextCursor: hasMore && last ? encodeCursor(last.createdAt, last.id) : null,
 	};
 }
