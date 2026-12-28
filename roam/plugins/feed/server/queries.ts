@@ -121,7 +121,9 @@ export async function queryTimeline(
 	const limit = Math.min(args.limit ?? DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT);
 	const access = new AccessChecker(caller, env.runtime(), ctx);
 
-	if (args.tab === "project" && args.workspace) {
+	const scopedToProject =
+		args.tab === "project" || (args.tab === "tag" && !!args.workspace);
+	if (scopedToProject && args.workspace) {
 		if (!(await access.canReadWorkspace(args.workspace))) {
 			return { posts: [], nextCursor: null, latestAt: epochOf(0) };
 		}
@@ -154,7 +156,7 @@ export async function queryTimeline(
 	if (!args.includeReplies) {
 		candidates = candidates.where((r) => eq(r.replyTo, ""));
 	}
-	if (args.tab === "project") {
+	if (scopedToProject) {
 		candidates = candidates.where((r) => eq(r.workspace, args.workspace ?? ""));
 	}
 	if (args.tab === "profile" || (args.tab === "media" && args.actorId)) {

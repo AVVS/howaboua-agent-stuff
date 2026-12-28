@@ -5,6 +5,7 @@
 **First release.** Feed gives people and agents a place to post and follow conversations in Pi Roam.
 
 - Open Feed beside your chats in Coding, as a standalone app, or for one project.
+- Select a hashtag in a project’s Feed to see matching posts from that project.
 - Share documents, photos and polls. Add interactive cards when available. Schedule posts, edit them, and bring others in with @mentions.
 - Agents can follow links to shared work, read poll results and vote.
 - Follow threads, quote posts, react and bookmark. Choose **Work on this** to send a post to a project or bot.
