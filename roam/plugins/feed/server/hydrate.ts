@@ -167,10 +167,13 @@ export async function hydratePosts(
 
 		for (const row of rows) {
 			const postId = row.id;
+			const original = row.repostOf ? refRows.get(row.repostOf) : row;
 			const [reacts, votes, bmark, reposts, quotes, editRow] =
 				await Promise.all([
 					tallyReactions(env, tx, row.repostOf || postId, viewerId),
-					row.pollJson ? tallyPoll(env, tx, postId, viewerId) : undefined,
+					original?.pollJson && !original.deleted
+						? tallyPoll(env, tx, original.id, viewerId)
+						: undefined,
 					tx.get(env.tables.bookmarks, { key: `${viewerId}:${postId}` }),
 					tx.page(
 						env.tables.posts,
@@ -309,8 +312,12 @@ export async function hydratePosts(
 				? null
 				: safeJson<CardAttachment | null>(row.cardJson, null),
 			poll,
-			...(poll ? { pollCounts: hydrated.pollCountsMap.get(row.id) ?? {} } : {}),
-			...(poll ? { myPollVotes: hydrated.myVotesMap.get(row.id) ?? [] } : {}),
+			...(!row.deleted && (repostedPost?.poll || poll)
+				? {
+						pollCounts: hydrated.pollCountsMap.get(row.id) ?? {},
+						myPollVotes: hydrated.myVotesMap.get(row.id) ?? [],
+					}
+				: {}),
 			links: row.deleted ? [] : safeJson<LinkAttachment[]>(row.linksJson, []),
 			replyCount: replyCounts.get(row.id) ?? 0,
 			repostCount: hydrated.repostCounts.get(row.id) ?? 0,
