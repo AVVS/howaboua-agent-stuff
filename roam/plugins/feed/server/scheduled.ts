@@ -5,6 +5,7 @@ import {
 	epochOf,
 	eq,
 	invalid,
+	isChordError,
 	lte,
 	query,
 	reportError,
@@ -21,6 +22,25 @@ import { type ActorIdentity, optWs, safeJson, type StoreEnv } from "./types.ts";
 const MIN_LEAD_MS = 15_000;
 const MAX_LEAD_MS = 365 * 24 * 60 * 60_000;
 const MAX_SCHEDULED_PER_AUTHOR = 20;
+const MAX_PUBLISH_ATTEMPTS = 8;
+const INITIAL_RETRY_MS = 30_000;
+const MAX_RETRY_MS = 60 * 60_000;
+
+function isPermanentPublishError(error: unknown): boolean {
+	return (
+		isChordError(error, "invalid") ||
+		isChordError(error, "forbidden") ||
+		isChordError(error, "gone") ||
+		isChordError(error, "too_large")
+	);
+}
+
+function retryDelayMs(attempt: number): number {
+	return Math.min(
+		INITIAL_RETRY_MS * 2 ** Math.max(0, attempt - 1),
+		MAX_RETRY_MS,
+	);
+}
 
 function toScheduledSummary(row: {
 	readonly id: string;
@@ -59,7 +79,9 @@ export async function schedulePost(
 	if (args.scheduledFor > now + MAX_LEAD_MS) {
 		throw invalid("args", "Cannot schedule more than a year ahead");
 	}
-	const access = new AccessChecker(caller, env.runtime(), ctx);
+	const access = new AccessChecker(caller, env.runtime(), ctx, {
+		propagateErrors: true,
+	});
 	if (args.input.workspace) {
 		if (!(await access.canReadWorkspace(optWs(args.input.workspace)))) {
 			throw invalid("args", "You do not have access to this workspace");
@@ -88,6 +110,7 @@ export async function schedulePost(
 		inputJson: JSON.stringify(normalizedInput),
 		scheduledFor: args.scheduledFor,
 		createdAt,
+		attempts: 0,
 	};
 	await env.tx(async (tx) => {
 		const existing = await tx.page(
@@ -194,11 +217,45 @@ export async function flushDueScheduledPosts(
 				tx.delete(env.tables.scheduled, { id: row.id });
 			}, ctx);
 		} catch (error) {
+			if (ctx.abortSignal?.aborted) break;
 			reportError(`feed scheduled post ${row.id}`, error, ctx);
-			// Drop malformed/unpublishable scheduled items after logging so they don't loop forever.
-			await env.tx(async (tx) => {
-				tx.delete(env.tables.scheduled, { id: row.id });
-			}, ctx);
+			const nextAttempts = row.attempts + 1;
+			if (
+				isPermanentPublishError(error) ||
+				nextAttempts >= MAX_PUBLISH_ATTEMPTS
+			) {
+				await env
+					.tx(async (tx) => {
+						tx.delete(env.tables.scheduled, { id: row.id });
+					}, ctx)
+					.catch((cleanupError: unknown) => {
+						reportError(
+							`feed scheduled post cleanup ${row.id}`,
+							cleanupError,
+							ctx,
+						);
+					});
+				continue;
+			}
+			// Retain retryable failures under the same stable requestId with exponential backoff.
+			const retryAt = epochOf(Date.now() + retryDelayMs(nextAttempts));
+			await env
+				.tx(async (tx) => {
+					const current = await tx.get(env.tables.scheduled, { id: row.id });
+					if (!current) return;
+					tx.update(
+						env.tables.scheduled,
+						{ id: row.id },
+						{ attempts: nextAttempts, scheduledFor: retryAt },
+					);
+				}, ctx)
+				.catch((updateError: unknown) => {
+					reportError(
+						`feed scheduled post retry update ${row.id}`,
+						updateError,
+						ctx,
+					);
+				});
 		}
 	}
 }

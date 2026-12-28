@@ -21,6 +21,7 @@ import {
 	useState,
 } from "react";
 import {
+	type Actor,
 	type LinkAttachment,
 	MAX_MEDIA_PER_POST,
 	MAX_POST_TEXT,
@@ -34,7 +35,11 @@ import { useFeed } from "./context.tsx";
 import { readFileAsBase64 } from "./format.ts";
 import { PollIcon } from "./icons.tsx";
 import { LinkPreviewCard } from "./link-preview.tsx";
-import { findMentionQuery, MentionTextarea } from "./mention-textarea.tsx";
+import {
+	extractMentionHandles,
+	findMentionQuery,
+	MentionTextarea,
+} from "./mention-textarea.tsx";
 import { webMessages } from "./messages.ts";
 import { formatScheduleLabel, ScheduleSheet } from "./schedule-sheet.tsx";
 import styles from "./composer.module.css";
@@ -115,6 +120,9 @@ export function Composer({
 	const [dismissedMentionAt, setDismissedMentionAt] = useState<number | null>(
 		null,
 	);
+	const [pickedMentions, setPickedMentions] = useState<
+		readonly { readonly handle: string; readonly actorId: string }[]
+	>([]);
 	const [dragging, setDragging] = useState(false);
 	const [expanded, setExpanded] = useState(!compact);
 	const [linkPreview, setLinkPreview] = useState<{
@@ -190,15 +198,44 @@ export function Composer({
 			});
 	}, [directory.actors, meActorId, mention, mentionDismissed]);
 
+	const collidingMentionHandles = useMemo(() => {
+		const counts = new Map<string, number>();
+		for (const actor of mentionSuggestions) {
+			const h = actor.handle.toLowerCase();
+			counts.set(h, (counts.get(h) ?? 0) + 1);
+		}
+		return new Set(
+			[...counts.entries()].filter(([, n]) => n > 1).map(([h]) => h),
+		);
+	}, [mentionSuggestions]);
+
 	const activeMentionIndex =
 		mentionSuggestions.length > 0
 			? Math.min(mentionIndex, mentionSuggestions.length - 1)
 			: 0;
 
-	const insertMention = (handle: string) => {
+	const insertMention = (actor: Actor) => {
 		if (!mention) return;
+		const handle = actor.handle;
+		const handleLower = handle.toLowerCase();
+		const beforeMention = `${text.slice(0, mention.start)}${text.slice(caret)}`;
+		const alreadyPresent =
+			extractMentionHandles(beforeMention).has(handleLower);
 		const next = `${text.slice(0, mention.start)}@${handle} ${text.slice(caret)}`;
 		setText(next);
+		setPickedMentions((prev) => {
+			const base = alreadyPresent
+				? prev
+				: prev.filter((item) => item.handle !== handleLower);
+			if (
+				base.some(
+					(item) => item.handle === handleLower && item.actorId === actor.id,
+				)
+			) {
+				return base;
+			}
+			return [...base, { handle: handleLower, actorId: actor.id }];
+		});
 		const nextCaret = mention.start + handle.length + 2;
 		setCaret(nextCaret);
 		setMentionIndex(0);
@@ -366,15 +403,25 @@ export function Composer({
 
 	const submit = async () => {
 		if (!canSubmit) return;
+		const trimmedText = text.trim();
+		const activeHandles = extractMentionHandles(trimmedText);
+		const mentionedActorIds = [
+			...new Set(
+				pickedMentions
+					.filter((item) => activeHandles.has(item.handle))
+					.map((item) => item.actorId),
+			),
+		];
 		const skipUnfurl = Boolean(detectedUrl && dismissedUrls.has(detectedUrl));
 		const composePayload = {
-			text: text.trim(),
+			text: trimmedText,
 			workspace: scopeGlobal ? null : workspace,
 			...(replyTo ? { replyTo: replyTo.id } : {}),
 			...(quoteOf ? { quoteOf: quoteOf.id } : {}),
 			...(media.length > 0 ? { media: media.map((m) => m.ref) } : {}),
 			...(builtPoll ? { poll: builtPoll } : {}),
 			...(activePreview ? { links: [activePreview.attachment] } : {}),
+			...(mentionedActorIds.length > 0 ? { mentionedActorIds } : {}),
 			...(skipUnfurl ? { skipUnfurl: true } : {}),
 		};
 		if (scheduledFor !== null) {
@@ -384,6 +431,7 @@ export function Composer({
 			if (res.kind === "done") {
 				for (const item of media) URL.revokeObjectURL(item.previewUrl);
 				setText("");
+				setPickedMentions([]);
 				setMedia([]);
 				setLinkPreview(null);
 				setDismissedUrls(new Set());
@@ -404,6 +452,7 @@ export function Composer({
 		if (res.kind === "done") {
 			for (const item of media) URL.revokeObjectURL(item.previewUrl);
 			setText("");
+			setPickedMentions([]);
 			setMedia([]);
 			setLinkPreview(null);
 			setDismissedUrls(new Set());
@@ -518,7 +567,7 @@ export function Composer({
 										const picked = mentionSuggestions[activeMentionIndex];
 										if (picked) {
 											event.preventDefault();
-											insertMention(picked.handle);
+											insertMention(picked);
 											return;
 										}
 									}
@@ -561,7 +610,7 @@ export function Composer({
 										className={styles["mentionItem"]}
 										data-active={idx === activeMentionIndex || undefined}
 										key={actor.id}
-										onClick={() => insertMention(actor.handle)}
+										onClick={() => insertMention(actor)}
 										onMouseDown={(event) => event.preventDefault()}
 										onMouseEnter={() => setMentionIndex(idx)}
 										type="button"
@@ -570,6 +619,9 @@ export function Composer({
 										<span className={styles["mentionName"]}>{actor.name}</span>
 										<span className={styles["mentionHandle"]}>
 											@{actor.handle}
+											{collidingMentionHandles.has(actor.handle.toLowerCase())
+												? ` · ${actor.kind}`
+												: ""}
 										</span>
 									</button>
 								))}

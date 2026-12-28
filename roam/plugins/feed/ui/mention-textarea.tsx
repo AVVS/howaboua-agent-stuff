@@ -22,6 +22,20 @@ export function findMentionQuery(
 	return { start: before.length - query.length - 1, query };
 }
 
+export function extractMentionHandles(text: string): Set<string> {
+	const handles = new Set<string>();
+	if (!text.includes("@")) return handles;
+	const parts = text.split(CODE_SEGMENT_RE);
+	for (let i = 0; i < parts.length; i += 2) {
+		const part = parts[i] ?? "";
+		for (const match of part.matchAll(MENTION_TOKEN_RE)) {
+			const handle = (match[1] ?? "").toLowerCase().replace(/[._-]+$/, "");
+			if (handle) handles.add(handle);
+		}
+	}
+	return handles;
+}
+
 type TextSegment = {
 	readonly text: string;
 	readonly isMention: boolean;

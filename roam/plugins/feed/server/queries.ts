@@ -384,6 +384,9 @@ export async function queryMentions(
 	const known = await allKnownActors(env, viewerId, ctx, false, caller);
 	const me = known.find((a) => a.id === viewerId);
 	const myHandle = me?.handle.toLowerCase();
+	const handleCollides =
+		myHandle !== undefined &&
+		known.filter((a) => a.handle.toLowerCase() === myHandle).length > 1;
 	const access = new AccessChecker(caller, env.runtime(), ctx);
 
 	const raw = await env.tx(
@@ -404,8 +407,14 @@ export async function queryMentions(
 	for (const row of raw) {
 		if (row.createdAt <= sinceMs) continue;
 		if (row.authorId === viewerId) continue;
-		const mentioned = safeJson<string[]>(row.mentionsJson, []);
-		const isMentioned = myHandle !== undefined && mentioned.includes(myHandle);
+		const mentionedActors = safeJson<string[]>(row.mentionActorsJson, []);
+		const mentionedHandles = safeJson<string[]>(row.mentionsJson, []);
+		const isMentioned =
+			mentionedActors.includes(viewerId) ||
+			(mentionedActors.length === 0 &&
+				!handleCollides &&
+				myHandle !== undefined &&
+				mentionedHandles.includes(myHandle));
 		let isReplyToMe = false;
 		if (!isMentioned && row.replyTo) {
 			const parent = await env.tx(
@@ -601,19 +610,102 @@ export async function queryMutes(
 	}, ctx);
 }
 
-function referencesMedia(post: PostRow, id: string): boolean {
-	if (
-		post.mediaJson.includes(id) &&
-		safeJson<MediaRef[]>(post.mediaJson, []).some((ref) => ref.id === id)
-	)
-		return true;
-	if (!post.linksJson.includes(id)) return false;
-	return safeJson<LinkAttachment[]>(post.linksJson, []).some(
-		({ preview }) =>
-			preview?.authorAvatar?.id === id ||
-			preview?.media?.some((item) => item.media?.id === id) ||
-			preview?.quote?.media?.some((item) => item.media?.id === id),
-	);
+function mediaAltInPost(post: PostRow, id: string): string | undefined {
+	if (post.mediaJson.includes(id)) {
+		const hit = safeJson<MediaRef[]>(post.mediaJson, []).find(
+			(ref) => ref.id === id,
+		);
+		if (hit) return hit.alt;
+	}
+	if (!post.linksJson.includes(id)) return undefined;
+	for (const { preview } of safeJson<LinkAttachment[]>(post.linksJson, [])) {
+		if (preview?.authorAvatar?.id === id) return preview.authorAvatar.alt;
+		for (const item of [
+			...(preview?.media ?? []),
+			...(preview?.quote?.media ?? []),
+		]) {
+			if (item.media?.id === id) return item.alt || item.media.alt;
+		}
+	}
+	return undefined;
+}
+
+export async function queryMediaRecord(
+	env: StoreEnv,
+	caller: FeedCaller,
+	viewerId: string,
+	id: string,
+	ctx: RoamContext,
+	postId?: string,
+): Promise<{
+	id: string;
+	mime: string;
+	alt: string;
+	size: number;
+	data: Uint8Array;
+}> {
+	const meta = await env.tx((tx) => tx.get(env.tables.media, { id }), ctx);
+	if (!meta) throw invalid("args", "Media not found");
+	let postAlt = "";
+	if (caller.kind !== "server" && meta.uploaderId !== viewerId) {
+		const access = new AccessChecker(caller, env.runtime(), ctx);
+		let allowed = false;
+		if (postId) {
+			const hinted = (await env.tx(
+				(tx) => tx.get(env.tables.posts, { id: postId }),
+				ctx,
+			)) as PostRow | undefined;
+			if (hinted && !hinted.deleted) {
+				const alt = mediaAltInPost(hinted, id);
+				if (
+					alt !== undefined &&
+					(await access.canReadWorkspace(optWs(hinted.workspace)))
+				) {
+					postAlt = alt;
+					allowed = true;
+				}
+			}
+		}
+		if (!allowed) {
+			const candidates = query(PostsTable)
+				.where((r) =>
+					and(
+						eq(r.deleted, false),
+						or(ne(r.mediaJson, "[]"), ne(r.linksJson, "[]")),
+					),
+				)
+				.orderBy((r) => r.createdAt, "desc");
+			for await (const p of env.tables.posts.rows(candidates, ctx)) {
+				const alt = mediaAltInPost(p as PostRow, id);
+				if (alt === undefined) continue;
+				if (await access.canReadWorkspace(optWs(p.workspace))) {
+					postAlt = alt;
+					allowed = true;
+					break;
+				}
+			}
+		}
+		if (!allowed) {
+			throw invalid("args", "You do not have access to this media");
+		}
+	} else if (postId) {
+		const hinted = (await env.tx(
+			(tx) => tx.get(env.tables.posts, { id: postId }),
+			ctx,
+		)) as PostRow | undefined;
+		if (hinted && !hinted.deleted) {
+			const alt = mediaAltInPost(hinted, id);
+			if (alt) postAlt = alt;
+		}
+	}
+	const data = await readMediaFile(env.runtime().dataDir, id);
+	return {
+		id: meta.id,
+		mime: meta.mime,
+		alt: postAlt || meta.alt,
+		size: meta.size,
+		data,
+	};
 }
 
 export async function queryMedia(
@@ -623,29 +715,5 @@ export async function queryMedia(
 	id: string,
 	ctx: RoamContext,
 ): Promise<Uint8Array> {
-	const meta = await env.tx((tx) => tx.get(env.tables.media, { id }), ctx);
-	if (!meta) throw invalid("args", "Media not found");
-	if (caller.kind !== "server" && meta.uploaderId !== viewerId) {
-		const access = new AccessChecker(caller, env.runtime(), ctx);
-		const candidates = query(PostsTable)
-			.where((r) =>
-				and(
-					eq(r.deleted, false),
-					or(ne(r.mediaJson, "[]"), ne(r.linksJson, "[]")),
-				),
-			)
-			.orderBy((r) => r.createdAt, "desc");
-		let allowed = false;
-		for await (const p of env.tables.posts.rows(candidates, ctx)) {
-			if (!referencesMedia(p, id)) continue;
-			if (await access.canReadWorkspace(optWs(p.workspace))) {
-				allowed = true;
-				break;
-			}
-		}
-		if (!allowed) {
-			throw invalid("args", "You do not have access to this media");
-		}
-	}
-	return readMediaFile(env.runtime().dataDir, id);
+	return (await queryMediaRecord(env, caller, viewerId, id, ctx)).data;
 }

@@ -1,8 +1,14 @@
-import { bool, EpochMs, int, str } from "@earendil-works/pi-roam/v1";
+import {
+	bool,
+	EpochMs,
+	evolveTable,
+	int,
+	str,
+} from "@earendil-works/pi-roam/v1";
 import { feedPlugin } from "../plugin.ts";
 
 // Chord SQLite table columns are non-nullable: optional ids/strings use "" and optional sourceEntry uses -1.
-export const PostsTable = feedPlugin.table("posts", {
+const PostsTableV1 = feedPlugin.table("posts", {
 	version: 1,
 	columns: {
 		id: str(),
@@ -36,6 +42,10 @@ export const PostsTable = feedPlugin.table("posts", {
 		by_workspace: ["workspace", "createdAt"],
 	},
 });
+
+export const PostsTable = evolveTable(PostsTableV1, (t) =>
+	t.add("mentionActorsJson", str({ default: "[]" })),
+);
 
 export const ReactionsTable = feedPlugin.table("reactions", {
 	version: 1,
@@ -177,7 +187,7 @@ export const RequestDedupeTable = feedPlugin.table("request-dedupe", {
 	},
 });
 
-export const ScheduledPostsTable = feedPlugin.table("scheduled-posts", {
+const ScheduledPostsTableV1 = feedPlugin.table("scheduled-posts", {
 	version: 1,
 	columns: {
 		id: str(),
@@ -195,6 +205,10 @@ export const ScheduledPostsTable = feedPlugin.table("scheduled-posts", {
 		by_author: ["authorId", "scheduledFor"],
 	},
 });
+
+export const ScheduledPostsTable = evolveTable(ScheduledPostsTableV1, (t) =>
+	t.add("attempts", int({ default: 0 })),
+);
 
 export const PostEditsTable = feedPlugin.table("post-edits", {
 	version: 1,

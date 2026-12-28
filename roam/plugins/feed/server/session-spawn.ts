@@ -16,7 +16,7 @@ import {
 	SessionControl,
 	SessionWorkspace,
 } from "@earendil-works/pi-roam/v1/sessions";
-import type { Post } from "../contract.ts";
+import type { Post, PostSummary } from "../contract.ts";
 import { formatPostContent } from "../format-post.ts";
 import type { RoamContext } from "../plugin.ts";
 import {
@@ -26,6 +26,34 @@ import {
 	workspaceMeta,
 } from "./access.ts";
 import { excerpt } from "./parse.ts";
+
+function collectImageRefs(
+	posts: readonly (PostSummary | null | undefined)[],
+): { readonly id: string; readonly postId: string }[] {
+	const refs: { readonly id: string; readonly postId: string }[] = [];
+	const seen = new Set<string>();
+	for (const p of posts) {
+		if (!p || p.deleted) continue;
+		for (const item of p.media) {
+			if (!item.mime.startsWith("image/") || seen.has(item.id)) continue;
+			seen.add(item.id);
+			refs.push({ id: item.id, postId: p.id });
+		}
+		for (const { preview } of p.links) {
+			for (const media of [
+				...(preview?.media ?? []),
+				...(preview?.quote?.media ?? []),
+			]) {
+				const ref = media.media;
+				if (!ref || !ref.mime.startsWith("image/") || seen.has(ref.id))
+					continue;
+				seen.add(ref.id);
+				refs.push({ id: ref.id, postId: p.id });
+			}
+		}
+	}
+	return refs;
+}
 
 async function formatSeed(
 	recipient: AccessChecker,
@@ -63,18 +91,27 @@ async function formatSeed(
 		repostedPost && (await recipient.canReadWorkspace(repostedPost.workspace))
 			? repostedPost
 			: null;
+	const visibleQuote =
+		(!post.repostOf || visibleRepost) &&
+		quotedPost &&
+		(await recipient.canReadWorkspace(quotedPost.workspace))
+			? quotedPost
+			: null;
 	lines.push(
 		formatPostContent({
 			...post,
-			quotedPost:
-				(!post.repostOf || visibleRepost) &&
-				quotedPost &&
-				(await recipient.canReadWorkspace(quotedPost.workspace))
-					? quotedPost
-					: null,
+			quotedPost: visibleQuote,
 			repostedPost: visibleRepost,
 		}),
 	);
+	const imageRefs = collectImageRefs([post, visibleRepost, visibleQuote]);
+	if (imageRefs.length > 0) {
+		const first = imageRefs[0]!;
+		lines.push(
+			"",
+			`To inspect attached image${imageRefs.length === 1 ? "" : "s"}, call howaboua__feed__tools__feed({ action: "read_media", media_id: "${first.id}", post_id: "${first.postId}" }) and pass the result to image(...).`,
+		);
+	}
 	await appendContext("## Replies", replies.slice(0, 20));
 	return lines.join("\n");
 }

@@ -5,15 +5,21 @@ import {
 	bool,
 	epochOf,
 	int,
+	lit,
 	obj,
 	oneOf,
 	opt,
 	str,
+	union,
 	Workspace,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import { chord, type ExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
+import {
+	chord,
+	type ExecutionEnv,
+	type ImageProcessor,
+} from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
 	type CodeModeTool,
@@ -42,6 +48,7 @@ export const FEED_TOOL = agentTool(FeedKind.name, "feed");
 const FeedAction = oneOf(
 	"read",
 	"thread",
+	"read_media",
 	"search",
 	"mentions",
 	"actors",
@@ -62,6 +69,7 @@ const FeedAction = oneOf(
 const ACTION_SWITCH: Readonly<Record<string, FeedSwitch>> = {
 	read: "read",
 	thread: "read",
+	read_media: "read",
 	search: "read",
 	mentions: "read",
 	actors: "read",
@@ -78,6 +86,27 @@ const ACTION_SWITCH: Readonly<Record<string, FeedSwitch>> = {
 	vote_poll: "react",
 	follow: "follow",
 };
+
+const FeedImageOutput = obj({
+	type: lit("image"),
+	id: str(),
+	mimeType: str(),
+	data: str(),
+	image_url: str(),
+	alt: str(),
+	size: int({ min: 0 }),
+});
+
+const FeedOutput = union([str(), FeedImageOutput]);
+
+const INLINE_IMAGE_MIMES = new Set([
+	"image/png",
+	"image/jpeg",
+	"image/gif",
+	"image/webp",
+]);
+
+const MAX_INLINE_SVG_CHARS = 16_384;
 
 function parseScheduledFor(raw: string) {
 	const trimmed = raw.trim();
@@ -149,11 +178,13 @@ function need(action: string, field: string, value: string | undefined) {
 const FeedParameters = obj({
 	action: opt(FeedAction),
 	post_id: opt(str({ min: 1 })),
+	media_id: opt(str({ min: 1, max: 128 })),
 	text: opt(str({ max: 4000 })),
 	query: opt(str({ max: 300 })),
 	tab: opt(TimelineTab),
 	tag: opt(str()),
 	actor: opt(str({ min: 1 })),
+	mention_actor_ids: opt(arr(str({ min: 1, max: 128 }), { max: 32 })),
 	emoji: opt(str({ min: 1, max: 32 })),
 	option_ids: opt(arr(str({ min: 1, max: 64 }), { max: 10 })),
 	media_paths: opt(arr(str({ min: 1 }), { max: MAX_MEDIA_PER_POST })),
@@ -173,6 +204,7 @@ export function buildFeedTool(
 	disabled: ReadonlySet<string>,
 	validator: () => CardValidatorService | undefined,
 	parent: () => WorkspaceId | null,
+	images?: () => ImageProcessor | undefined,
 ): CodeModeTool {
 	async function project(context: Parameters<typeof chord>[1]) {
 		const workspace = parent();
@@ -191,7 +223,7 @@ export function buildFeedTool(
 		name: FEED_TOOL,
 		description: DESCRIPTION,
 		parameters: FeedParameters,
-		structuredOutputSchema: str(),
+		structuredOutputSchema: FeedOutput,
 		async execute(args, api, context) {
 			if (!args.action) {
 				return answered(formatDiscovery(disabled, !!validator()));
@@ -250,6 +282,66 @@ export function buildFeedTool(
 						);
 					}
 					return answered(parts.join("\n\n---\n\n"));
+				}
+
+				case "read_media": {
+					const mediaId = need("read_media", "media_id", args.media_id);
+					const res = await chord(
+						async (ctx) =>
+							(await ctx.get(FeedWorkerApi, {})).getMedia(
+								{
+									id: mediaId,
+									...(args.post_id ? { postId: args.post_id } : {}),
+								},
+								ctx,
+							),
+						context,
+					);
+					const mime = res.mime.trim().toLowerCase();
+					if (mime === "image/svg+xml") {
+						const svg = Buffer.from(res.data).toString("utf8");
+						const clipped =
+							svg.length > MAX_INLINE_SVG_CHARS
+								? `${svg.slice(0, MAX_INLINE_SVG_CHARS)}\n…(truncated)`
+								: svg;
+						return answered(
+							`Feed SVG ${res.id} (${res.size} bytes)${res.alt ? ` — alt: ${res.alt}` : ""}\n${clipped}`,
+						);
+					}
+					if (INLINE_IMAGE_MIMES.has(mime)) {
+						const processor = images?.();
+						const prepared = processor
+							? await processor
+									.prepare(res.data, mime, {
+										maxWidth: 2000,
+										maxHeight: 2000,
+										maxBytes: 4.5 * 1024 * 1024,
+									})
+									.catch(() => undefined)
+							: undefined;
+						const data =
+							prepared?.data ?? Buffer.from(res.data).toString("base64");
+						const mimeType = prepared?.mimeType ?? mime;
+						const summary = `Feed image ${res.id} (${mimeType}, ${res.size} bytes)${res.alt ? ` — alt: ${res.alt}` : ""}`;
+						return {
+							output: [
+								{ type: "text" as const, text: summary },
+								{ type: "image" as const, data, mimeType },
+							],
+							structuredOutput: {
+								type: "image" as const,
+								id: res.id,
+								mimeType,
+								data,
+								image_url: `data:${mimeType};base64,${data}`,
+								alt: res.alt,
+								size: res.size,
+							},
+						};
+					}
+					return answered(
+						`Feed media ${res.id} (${mime}, ${res.size} bytes)${res.alt ? ` — alt: ${res.alt}` : ""}. Inline image preview is only supported for PNG, JPEG, GIF, WebP, and SVG.`,
+					);
 				}
 
 				case "search": {
@@ -345,6 +437,9 @@ export function buildFeedTool(
 						...(args.poll !== undefined ? { poll: args.poll } : {}),
 						...(args.card !== undefined ? { card: args.card } : {}),
 						...(args.links !== undefined ? { links: args.links } : {}),
+						...(args.mention_actor_ids?.length
+							? { mentionedActorIds: args.mention_actor_ids }
+							: {}),
 					};
 					const created = await chord(async (ctx) => {
 						const feed = await ctx.get(FeedWorkerApi, {});
@@ -365,7 +460,13 @@ export function buildFeedTool(
 					const updated = await chord(
 						async (ctx) =>
 							(await ctx.get(FeedWorkerApi, {})).edit(
-								{ postId, text: args.text ?? "" },
+								{
+									postId,
+									text: args.text ?? "",
+									...(args.mention_actor_ids?.length
+										? { mentionedActorIds: args.mention_actor_ids }
+										: {}),
+								},
 								ctx,
 							),
 						context,
@@ -397,6 +498,9 @@ export function buildFeedTool(
 						...(args.poll !== undefined ? { poll: args.poll } : {}),
 						...(args.card !== undefined ? { card: args.card } : {}),
 						...(args.links !== undefined ? { links: args.links } : {}),
+						...(args.mention_actor_ids?.length
+							? { mentionedActorIds: args.mention_actor_ids }
+							: {}),
 					};
 					const created = await chord(
 						async (ctx) =>

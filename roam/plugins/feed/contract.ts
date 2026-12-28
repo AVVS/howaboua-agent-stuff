@@ -354,6 +354,7 @@ export const ComposeInput = obj({
 	card: opt(nullable(CardAttachment)),
 	poll: opt(nullable(PollSpec)),
 	links: opt(arr(LinkAttachment, { max: MAX_LINKS_PER_POST })),
+	mentionedActorIds: opt(arr(str({ min: 1, max: 128 }), { max: 32 })),
 	skipUnfurl: opt(bool()),
 	requestId: opt(str({ max: 128 })),
 });
@@ -378,7 +379,7 @@ export const UploadMediaInput = obj({
 export type UploadMediaInput = Static<typeof UploadMediaInput>;
 
 export const FeedApi = feedPlugin.remote("api", {
-	version: 1,
+	version: 2,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId, name: str() }),
@@ -473,6 +474,7 @@ export const FeedApi = feedPlugin.remote("api", {
 			obj({
 				postId: str({ min: 1 }),
 				text: str({ max: MAX_POST_TEXT }),
+				mentionedActorIds: opt(arr(str({ min: 1, max: 128 }), { max: 32 })),
 			}),
 			Post,
 		),
@@ -553,7 +555,7 @@ export const FeedInbox = feedPlugin.remote("inbox", {
 });
 
 export const FeedWorkerApi = feedPlugin.remote("worker", {
-	version: 2,
+	version: 3,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ session: SessionId }),
@@ -605,6 +607,7 @@ export const FeedWorkerApi = feedPlugin.remote("worker", {
 			obj({
 				postId: str({ min: 1 }),
 				text: str({ max: MAX_POST_TEXT }),
+				mentionedActorIds: opt(arr(str({ min: 1, max: 128 }), { max: 32 })),
 			}),
 			Post,
 		),
@@ -628,6 +631,7 @@ export const FeedWorkerApi = feedPlugin.remote("worker", {
 				card: opt(nullable(CardAttachment)),
 				poll: opt(nullable(PollSpec)),
 				links: opt(arr(LinkAttachment, { max: MAX_LINKS_PER_POST })),
+				mentionedActorIds: opt(arr(str({ min: 1, max: 128 }), { max: 32 })),
 				requestId: opt(str({ max: 128 })),
 			}),
 			Post,
@@ -641,6 +645,7 @@ export const FeedWorkerApi = feedPlugin.remote("worker", {
 				card: opt(nullable(CardAttachment)),
 				poll: opt(nullable(PollSpec)),
 				links: opt(arr(LinkAttachment, { max: MAX_LINKS_PER_POST })),
+				mentionedActorIds: opt(arr(str({ min: 1, max: 128 }), { max: 32 })),
 				requestId: opt(str({ max: 128 })),
 			}),
 			Post,
@@ -682,5 +687,18 @@ export const FeedWorkerApi = feedPlugin.remote("worker", {
 			}),
 		),
 		uploadMedia: method(UploadMediaInput, MediaRef),
+		getMedia: method(
+			obj({
+				id: str({ min: 1, max: 128 }),
+				postId: opt(str({ min: 1 })),
+			}),
+			obj({
+				id: str(),
+				mime: str(),
+				alt: str(),
+				size: int({ min: 0 }),
+				data: bytes(),
+			}),
+		),
 	},
 });

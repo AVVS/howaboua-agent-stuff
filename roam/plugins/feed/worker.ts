@@ -4,7 +4,12 @@ import {
 	untilAborted,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { defineExtension, section } from "@earendil-works/pi-roam/v1/worker";
+import {
+	defineExtension,
+	type ImageProcessor,
+	section,
+	WorkerRuntime,
+} from "@earendil-works/pi-roam/v1/worker";
 import {
 	againWhen,
 	HarnessPlugins,
@@ -62,6 +67,7 @@ function trimToBudget(text: string, budget: Budget, postId: string) {
 
 export default defineFacet((host, self) => {
 	let cardValidator: CardValidatorService | undefined;
+	let imageProcessor: ImageProcessor | undefined;
 
 	host.serve(CardValidator, {
 		compose(table) {
@@ -84,6 +90,21 @@ export default defineFacet((host, self) => {
 		});
 	});
 
+	contribute(host, feedPlugin.id("worker-runtime"), (part) => {
+		const runtime = part.registry(WorkerRuntime);
+		part.on(runtime, ({ value }) => {
+			imageProcessor = value?.images;
+		});
+		part.onLive(async (ctx) => {
+			imageProcessor = runtime.value?.images;
+			try {
+				await untilAborted(ctx);
+			} finally {
+				imageProcessor = undefined;
+			}
+		});
+	});
+
 	mentionExpander(self, FeedPostMention, {
 		ids: ({ postId }) => [["post_id", postId]],
 		available: async ({ postId }, _at, ctx) => {
@@ -99,6 +120,14 @@ export default defineFacet((host, self) => {
 				const api = await ctx.get(FeedWorkerApi, {});
 				const res = await api.thread({ postId }, ctx);
 				const summary: string[] = [formatPost(res.post)];
+				const firstImage = res.post.media.find((item) =>
+					item.mime.startsWith("image/"),
+				);
+				if (firstImage) {
+					summary.push(
+						`Inspect attached images with ${FEED_TOOL}({ action: "read_media", media_id: "${firstImage.id}", post_id: "${res.post.id}" }) and pass the result to image(...).`,
+					);
+				}
 				if (res.parents.length || res.replies.length) {
 					summary.push(
 						`Thread context: ${res.parents.length} parent${res.parents.length === 1 ? "" : "s"}, ${res.replies.length} repl${res.replies.length === 1 ? "y" : "ies"}.`,
@@ -155,6 +184,7 @@ export default defineFacet((host, self) => {
 								disabled,
 								() => cardValidator,
 								() => here.info.value.parent,
+								() => imageProcessor,
 							),
 						]
 					: []),

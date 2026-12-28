@@ -48,6 +48,43 @@ import {
 	type StoreEnv,
 } from "./types.ts";
 
+function resolveMentionActors(
+	known: readonly Actor[],
+	mentionHandles: readonly string[],
+	explicitActorIds: readonly string[] | undefined,
+): Actor[] {
+	if (mentionHandles.length === 0) return [];
+	const handleSet = new Set(mentionHandles);
+	const byId = new Map(known.map((actor) => [actor.id, actor]));
+	const byHandle = new Map<string, Actor[]>();
+	for (const actor of known) {
+		const handle = actor.handle.toLowerCase();
+		const list = byHandle.get(handle) ?? [];
+		list.push(actor);
+		byHandle.set(handle, list);
+	}
+	const resolved = new Map<string, Actor>();
+	const explicitlyResolvedHandles = new Set<string>();
+	for (const id of explicitActorIds ?? []) {
+		const actor = byId.get(id);
+		if (!actor) continue;
+		const handle = actor.handle.toLowerCase();
+		if (!handleSet.has(handle)) continue;
+		resolved.set(actor.id, actor);
+		explicitlyResolvedHandles.add(handle);
+	}
+	for (const handle of mentionHandles) {
+		if (explicitlyResolvedHandles.has(handle)) continue;
+		const matches = byHandle.get(handle) ?? [];
+		// Only auto-resolve unambiguous handles; colliding handles require an explicit target.
+		if (matches.length === 1) {
+			const actor = matches[0]!;
+			resolved.set(actor.id, actor);
+		}
+	}
+	return [...resolved.values()];
+}
+
 export async function composePost(
 	env: StoreEnv,
 	caller: FeedCaller,
@@ -56,7 +93,10 @@ export async function composePost(
 	meta: ComposeMeta,
 	ctx: RoamContext,
 ): Promise<Post> {
-	const access = new AccessChecker(caller, env.runtime(), ctx);
+	const access = new AccessChecker(caller, env.runtime(), ctx, {
+		propagateErrors: true,
+	});
+	const readAccess = new AccessChecker(caller, env.runtime(), ctx);
 	if (input.workspace) {
 		if (!(await access.canReadWorkspace(input.workspace))) {
 			throw invalid("args", "You do not have access to this workspace");
@@ -91,12 +131,15 @@ export async function composePost(
 				(tx) => tx.get(env.tables.posts, { id: existingId }),
 				ctx,
 			);
-			if (row && (await access.canReadWorkspace(optWs(row.workspace)))) {
+			if (row) {
+				if (!(await access.canReadWorkspace(optWs(row.workspace)))) {
+					throw invalid("args", "You do not have access to this workspace");
+				}
 				const [post] = await hydratePosts(
 					env,
 					[row as PostRow],
 					author.id,
-					access,
+					readAccess,
 					ctx,
 				);
 				if (post) return post;
@@ -108,6 +151,15 @@ export async function composePost(
 	const postId = uuidv7();
 	const mentionHandles = extractMentions(text);
 	const tags = extractTags(text);
+	const known =
+		mentionHandles.length > 0 || input.replyTo || input.quoteOf
+			? await allKnownActors(env, author.id, ctx)
+			: [];
+	const mentionTargets = resolveMentionActors(
+		known,
+		mentionHandles,
+		input.mentionedActorIds,
+	);
 
 	// Auto-unfurl the first pasted URL when no preview was attached yet (covers quick submits, bots, and routines).
 	let links = [...(input.links ?? [])];
@@ -188,6 +240,7 @@ export async function composePost(
 			quoteOf: input.quoteOf ?? "",
 			repostOf: "",
 			mentionsJson: JSON.stringify(mentionHandles),
+			mentionActorsJson: JSON.stringify(mentionTargets.map((a) => a.id)),
 			tagsJson: JSON.stringify(tags),
 			mediaJson: JSON.stringify(input.media ?? []),
 			cardJson: input.card ? JSON.stringify(input.card) : "",
@@ -209,7 +262,6 @@ export async function composePost(
 
 	env.bumpRevision();
 
-	const known = await allKnownActors(env, author.id, ctx);
 	const wakeTargets: {
 		actorId: string;
 		kind: "bot" | "guest";
@@ -262,11 +314,8 @@ export async function composePost(
 			"quote",
 		);
 	}
-	for (const h of mentionHandles) {
-		await handleNotify(
-			known.find((a) => a.handle.toLowerCase() === h),
-			"mention",
-		);
+	for (const target of mentionTargets) {
+		await handleNotify(target, "mention");
 	}
 
 	const liveCtx = env.getLiveCtx();
@@ -274,7 +323,7 @@ export async function composePost(
 		env.waker.enqueue(env, wakeTargets, row, author, liveCtx);
 	}
 
-	const [post] = await hydratePosts(env, [row], author.id, access, ctx);
+	const [post] = await hydratePosts(env, [row], author.id, readAccess, ctx);
 	return post!;
 }
 
@@ -284,6 +333,7 @@ export async function editPost(
 	author: ActorIdentity,
 	postId: string,
 	rawText: string,
+	mentionedActorIds: readonly string[] | undefined,
 	ctx: RoamContext,
 ): Promise<Post> {
 	const access = new AccessChecker(caller, env.runtime(), ctx);
@@ -312,9 +362,32 @@ export async function editPost(
 		throw invalid("args", "Post cannot be empty");
 	}
 
-	const prevMentions = new Set(safeJson<string[]>(existing.mentionsJson, []));
+	const prevMentionHandles = new Set(
+		safeJson<string[]>(existing.mentionsJson, []),
+	);
+	const prevMentionActors = new Set(
+		safeJson<string[]>(existing.mentionActorsJson, []),
+	);
 	const mentionHandles = extractMentions(text);
 	const tags = extractTags(text);
+	const known =
+		mentionHandles.length > 0 ? await allKnownActors(env, author.id, ctx) : [];
+	// Preserve previously resolved actor IDs for handles untouched by this edit.
+	const overriddenHandles = new Set<string>();
+	for (const id of mentionedActorIds ?? []) {
+		const actor = known.find((a) => a.id === id);
+		if (actor) overriddenHandles.add(actor.handle.toLowerCase());
+	}
+	const preservedExplicitIds = [...prevMentionActors].filter((id) => {
+		const actor = known.find((a) => a.id === id);
+		return (
+			actor !== undefined && !overriddenHandles.has(actor.handle.toLowerCase())
+		);
+	});
+	const mentionTargets = resolveMentionActors(known, mentionHandles, [
+		...(mentionedActorIds ?? []),
+		...preservedExplicitIds,
+	]);
 
 	// Refresh URL preview if the first URL in the edited text changed.
 	const existingLinks = safeJson<LinkAttachment[]>(existing.linksJson, []);
@@ -346,6 +419,7 @@ export async function editPost(
 		const patch = {
 			text,
 			mentionsJson: JSON.stringify(mentionHandles),
+			mentionActorsJson: JSON.stringify(mentionTargets.map((a) => a.id)),
 			tagsJson: JSON.stringify(tags),
 			linksJson: JSON.stringify(links),
 		};
@@ -356,10 +430,16 @@ export async function editPost(
 
 	env.bumpRevision();
 
-	// Notify/wake only handles newly added by this edit.
-	const addedMentions = mentionHandles.filter((h) => !prevMentions.has(h));
-	if (addedMentions.length > 0) {
-		const known = await allKnownActors(env, author.id, ctx);
+	// Notify/wake only actors newly targeted by this edit.
+	const addedTargets = mentionTargets.filter(
+		(target) =>
+			!prevMentionActors.has(target.id) &&
+			!(
+				prevMentionActors.size === 0 &&
+				prevMentionHandles.has(target.handle.toLowerCase())
+			),
+	);
+	if (addedTargets.length > 0) {
 		const targetWorkspace = optWs(updated.workspace);
 		const wakeTargets: {
 			actorId: string;
@@ -367,9 +447,8 @@ export async function editPost(
 			reason: "mention";
 		}[] = [];
 		const notified = new Set<string>();
-		for (const h of addedMentions) {
-			const target = known.find((a) => a.handle.toLowerCase() === h);
-			if (!target || target.id === author.id || notified.has(target.id)) {
+		for (const target of addedTargets) {
+			if (target.id === author.id || notified.has(target.id)) {
 				continue;
 			}
 			notified.add(target.id);
@@ -462,6 +541,7 @@ export async function toggleRepost(
 				quoteOf: "",
 				repostOf: postId,
 				mentionsJson: "[]",
+				mentionActorsJson: "[]",
 				tagsJson: "[]",
 				mediaJson: "[]",
 				cardJson: "",

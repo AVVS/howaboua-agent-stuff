@@ -1,6 +1,7 @@
 // Server-side workspace ACL checks using Roam's Things.answerOf without waking idle workers.
 import {
 	type CallerKey,
+	isChordError,
 	type PersonId,
 	type SessionId,
 	until,
@@ -40,22 +41,34 @@ export function workspaceOfSession(session: SessionId): WorkspaceId {
 	return session as unknown as WorkspaceId;
 }
 
+function isPermanentAccessError(error: unknown): boolean {
+	return (
+		isChordError(error, "forbidden") ||
+		isChordError(error, "gone") ||
+		isChordError(error, "invalid")
+	);
+}
+
 async function canCallerKeyReadWorkspace(
 	key: CallerKey,
 	workspace: WorkspaceId,
 	runtime: ServerRuntime,
 	ctx: RoamContext,
+	propagateErrors = false,
 ): Promise<boolean> {
-	return runtime.host
-		.root(async (root) => {
+	try {
+		return await runtime.host.root(async (root) => {
 			const things = await root.get(Things, {});
 			const answer = await things.answerOf(
 				{ workspace, thing: workspace, callerKey: key },
 				root,
 			);
 			return !!answer?.ticks.length;
-		}, ctx)
-		.catch(() => false);
+		}, ctx);
+	} catch (error) {
+		if (!propagateErrors || isPermanentAccessError(error)) return false;
+		throw error;
+	}
 }
 
 export async function canActorReadWorkspace(
@@ -173,16 +186,23 @@ export class AccessChecker {
 	private readonly caller: FeedCaller;
 	private readonly runtime: ServerRuntime;
 	private readonly ctx: RoamContext;
+	private readonly propagateErrors: boolean;
 	private readonly workspaceCache = new Map<WorkspaceId, Promise<boolean>>();
 	private readonly nameCache = new Map<
 		WorkspaceId,
 		Promise<string | undefined>
 	>();
 
-	constructor(caller: FeedCaller, runtime: ServerRuntime, ctx: RoamContext) {
+	constructor(
+		caller: FeedCaller,
+		runtime: ServerRuntime,
+		ctx: RoamContext,
+		options?: { readonly propagateErrors?: boolean },
+	) {
 		this.caller = caller;
 		this.runtime = runtime;
 		this.ctx = ctx;
+		this.propagateErrors = options?.propagateErrors ?? false;
 	}
 
 	canReadWorkspace(workspace: WorkspaceId | null): Promise<boolean> {
@@ -205,6 +225,7 @@ export class AccessChecker {
 			workspace,
 			this.runtime,
 			this.ctx,
+			this.propagateErrors,
 		);
 		this.workspaceCache.set(workspace, work);
 		return work;

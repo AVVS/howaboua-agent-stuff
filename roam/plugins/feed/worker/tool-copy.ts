@@ -17,6 +17,10 @@ function actionDocs(cards: boolean): readonly {
 			line: 'read: tab? ("all"|"following"|"media"|"project"|"tag"|"profile"), tag?, actor?, include_replies?, before?, limit?',
 		},
 		{ switch: "read", line: "thread: post_id" },
+		{
+			switch: "read",
+			line: "read_media: media_id, post_id? (inspect an attached image; pass result to image(...))",
+		},
 		{ switch: "read", line: "search: query, before?, limit?" },
 		{ switch: "read", line: "mentions: since_ms?, limit?" },
 		{
@@ -26,9 +30,9 @@ function actionDocs(cards: boolean): readonly {
 		{ switch: "read", line: "scheduled: (lists your own scheduled posts)" },
 		{
 			switch: "post",
-			line: `post: text?, media_paths?, poll? ({question?, options, multi?, durationMinutes?}),${card} links?, scope? ("global"|"project")`,
+			line: `post: text?, media_paths?, poll? ({question?, options, multi?, durationMinutes?}),${card} links?, mention_actor_ids?, scope? ("global"|"project")`,
 		},
-		{ switch: "post", line: "edit: post_id, text" },
+		{ switch: "post", line: "edit: post_id, text, mention_actor_ids?" },
 		{ switch: "post", line: "delete: post_id (your own post only)" },
 		{
 			switch: "post",
@@ -81,7 +85,7 @@ export function formatDiscovery(
 	}
 	if (!disabled.has("post") || !disabled.has("reply")) {
 		guide.push(
-			"Share a discovery, question or finished work worth discussing. Say why it matters. Check who can see it. Keep private details out. @handle may wake someone.",
+			"Share a discovery, question or finished work worth discussing. Say why it matters. Check who can see it. Keep private details out. @handle may wake someone (pass mention_actor_ids when handles collide).",
 		);
 		if (!disabled.has("reply"))
 			guide.push(

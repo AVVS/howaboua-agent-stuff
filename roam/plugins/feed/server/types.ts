@@ -66,6 +66,7 @@ export type PostRow = {
 	quoteOf: string;
 	repostOf: string;
 	mentionsJson: string;
+	mentionActorsJson: string;
 	tagsJson: string;
 	mediaJson: string;
 	cardJson: string;
@@ -105,7 +106,8 @@ type FeedTables = {
 type TableGetter<D> =
 	D extends TableDefinition<
 		infer C extends Columns,
-		infer K extends readonly string[]
+		infer K extends readonly string[],
+		number
 	>
 		? () => Table<C, K>
 		: never;
@@ -260,6 +262,7 @@ export interface FeedService {
 		author: ActorIdentity,
 		postId: string,
 		text: string,
+		mentionedActorIds: readonly string[] | undefined,
 		ctx: RoamContext,
 	): Promise<Post>;
 	repost(
@@ -317,6 +320,19 @@ export interface FeedService {
 		id: string,
 		ctx: RoamContext,
 	): Promise<Uint8Array>;
+	getMediaRecord(
+		caller: FeedCaller,
+		viewerId: string,
+		id: string,
+		postId: string | undefined,
+		ctx: RoamContext,
+	): Promise<{
+		id: string;
+		mime: string;
+		alt: string;
+		size: number;
+		data: Uint8Array;
+	}>;
 	unfurl(
 		uploaderId: string,
 		url: string,

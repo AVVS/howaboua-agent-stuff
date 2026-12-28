@@ -147,9 +147,16 @@ export default defineFacet((host, self) => {
 					const me = await actor(ctx);
 					return requireService().compose(caller, me, input, {}, ctx);
 				},
-				editPost: async ({ postId, text }, ctx) => {
+				editPost: async ({ postId, text, mentionedActorIds }, ctx) => {
 					const me = await actor(ctx);
-					return requireService().editPost(caller, me, postId, text, ctx);
+					return requireService().editPost(
+						caller,
+						me,
+						postId,
+						text,
+						mentionedActorIds,
+						ctx,
+					);
 				},
 				repost: async ({ postId }, ctx) => {
 					const me = await actor(ctx);
@@ -314,9 +321,16 @@ export default defineFacet((host, self) => {
 						ctx,
 					);
 				},
-				edit: async ({ postId, text }, ctx) => {
+				edit: async ({ postId, text, mentionedActorIds }, ctx) => {
 					const me = await resolveSessionActor(ctx);
-					return requireService().editPost(caller, me, postId, text, ctx);
+					return requireService().editPost(
+						caller,
+						me,
+						postId,
+						text,
+						mentionedActorIds,
+						ctx,
+					);
 				},
 				deletePost: async ({ postId }, ctx) => {
 					const me = await resolveSessionActor(ctx);
@@ -387,6 +401,16 @@ export default defineFacet((host, self) => {
 				uploadMedia: async (input, ctx) => {
 					const me = await resolveSessionActor(ctx);
 					return requireService().uploadMedia(me.id, input, ctx);
+				},
+				getMedia: async ({ id, postId }, ctx) => {
+					const me = await resolveSessionActor(ctx);
+					return requireService().getMediaRecord(
+						caller,
+						me.id,
+						id,
+						postId,
+						ctx,
+					);
 				},
 			};
 		},

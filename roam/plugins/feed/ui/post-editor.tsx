@@ -4,11 +4,15 @@ import {
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MAX_POST_TEXT, type Post } from "../contract.ts";
+import { type Actor, MAX_POST_TEXT, type Post } from "../contract.ts";
 import { ActorAvatar } from "./avatar.tsx";
 import composerStyles from "./composer.module.css";
 import { useFeed } from "./context.tsx";
-import { findMentionQuery, MentionTextarea } from "./mention-textarea.tsx";
+import {
+	extractMentionHandles,
+	findMentionQuery,
+	MentionTextarea,
+} from "./mention-textarea.tsx";
 import { webMessages } from "./messages.ts";
 import styles from "./post.module.css";
 
@@ -31,6 +35,9 @@ export function PostEditor({
 	const [dismissedMentionAt, setDismissedMentionAt] = useState<number | null>(
 		null,
 	);
+	const [pickedMentions, setPickedMentions] = useState<
+		readonly { readonly handle: string; readonly actorId: string }[]
+	>([]);
 	const textareaRef = useRef<HTMLTextAreaElement>(null);
 
 	useEffect(() => {
@@ -71,15 +78,44 @@ export function PostEditor({
 			});
 	}, [directory.actors, meActorId, mention, mentionDismissed]);
 
+	const collidingMentionHandles = useMemo(() => {
+		const counts = new Map<string, number>();
+		for (const actor of mentionSuggestions) {
+			const h = actor.handle.toLowerCase();
+			counts.set(h, (counts.get(h) ?? 0) + 1);
+		}
+		return new Set(
+			[...counts.entries()].filter(([, n]) => n > 1).map(([h]) => h),
+		);
+	}, [mentionSuggestions]);
+
 	const activeMentionIndex =
 		mentionSuggestions.length > 0
 			? Math.min(mentionIndex, mentionSuggestions.length - 1)
 			: 0;
 
-	const insertMention = (handle: string) => {
+	const insertMention = (actor: Actor) => {
 		if (!mention) return;
+		const handle = actor.handle;
+		const handleLower = handle.toLowerCase();
+		const beforeMention = `${text.slice(0, mention.start)}${text.slice(caret)}`;
+		const alreadyPresent =
+			extractMentionHandles(beforeMention).has(handleLower);
 		const next = `${text.slice(0, mention.start)}@${handle} ${text.slice(caret)}`;
 		setText(next);
+		setPickedMentions((prev) => {
+			const base = alreadyPresent
+				? prev
+				: prev.filter((item) => item.handle !== handleLower);
+			if (
+				base.some(
+					(item) => item.handle === handleLower && item.actorId === actor.id,
+				)
+			) {
+				return base;
+			}
+			return [...base, { handle: handleLower, actorId: actor.id }];
+		});
 		const nextCaret = mention.start + handle.length + 2;
 		setCaret(nextCaret);
 		setMentionIndex(0);
@@ -103,8 +139,23 @@ export function PostEditor({
 
 	const save = async () => {
 		if (!canSave) return;
+		const activeHandles = extractMentionHandles(trimmed);
+		const mentionedActorIds = [
+			...new Set(
+				pickedMentions
+					.filter((item) => activeHandles.has(item.handle))
+					.map((item) => item.actorId),
+			),
+		];
 		const res = await saveAction.run((ctx) =>
-			api.editPost({ postId: post.id, text: trimmed }, ctx),
+			api.editPost(
+				{
+					postId: post.id,
+					text: trimmed,
+					...(mentionedActorIds.length > 0 ? { mentionedActorIds } : {}),
+				},
+				ctx,
+			),
 		);
 		if (res.kind === "done") {
 			notifyChanged();
@@ -157,7 +208,7 @@ export function PostEditor({
 								const picked = mentionSuggestions[activeMentionIndex];
 								if (picked) {
 									event.preventDefault();
-									insertMention(picked.handle);
+									insertMention(picked);
 									return;
 								}
 							}
@@ -196,7 +247,7 @@ export function PostEditor({
 								className={composerStyles["mentionItem"]}
 								data-active={idx === activeMentionIndex || undefined}
 								key={actor.id}
-								onClick={() => insertMention(actor.handle)}
+								onClick={() => insertMention(actor)}
 								onMouseDown={(event) => event.preventDefault()}
 								onMouseEnter={() => setMentionIndex(idx)}
 								type="button"
@@ -207,6 +258,9 @@ export function PostEditor({
 								</span>
 								<span className={composerStyles["mentionHandle"]}>
 									@{actor.handle}
+									{collidingMentionHandles.has(actor.handle.toLowerCase())
+										? ` · ${actor.kind}`
+										: ""}
 								</span>
 							</button>
 						))}

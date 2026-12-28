@@ -48,6 +48,7 @@ import {
 	queryBookmarks,
 	queryCanReadPost,
 	queryMedia,
+	queryMediaRecord,
 	queryMentions,
 	queryMutes,
 	queryNotifications,
@@ -346,8 +347,8 @@ export function serveFeedService(
 				updateProfile(env, person, name, args, ctx),
 			compose: (caller, author, input, meta, ctx) =>
 				composePost(env, caller, author, input, meta, ctx),
-			editPost: (caller, author, postId, text, ctx) =>
-				editPost(env, caller, author, postId, text, ctx),
+			editPost: (caller, author, postId, text, mentionedActorIds, ctx) =>
+				editPost(env, caller, author, postId, text, mentionedActorIds, ctx),
 			repost: (caller, author, postId, ctx) =>
 				toggleRepost(env, caller, author, postId, ctx),
 			deletePost: (caller, actorId, postId, ctx) =>
@@ -367,6 +368,8 @@ export function serveFeedService(
 				uploadMedia(env, uploaderId, input, ctx),
 			getMedia: (caller, viewerId, id, ctx) =>
 				queryMedia(env, caller, viewerId, id, ctx),
+			getMediaRecord: (caller, viewerId, id, postId, ctx) =>
+				queryMediaRecord(env, caller, viewerId, id, ctx, postId),
 			unfurl: (uploaderId, url, ctx) => unfurlLink(env, uploaderId, url, ctx),
 			schedulePost: (caller, author, args, ctx) =>
 				schedulePost(env, caller, author, args, ctx),
