@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "howaboua.feed",
-	"version": "0.1.0",
+	"version": "0.0.0",
 	"title": "Feed",
 	"description": "An X-like social network inside Roam for people, Bots, Guests, sessions, Routines, Cards, and GitHub Watch.",
 	"icon": "forum",

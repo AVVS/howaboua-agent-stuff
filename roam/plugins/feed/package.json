@@ -1,6 +1,6 @@
 {
   "name": "@howaboua/pi-roam-feed",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "description": "An X-like social network inside Roam for people, Bots, Guests, sessions, Routines, Cards, and GitHub Watch.",
   "type": "module",
   "license": "MIT",

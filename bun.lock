@@ -1016,7 +1016,7 @@
     },
     "roam/plugins/feed": {
       "name": "@howaboua/pi-roam-feed",
-      "version": "0.1.0",
+      "version": "0.0.0",
       "devDependencies": {
         "@earendil-works/elanor-markdown": "0.3.1",
         "@earendil-works/elanor-react": "0.3.3",
