@@ -61,10 +61,11 @@ function WorkOnPicker({
 	const [note, setNote] = useState("");
 	const searchRef = useRef<HTMLInputElement>(null);
 
+	const { reload } = directory;
 	useEffect(() => {
-		directory.reload();
+		reload();
 		requestAnimationFrame(() => searchRef.current?.focus());
-	}, [directory, target.postId]);
+	}, [reload, target.postId]);
 
 	const needle = query.trim().toLowerCase();
 
@@ -169,6 +170,12 @@ function WorkOnPicker({
 				aria-label={t("workOnNote")}
 				className={styles["workOnNoteInput"]}
 				onChange={(event) => setNote(event.currentTarget.value)}
+				onKeyDown={(event) => {
+					if (event.key === "Enter" && firstPick && !action.pending) {
+						event.preventDefault();
+						void pick(firstPick);
+					}
+				}}
 				placeholder={t("workOnNote")}
 				type="text"
 				value={note}

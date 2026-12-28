@@ -48,7 +48,7 @@ export const messages = feedPlugin.messages({
 		call: "Call",
 		workOnThis: "Work on this",
 		workOnSearch: "Search projects or bots",
-		workOnNote: "Add a note (optional)",
+		workOnNote: "Add a prompt (optional)",
 		projects: "Projects",
 		noProject: "No project",
 		copyLink: "Copy link",

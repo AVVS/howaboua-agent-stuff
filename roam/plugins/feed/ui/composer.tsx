@@ -156,9 +156,10 @@ export function Composer({
 
 	const mention = useMemo(() => findMentionQuery(text, caret), [text, caret]);
 	const mentionOpen = mention !== null;
+	const { reload: reloadDirectory } = directory;
 	useEffect(() => {
-		if (mentionOpen) directory.reload();
-	}, [mentionOpen, directory]);
+		if (mentionOpen) reloadDirectory();
+	}, [mentionOpen, reloadDirectory]);
 
 	const mentionSuggestions = useMemo(() => {
 		if (!mention) return [];

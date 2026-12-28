@@ -32,6 +32,12 @@ function formatSeed(
 	prompt?: string,
 ): string {
 	const lines: string[] = [];
+	if (prompt?.trim()) {
+		lines.push(prompt.trim());
+		lines.push("");
+		lines.push("---");
+		lines.push("");
+	}
 	lines.push("Started from a Roam Feed post.");
 	lines.push("");
 	if (parents.length > 0) {
@@ -75,11 +81,6 @@ function formatSeed(
 				`- **${r.author.name}** (@${r.author.handle}): ${r.deleted ? "[deleted]" : r.text}`,
 			);
 		}
-	}
-	if (prompt?.trim()) {
-		lines.push("");
-		lines.push("## Request");
-		lines.push(prompt.trim());
 	}
 	return lines.join("\n");
 }
