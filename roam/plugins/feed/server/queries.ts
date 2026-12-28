@@ -4,6 +4,8 @@ import {
 	epochOf,
 	eq,
 	invalid,
+	lt,
+	or,
 	query,
 	type Static,
 	type WorkspaceId,
@@ -69,61 +71,65 @@ export async function queryTimeline(
 		}
 	}
 
-	const { raw, mutes, followSet } = await env.tx(async (tx) => {
-		const [mutes, follows, posts] = await Promise.all([
-			resolveMutes(env, tx, viewerId),
-			args.tab === "following"
-				? tx.page(
-						env.tables.follows,
-						query(FollowsTable)
-							.where((r) => eq(r.followerId, viewerId))
-							.orderBy((r) => r.createdAt, "desc"),
-						500,
-					)
-				: Promise.resolve({ items: [] }),
-			tx.page(
-				env.tables.posts,
-				query(PostsTable)
-					.where((r) => eq(r.deleted, false))
-					.orderBy((r) => r.createdAt, "desc"),
-				SCAN_CAP,
-			),
-		]);
+	const newest = query(PostsTable)
+		.where((r) => eq(r.deleted, false))
+		.orderBy((r) => r.createdAt, "desc")
+		.orderBy((r) => r.id, "desc");
+	const { latestAt, mutes, followSet } = await env.tx(async (tx) => {
+		// latestAt tracks the whole feed, independent of the page and tab.
+		const head = await tx.page(env.tables.posts, newest, 1);
+		const mutes = await resolveMutes(env, tx, viewerId);
+		const followSet = new Set<string>();
+		if (args.tab === "following") {
+			const follows = query(FollowsTable).where((r) =>
+				eq(r.followerId, viewerId),
+			);
+			for await (const f of tx.rows(env.tables.follows, follows)) {
+				followSet.add(f.followeeId);
+			}
+		}
 		return {
-			raw: posts.items as PostRow[],
+			latestAt: head.items[0]?.createdAt ?? epochOf(0),
 			mutes,
-			followSet: new Set(follows.items.map((f) => f.followeeId)),
+			followSet,
 		};
 	}, ctx);
 
+	if (args.tab === "following" && !followSet.size) {
+		return { posts: [], nextCursor: null, latestAt };
+	}
+	let candidates = newest;
+	if (cursor) {
+		const at = epochOf(cursor.createdAt);
+		candidates = candidates.where((r) =>
+			or(lt(r.createdAt, at), and(eq(r.createdAt, at), lt(r.id, cursor.id))),
+		);
+	}
+	if (!args.includeReplies) {
+		candidates = candidates.where((r) => eq(r.replyTo, ""));
+	}
+	if (args.tab === "project") {
+		candidates = candidates.where((r) => eq(r.workspace, args.workspace ?? ""));
+	}
+	if (args.tab === "profile" || (args.tab === "media" && args.actorId)) {
+		candidates = candidates.where((r) => eq(r.authorId, args.actorId ?? ""));
+	}
+
 	const targetTag = args.tag?.toLowerCase().replace(/^#/, "");
-	const latestAt = epochOf(raw[0]?.createdAt ?? 0);
 	const matched: PostRow[] = [];
-	for (const row of raw) {
-		if (cursor && !isBeforeCursor(row, cursor)) continue;
+	for await (const row of env.tables.posts.rows(candidates, ctx)) {
 		if (mutes.actors.has(row.authorId)) continue;
 		if (row.workspace && mutes.workspaces.has(row.workspace)) continue;
 		const tags = safeJson<string[]>(row.tagsJson, []);
 		if (tags.some((t) => mutes.tags.has(t.toLowerCase()))) continue;
 
-		if (!args.includeReplies && args.tab !== "profile" && row.replyTo) {
-			continue;
-		}
 		if (args.tab === "following" && !followSet.has(row.authorId)) continue;
 		if (args.tab === "media") {
-			if (args.actorId && row.authorId !== args.actorId) continue;
 			const media = safeJson<MediaRef[]>(row.mediaJson, []);
 			if (media.length === 0 && !row.cardJson) continue;
 		}
-		if (args.tab === "project" && row.workspace !== (args.workspace ?? "")) {
-			continue;
-		}
 		if (args.tab === "tag" && (!targetTag || !tags.includes(targetTag))) {
 			continue;
-		}
-		if (args.tab === "profile") {
-			if (row.authorId !== args.actorId) continue;
-			if (!args.includeReplies && row.replyTo) continue;
 		}
 		if (!(await access.canReadWorkspace(optWs(row.workspace)))) continue;
 		matched.push(row);
