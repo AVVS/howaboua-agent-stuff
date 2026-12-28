@@ -309,43 +309,51 @@ export function PostCard({
 			<Menu.Portal>
 				<Menu.Positioner align="end" sideOffset={4}>
 					<Menu.Popup className={styles["dropdownMenu"]}>
-						<Menu.Item onClick={() => void handleCopyLink()}>
-							{copied ? <CheckIcon /> : <LinkIcon />}
-							<span>{copied ? t("copied") : t("copyLink")}</span>
+						<Menu.Item
+							icon={copied ? <CheckIcon /> : <LinkIcon />}
+							onClick={() => void handleCopyLink()}
+						>
+							{copied ? t("copied") : t("copyLink")}
 						</Menu.Item>
 						{displaySourceSession ? (
-							<Menu.Item onClick={openSourceSession}>
-								<OpenInNewIcon />
-								<span>{t("openSource")}</span>
+							<Menu.Item icon={<OpenInNewIcon />} onClick={openSourceSession}>
+								{t("openSource")}
 							</Menu.Item>
 						) : null}
 						{!isOwnAuthor ? (
-							<Menu.Item onClick={() => void handleMuteAuthor()}>
-								<MuteIcon size={16} />
-								<span>{t("muteAuthor", displayAuthor.handle)}</span>
+							<Menu.Item
+								icon={<MuteIcon size={16} />}
+								onClick={() => void handleMuteAuthor()}
+							>
+								{t("muteAuthor", displayAuthor.handle)}
 							</Menu.Item>
 						) : null}
 						{post.tags.map((tag) => (
-							<Menu.Item key={tag} onClick={() => void handleMuteTag(tag)}>
-								<HashIcon size={16} />
-								<span>{t("muteTag", tag)}</span>
+							<Menu.Item
+								icon={<HashIcon size={16} />}
+								key={tag}
+								onClick={() => void handleMuteTag(tag)}
+							>
+								{t("muteTag", tag)}
 							</Menu.Item>
 						))}
 						{isOwnWrapper ? (
 							<>
 								<Menu.Separator />
 								{canEdit ? (
-									<Menu.Item onClick={() => setEditing(true)}>
-										<EditIcon />
-										<span>{t("edit")}</span>
+									<Menu.Item
+										icon={<EditIcon />}
+										onClick={() => setEditing(true)}
+									>
+										{t("edit")}
 									</Menu.Item>
 								) : null}
 								<Menu.Item
 									disabled={deleteAction.pending}
+									icon={<DeleteIcon />}
 									onClick={() => void handleDelete()}
 								>
-									<DeleteIcon />
-									<span>{t("delete")}</span>
+									{t("delete")}
 								</Menu.Item>
 							</>
 						) : null}
