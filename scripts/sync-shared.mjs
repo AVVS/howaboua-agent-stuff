@@ -1,4 +1,11 @@
-import { cpSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+	cpSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import {
 	sharedSources,
@@ -49,5 +56,27 @@ if (workspace === "roam/plugins/live-voice") {
 		"export const CODEX_VOICE_TEMPLATE =\n\t" +
 			JSON.stringify(template) +
 			";\n",
+	);
+}
+// Stage ChatGPT Sites guides to native `docs/` (for pi.docs) and bundled `shared/docs.json` (for worker).
+if (workspace === "roam/plugins/chatgpt-sites") {
+	const docsSource = join(root, "shared/chatgpt-sites/docs");
+	const docsTarget = join(dir, "docs");
+	rmSync(docsTarget, { recursive: true, force: true });
+	cpSync(docsSource, docsTarget, {
+		filter: (path) => path === docsSource || path.endsWith(".md"),
+		recursive: true,
+		force: false,
+		errorOnExist: true,
+	});
+	const guides = {};
+	for (const file of readdirSync(docsSource).sort()) {
+		if (file.endsWith(".md")) {
+			guides[file.slice(0, -3)] = readFileSync(join(docsSource, file), "utf8");
+		}
+	}
+	writeFileSync(
+		join(target, "docs.json"),
+		JSON.stringify(guides, null, 2) + "\n",
 	);
 }

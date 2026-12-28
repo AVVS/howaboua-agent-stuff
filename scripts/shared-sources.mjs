@@ -40,6 +40,7 @@ const pccToolPresenters = new Set([
 	"google-interactions-provider-beta",
 	"live-voice",
 	"mcp",
+	"subdir-agents",
 ]);
 
 const recordingPlugins = new Set([
@@ -76,8 +77,10 @@ for (const name of paired) {
 			if (host === "pi/extensions")
 				sources.set("pi/shared/codex-runtime", "codex-runtime");
 		}
-		if (host === "roam/plugins" && name === "agent-comms")
+		if (host === "roam/plugins" && name === "agent-comms") {
 			sources.set("shared/agent-comms-core", "agent-comms-core");
+			sources.set("shared/roam-resident", "roam-resident");
+		}
 		if (["codex-provider", "codex-conversion"].includes(name)) {
 			sources.set("shared/persistent", "persistent");
 			if (host === "pi/extensions")
@@ -103,8 +106,14 @@ for (const name of paired) {
 		}
 		if (host === "roam/plugins" && name === "ask")
 			sources.set("shared/roam-voice", "roam-voice");
-		if (host === "roam/plugins" && name === "github-watch")
+		if (host === "roam/plugins" && name === "github-watch") {
 			sources.set("shared/roam-feed-actors", "roam-feed-actors");
+			sources.set("shared/roam-routines", "roam-routines");
+		}
+		if (host === "roam/plugins" && ["better-skills-tool", "mcp"].includes(name))
+			sources.set("shared/roam-skills", "roam-skills");
+		if (host === "roam/plugins" && ["reactions", "agent-comms"].includes(name))
+			sources.set("shared/roam-answer-foot", "roam-answer-foot");
 		if (
 			host === "roam/plugins" &&
 			(pccToolPresenters.has(name) ||
@@ -191,7 +200,10 @@ sharedSources.set(
 );
 sharedSources.set(
 	"roam/plugins/routines",
-	new Map([["shared/roam-feed-actors", "roam-feed-actors"]]),
+	new Map([
+		["shared/roam-feed-actors", "roam-feed-actors"],
+		["shared/roam-routines", "roam-routines"],
+	]),
 );
 // The plugin runs Agent Bridge's own service for people without Agent Bridge.
 const bridge = "apps/agent-bridge/";
@@ -294,6 +306,13 @@ const imageReaderOnlyWorkspaces = new Set([
 	"roam/plugins/bots",
 ]);
 
+const residentFilesByWorkspace = new Map([
+	["roam/plugins/agent-comms", new Set(["memory.ts"])],
+	["roam/plugins/disca", new Set(["resident.ts", "memory.ts"])],
+	["roam/plugins/bots", new Set(["resident.ts"])],
+	["roam/plugins/guests", new Set(["resident.ts"])],
+]);
+
 export function stageSharedPath(workspace, path, source = "") {
 	if (path === "") return true;
 	if (source === "shared/roam-pcc") {
@@ -301,6 +320,10 @@ export function stageSharedPath(workspace, path, source = "") {
 	}
 	if (source === "shared/roam-voice") {
 		const allowed = voiceFilesByWorkspace.get(workspace);
+		return allowed ? allowed.has(path) : true;
+	}
+	if (source === "shared/roam-resident") {
+		const allowed = residentFilesByWorkspace.get(workspace);
 		return allowed ? allowed.has(path) : true;
 	}
 	if (
@@ -314,6 +337,14 @@ export function stageSharedPath(workspace, path, source = "") {
 		imageReaderOnlyWorkspaces.has(workspace)
 	) {
 		return path === "images.ts";
+	}
+	// ChatGPT Sites stages guides to native `docs/` and bundled `shared/docs.json` in sync-shared.mjs.
+	if (
+		workspace === "roam/plugins/chatgpt-sites" &&
+		source === "shared/chatgpt-sites" &&
+		(path === "docs" || path.startsWith("docs/"))
+	) {
+		return false;
 	}
 	// Roam ships the Codex transport as one bundle, built from this source.
 	if (workspace === "roam/plugins/codex-provider") return path !== "transport";
