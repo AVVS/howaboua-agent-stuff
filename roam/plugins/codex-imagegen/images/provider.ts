@@ -99,7 +99,7 @@ async function authorizeProvider(
 		const message = error instanceof Error ? error.message : String(error);
 		if (/needs-model/i.test(message)) {
 			throw new Error(
-				`Provider ${target.ref.info.value.providerName} uses a custom model configuration that cannot be authorized without a model id. Sign in with standard provider auth or use Howaboua Codex.`,
+				`Provider ${target.ref.info.value.providerName} uses a custom model configuration that cannot be authorized without a model id. Sign in with standard provider auth.`,
 			);
 		}
 		throw new Error(
@@ -145,7 +145,7 @@ export function imageProvider() {
 		const target = pickCodexProvider(heldProviders, callingProviderId);
 		if (!target) {
 			throw new Error(
-				"Codex-compatible OAuth provider unavailable. Ask the user to connect OpenAI Codex or Howaboua Codex in Settings, or switch Imagegen access to OpenAI API. No OpenAI API request sent.",
+				"Codex-compatible OAuth provider unavailable. Ask the user to connect a Codex-compatible OAuth provider in Settings, or switch Imagegen access to OpenAI API. No OpenAI API request sent.",
 			);
 		}
 		const auth = await authorizeProvider(target, context);

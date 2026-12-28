@@ -17,8 +17,7 @@ const OVERVIEW_FRAMES = 32;
 const MAX_FPS = 30;
 const MAX_SOUND_SECONDS = 600;
 
-const AUDIO_UNAVAILABLE =
-	"You can’t hear audio on this model. GPT-6.3 Astra through Howaboua’s Codex provider and Gemini 4 through Howaboua’s Google provider can.";
+const AUDIO_UNAVAILABLE = "This model can’t receive audio.";
 
 export type RecordingPart =
 	| { type: "text"; text: string }
