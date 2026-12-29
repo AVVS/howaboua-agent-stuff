@@ -166,7 +166,7 @@ export function buildCodeModeToolsPrompt(
 	const emptyCalls = bundled.filter(hasEmptyCallDiscovery);
 	const sections = [
 		executionKind === "vm"
-			? "exec=one JS context per conversation; top-level declarations persist; no Node/imports/fetch/timers; cancel doesn't roll back; stall/forced stop/memory limit/termination clears bindings, keeps stored JSON"
+			? "exec=one JS context per conversation; top-level declarations persist; no Node/imports/eval/new Function/fetch/timers; cancel doesn't roll back; stall/forced stop/memory limit/termination clears bindings, keeps stored JSON"
 			: PSYCHOSCRIPT_ENVIRONMENT,
 		executionKind === "vm"
 			? "Top-level const/let/class cannot redeclare; wrap one-off cells in a block; top-level→cross-cell reuse only with specific, task-descriptive names"
