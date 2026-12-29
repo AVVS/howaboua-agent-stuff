@@ -379,6 +379,7 @@ async function handleCodexSessionBeforeCompactInner(
 					transport: settings.transport ?? "auto",
 					requiredCompaction,
 					maxRetries: settings.retry?.provider?.maxRetries,
+					maxRetryDelayMs: settings.retry?.provider?.maxRetryDelayMs,
 				}
 			: {}),
 		modelRegistry: ctx.modelRegistry,

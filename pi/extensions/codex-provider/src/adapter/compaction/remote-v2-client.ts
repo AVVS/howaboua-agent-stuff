@@ -91,6 +91,7 @@ export type ExecuteRemoteCompactionV2Options = {
 	retryDelayMs?: number | undefined;
 	requiredCompaction?: boolean | undefined;
 	maxRetries?: number | undefined;
+	maxRetryDelayMs?: number | undefined;
 	promptInputSource?: "canonical" | "reconstructed" | undefined;
 	compactionDiagnostic?: CodexCompactionDiagnostic | undefined;
 	rewritePayload?: ((payload: unknown) => unknown) | undefined;
@@ -287,6 +288,9 @@ async function runAttempt(
 					requiredCompaction: options.requiredCompaction,
 					...(options.maxRetries !== undefined
 						? { maxRetries: options.maxRetries }
+						: {}),
+					...(options.maxRetryDelayMs !== undefined
+						? { maxRetryDelayMs: options.maxRetryDelayMs }
 						: {}),
 				}
 			: {
