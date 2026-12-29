@@ -1,5 +1,5 @@
 import type { Post, TimelinePage } from "../contract.ts";
-import { comparePostOrder } from "../server/parse.ts";
+import { comparePostOrder, encodeCursor } from "../server/parse.ts";
 
 // A suspended tab can miss more than one page. Stop at the loaded boundary
 // even if that particular post has since been removed or muted.
@@ -18,18 +18,33 @@ export async function refreshTimeline(
 		posts.push(...next.posts);
 		cursor = next.nextCursor;
 	}
+	// Don't add another page of history on each arrival that shifted the page breaks.
+	const boundary = loadedBoundary();
+	if (boundary) {
+		const beyond = posts.findIndex(
+			(post) => comparePostOrder(post, boundary) > 0,
+		);
+		if (beyond > 0) {
+			posts.length = beyond;
+			const last = posts[beyond - 1]!;
+			cursor = encodeCursor(last.createdAt, last.id);
+		}
+	}
 	return { ...first, posts, nextCursor: cursor };
 }
 
-// The tag query covered the loaded range. Only its results still belong here.
-export function reconcileTagTimeline(
+// The filtered query covered the loaded range. Only its results still belong here.
+export function reconcileTimeline(
+	current: readonly Post[],
 	fresh: readonly Post[],
 	head: Post | undefined,
 ) {
+	const visible = new Set(current.map((post) => post.id));
 	const incoming: Post[] = [];
 	const merged: Post[] = [];
 	for (const post of fresh) {
-		if (head && comparePostOrder(post, head) < 0) incoming.push(post);
+		if (head && !visible.has(post.id) && comparePostOrder(post, head) < 0)
+			incoming.push(post);
 		else merged.push(post);
 	}
 	return { incoming, merged };
@@ -43,30 +58,4 @@ export function prependPosts(
 	return [...incoming.filter((p) => !seen.has(p.id)), ...current].sort(
 		comparePostOrder,
 	);
-}
-
-export function reconcileTimeline(
-	current: readonly Post[],
-	fresh: readonly Post[],
-	unavailable: ReadonlySet<string>,
-	head: Post | undefined,
-) {
-	const freshById = new Map(fresh.map((p) => [p.id, p]));
-	const currentIds = new Set(current.map((p) => p.id));
-	const incoming = fresh.filter(
-		(p) => !currentIds.has(p.id) && (!head || comparePostOrder(p, head) < 0),
-	);
-	// Absence from the newest page does not mean a paged post was deleted.
-	const merged: Post[] = [];
-	for (const post of current) {
-		if (unavailable.has(post.id)) continue;
-		const next = freshById.get(post.id) ?? post;
-		if (next.repostedPost && unavailable.has(next.repostedPost.id)) continue;
-		merged.push(
-			next.quotedPost && unavailable.has(next.quotedPost.id)
-				? { ...next, quotedPost: null }
-				: next,
-		);
-	}
-	return { incoming, merged };
 }
