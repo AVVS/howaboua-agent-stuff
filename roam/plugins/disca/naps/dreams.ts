@@ -1,5 +1,3 @@
-import { readdir, stat } from "node:fs/promises";
-import { join } from "node:path";
 import type { Context } from "@earendil-works/pi-roam/v1";
 import {
 	AgentDoc,
@@ -11,45 +9,8 @@ import { hasPages } from "../pages.ts";
 import { discaPlugin } from "../plugin.ts";
 import { sideAgent } from "../turns/side-agent.ts";
 
-const DREAM_FOLDERS = [".disca/dreams", "vault/dreams"] as const;
-const MAX_LISTED = 8;
 const DreamInput = discaPlugin.entry<never>("dream");
 const DreamAnchor = discaPlugin.entry<{ spell: string }>("dream-anchor");
-
-/** The newest dreams waiting in the agent's folder. */
-export async function listDreams(home: string): Promise<string[]> {
-	const items: { path: string; at: number }[] = [];
-	for (const folder of DREAM_FOLDERS) {
-		const entries = await readdir(join(home, folder), {
-			withFileTypes: true,
-		}).catch(() => []);
-		const dated = await Promise.all(
-			entries
-				.filter(
-					(entry) =>
-						!entry.name.startsWith(".") &&
-						entry.name !== "index.md" &&
-						(entry.isFile() || entry.isDirectory()),
-				)
-				.map(async (entry) => {
-					const info = await stat(join(home, folder, entry.name)).catch(
-						() => undefined,
-					);
-					return (
-						info && {
-							path: `${folder}/${entry.name}${entry.isDirectory() ? "/" : ""}`,
-							at: info.mtimeMs,
-						}
-					);
-				}),
-		);
-		for (const item of dated) if (item) items.push(item);
-	}
-	return items
-		.sort((a, b) => b.at - a.at || a.path.localeCompare(b.path))
-		.slice(0, MAX_LISTED)
-		.map(({ path }) => path);
-}
 
 type Home = {
 	files: readonly string[];

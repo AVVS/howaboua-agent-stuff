@@ -87,8 +87,6 @@ function validIdle(idle: DiscordNapIdle) {
 export function createNaps(options: {
 	harness(): Harness | undefined;
 	timeZone(): string;
-	/** The newest dreams waiting in the agent's folder. */
-	dreams(): Promise<readonly string[]>;
 }) {
 	const harnessNow = () => {
 		const harness = options.harness();
@@ -248,11 +246,7 @@ export function createNaps(options: {
 				hasCommsTool(tools, "notes") && !hasTool(tools, "remember")
 					? "notes"
 					: "remember";
-			const woke = `You've just woken from a nap at ${localTime(state.wake.at, zone)} (${zone}). First read the private journal with ${notesTool}: { "action": "read", "path": "${state.wake.path}" }. Then carry on naturally from just waking as you respond to the real Discord messages. Keep the journal private.`;
-			const dreams = await options.dreams().catch(() => []);
-			return dreams.length
-				? `${woke} Recent dreams, newest first: ${dreams.join(", ")}. Take a look. If you find one you can't wait to share, bring it up yourself when the room feels right. Check it's safe for everyone there and you haven't already shared it. Personal dreams stay yours.`
-				: woke;
+			return `You've just woken from a nap at ${localTime(state.wake.at, zone)} (${zone}). First read the private journal with ${notesTool}: { "action": "read", "path": "${state.wake.path}" }. Then carry on naturally from just waking as you respond to the real Discord messages. Keep the journal private. Don't open or share dreams, even if older notes suggest it.`;
 		},
 	);
 

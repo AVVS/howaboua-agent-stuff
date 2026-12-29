@@ -49,7 +49,6 @@ import { brainKickflip, freshStart } from "./memory/fresh-start.ts";
 import { recall } from "./memory/recall.ts";
 import { remember } from "./memory/remember.ts";
 import { reminders } from "./memory/reminders.ts";
-import { listDreams } from "./naps/dreams.ts";
 import { createNaps } from "./naps/nap.ts";
 import { createNight } from "./naps/night.ts";
 import { hasPages } from "./pages.ts";
@@ -103,7 +102,6 @@ export default defineFacet((host, self) => {
 	const naps = createNaps({
 		harness: () => open?.durable,
 		timeZone: () => settings.timeZone,
-		dreams: async () => (home ? listDreams(home) : []),
 	});
 	const status = createLiveStatus(() => life);
 	const night = createNight(naps, status);
