@@ -14,9 +14,10 @@ import {
 import { drawnInput, INPUT_ENTRY } from "@earendil-works/pi-roam/v1/harness";
 import { AdvisoryEntry, WindowEntry } from "../notices.ts";
 import { callingTool } from "./calls.ts";
-import { contextUsage } from "./context-remaining.ts";
 import { savedTail } from "./tail.ts";
 import {
+	type Agent,
+	type AssistantMessage,
 	type Conversation,
 	type ConversationId,
 	type Cursor,
@@ -31,6 +32,7 @@ import {
 	hook,
 	LiveDoc,
 	type Message,
+	type Models,
 	section,
 	type TaskId,
 	UserEntry,
@@ -867,6 +869,22 @@ export function createNotesSection(
 		];
 		return lines.join("\n");
 	});
+}
+
+function contextUsage(message: AssistantMessage, agent: Agent, models: Models) {
+	// Roam registers models under a provider Thing ID. The assistant
+	// message may instead carry the transport's pi-ai provider name.
+	const selected = agent.model;
+	const model =
+		selected?.modelId === message.model
+			? selected
+			: { provider: message.provider, modelId: message.model };
+	const size =
+		models.getModel(model.provider, model.modelId)?.contextWindow ?? 0;
+	const { input, cacheRead, cacheWrite, output } = message.usage;
+	const used = Math.min(size, input + cacheRead + cacheWrite + output);
+	if (!Number.isFinite(size) || size <= 0 || !Number.isFinite(used)) return;
+	return { size, used };
 }
 
 /** Checkpoint pressure and repeating task-boundary reminders. */

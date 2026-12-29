@@ -63,10 +63,6 @@ import {
 	CommsSettingsKind,
 	type CommsSwitch,
 } from "./contract.ts";
-import {
-	CONTEXT_REMAINING_TOOL,
-	createContextRemainingTool,
-} from "./notes/context-remaining.ts";
 import { createHistoryTool, HISTORY_TOOL } from "./notes/history.ts";
 import {
 	createWindowHook,
@@ -115,7 +111,6 @@ const SWITCH_OF: Readonly<Record<string, CommsSwitch>> = {
 	[NOTES_TOOL]: "notes",
 	[HISTORY_TOOL]: "history",
 	[NEW_CONTEXT_TOOL]: "new-context",
-	[CONTEXT_REMAINING_TOOL]: "notes",
 	[BOARD_TOOL]: "board",
 };
 
@@ -284,7 +279,6 @@ export default defineFacet((host, self) => {
 		() => settings()?.rankedHistorySearch.value ?? false,
 		sharedAgents,
 	);
-	const contextRemainingTool = createContextRemainingTool();
 	const needsUserTool = createNeedsUserTool(
 		boardIdOf,
 		() => currentSession,
@@ -296,7 +290,6 @@ export default defineFacet((host, self) => {
 			[NOTES_TOOL]: { alias: "notes", exposure: "direct" },
 			[HISTORY_TOOL]: { alias: "history" },
 			[BOARD_TOOL]: { alias: "board" },
-			[CONTEXT_REMAINING_TOOL]: { alias: "get_context_remaining" },
 			[needsUserTool.name]: { alias: "needs_user" },
 		});
 	});
@@ -433,7 +426,6 @@ export default defineFacet((host, self) => {
 		const baseTools: HarnessTool[] = [
 			notesTool,
 			historyTool,
-			contextRemainingTool,
 			...(use.newWindowRequests.value !== "off" &&
 			!effectiveDisabled.includes("notes")
 				? [

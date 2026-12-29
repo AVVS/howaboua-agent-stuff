@@ -181,7 +181,6 @@ export function buildCodeModeToolsPrompt(
 				"apply_patch",
 				"view_media",
 				"change_reasoning",
-				"get_context_remaining",
 			],
 		),
 		buildUsageSection(
