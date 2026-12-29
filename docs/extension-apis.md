@@ -182,7 +182,7 @@ See the package's [host integration reference](../pi/extensions/agent-comms/INTE
 
 ### Standalone contract
 
-Notes owns four Pi tools: `notes`, `history`, `new_context` and `get_context_remaining`. It owns checkpoint guidance, note freshness, window markers, rollover and its local response cache. Pi remains the transcript owner. User configuration lives behind `/notes`.
+Notes provides three Pi tools: `notes`, `history` and `new_context`. It manages checkpoint guidance, note freshness, window markers, rollover and its local response cache. Pi owns the transcript. Configure Notes with `/notes`.
 
 Notes use virtual paths. Relative paths belong to the current agent. Cross-agent paths have the form `/<Pi-session-ID>/notes/<path>` and require an installed family-routing capability. `/root` remains an alias for the family root, not an arbitrary shared child.
 

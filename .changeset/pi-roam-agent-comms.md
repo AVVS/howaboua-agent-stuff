@@ -12,8 +12,8 @@
 
 **CHANGES**
 
+- Agents still get automatic reminders when context is running low. The separate `get_context_remaining` tool is gone.
 - Start `/swarm` in the main conversation. If you’ve turned off Board in Comms settings, turn it back on first.
-
 - The refresh buttons in Swarm and Notes are gone. Both panes update automatically.
 - With Reactions installed, an agent's one-emoji answer shows as a reaction on the message it answers.
 - In a swarm, calling an agent wakes it in every thread of the swarm, also before its first post.
