@@ -1,9 +1,15 @@
 ---
 name: pi-stuff-roam-design
-description: "Read before designing, porting or refactoring a Pi Roam plugin under roam/plugins/ or promoting Roam code to shared/."
+description: "Read before creating or changing a Pi Roam plugin, including its settings or schemas, or promoting Roam code to shared/."
 ---
 
 Discover and load applicable general extension-design, codebase-hygiene and interface-craft skills before structural or UI work, and load an applicable tool-contracts skill before changing agent-facing prompts or tool schemas. Check the pinned `@earendil-works/pi-roam` types and `roam/plugins/AGENTS.md` before coding — never assume unreleased upstream APIs.
+
+## Upgrade existing installations
+
+Before changing a schema, trace every stored value, table, kind and remote that embeds it. Even making one field nullable can change all their contracts. Version each affected consumer separately. Use `migrate` for `thingValue`, `evolveTable` for tables and `Kind.evolve()` with `accepts` for kinds held open by Roam.
+
+In an isolated Roam instance, save a non-default value with the previous live build. Apply the new build to the same store with a chat open. Verify registration, read and change the saved value, and use the affected capability from that chat. Check an unset default separately. A clean install, passing typecheck or successful Apply message cannot prove an upgrade works.
 
 ## Place work where it belongs in Roam
 
@@ -39,4 +45,3 @@ Compose standalone plugins through Layer 1 registries and synced `shared/` modul
 - **Move all consumers together:** When promoting, place the module under `shared/<name>/`, register it in `scripts/shared-sources.mjs` (checking any per-plugin filename allowlists), run `bun run sync:shared`, and migrate every consumer in the same change. Never leave hand-copied duplicate registry tokens or half-migrated helpers behind.
 - **Design registries for independent upgrades and composition:** Keep cross-plugin registries additive at the same version where possible; when multiple plugins can contribute to one actor or capability space, include deterministic priority and explicit `"unclaimed"` vs `"skipped"` semantics so one plugin never silently clobbers another or bypasses its policy switches.
 - **Never hijack single-owner host chrome:** Avoid `{ replaces: true }` on global tokens like `Composer` or `AnswerFoot` with hardcoded checks for sibling plugin IDs; coordinate through composable registries or leave global chrome ownership out of standalone feature plugins.
-- **Protect live stores on every schema change:** Use `Kind.evolve()` with `accepts` for open holders, bump `thingValue` / table versions with explicit `migrate` / `evolveTable`, and verify opening previous-version stored data before shipping.
