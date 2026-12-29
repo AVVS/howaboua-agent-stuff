@@ -64,7 +64,10 @@ function requiredSignIn(settings: VoiceSettings, mode: VoiceMode): SignIn {
 	}
 }
 
-type HeldProvider = InterfaceHeld<typeof ModelProvider>;
+export type HeldProvider = Pick<
+	InterfaceHeld<typeof ModelProvider>,
+	"thing" | "ref" | "granted"
+>;
 
 function matches(item: HeldProvider, signIn: SignIn) {
 	if (!item.granted.has("use") || item.ref.state.value.kind !== "live")
@@ -146,7 +149,7 @@ export async function authorizeVoice(
 		throw new Error(
 			"Voice needs a matching " +
 				signIn.label +
-				". Check the provider and this session’s access in Settings.",
+				". Check the provider and access in Settings.",
 		);
 	try {
 		// Roam refreshes expired OAuth credentials on the server. Never cache the

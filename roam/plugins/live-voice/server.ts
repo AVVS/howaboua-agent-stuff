@@ -11,6 +11,8 @@ import {
 	normalizeVoiceSettings,
 } from "./settings.ts";
 import { inheritedSettings } from "./shared/roam-settings/inherited.ts";
+import { draftApproval } from "./draft-policy.ts";
+import { serveDraftDictation } from "./draft-server.ts";
 
 const settings = voicePlugin.thingValue(VoiceSettingsKind, "config", {
 	version: 4,
@@ -43,9 +45,11 @@ const settings = voicePlugin.thingValue(VoiceSettingsKind, "config", {
 	schema,
 	empty: defaultVoiceSettings,
 });
+export type SettingsStore = typeof settings;
 export default defineFacet((host, self) => {
+	serveDraftDictation(host, settings);
 	thingServer(host, VoiceSettingsKind, {
-		values: [settings],
+		values: [settings, draftApproval],
 		making: async (made, ctx) => {
 			const { settings: start } = await inheritedSettings(
 				VoiceSettingsKind,

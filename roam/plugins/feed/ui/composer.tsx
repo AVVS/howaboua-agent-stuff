@@ -1,5 +1,9 @@
 import { Input, Switch } from "@earendil-works/elanor-react";
-import type { EpochMs, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	type EpochMs,
+	type WorkspaceId,
+	PI_WORKSPACE,
+} from "@earendil-works/pi-roam/v1";
 import {
 	AddIcon,
 	CalendarMonthIcon,
@@ -79,8 +83,10 @@ function extractComposerUrl(text: string): string | null {
 	}
 }
 
-function Dictation(props: DraftDictationProps) {
-	return useRegistry(DraftDictation)?.render(props);
+function Dictation(props: Omit<DraftDictationProps, "workspace">) {
+	const { scopedWorkspace } = useFeed();
+	const workspace = scopedWorkspace ?? PI_WORKSPACE;
+	return useRegistry(DraftDictation)?.render({ ...props, workspace });
 }
 
 export function Composer({

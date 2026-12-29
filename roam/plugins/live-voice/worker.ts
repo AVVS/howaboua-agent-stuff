@@ -68,6 +68,7 @@ import {
 import { DEFAULT_NATIVE_AUDIO_SECTION } from "./shared/settings.ts";
 import {
 	hearsRecordings,
+	record as recordAudio,
 	recordingExpander,
 	recordingStore,
 } from "./recordings.ts";
@@ -81,7 +82,7 @@ import { followVoiceProgress } from "./progress.ts";
 import { start as openai } from "./openai.ts";
 import { start as grok } from "./grok.ts";
 import { start as gemini } from "./gemini.ts";
-import { recordClip, start as dictation } from "./dictation.ts";
+import { listen, start as dictation } from "./dictation.ts";
 const adapters = { openai, grok, gemini, dictation };
 
 const STATUS_TOOL = agentTool(VoiceSettingsKind.name, "status");
@@ -415,12 +416,13 @@ export default defineFacet((host, self) => {
 					if (!target) throw new Error("Conversation unavailable.");
 					if (
 						mode === "dictation" &&
-						!request.textOnly &&
 						settings.recordings?.enabled &&
 						(await hears(target, ctx))
 					)
 						return {
-							live: await recordClip(transport, recordings.save),
+							live: await listen(transport, (fail) =>
+								recordAudio(recordings.save, fail),
+							),
 						};
 					const currentProvider = (await target.agent(ctx)).model?.provider;
 					const auth = await authorizeVoice(

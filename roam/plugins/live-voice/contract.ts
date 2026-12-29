@@ -13,6 +13,10 @@ import {
 	opt,
 	Session,
 	SessionId,
+	Server,
+	WorkspaceId,
+	ThingId,
+	PersonId,
 	type Static,
 	str,
 	union,
@@ -137,12 +141,11 @@ const start = obj({
 	mode,
 	offer: opt(sdp),
 	arrival: opt(arrival),
-	textOnly: opt(bool()),
 });
 export type VoiceStart = Static<typeof start>;
 
 export const VoiceChannel = voicePlugin.remote("channel", {
-	version: 6,
+	version: 7,
 	state: { controls: whileFollowed(nullable(controls)) },
 	params: { session: SessionId, conversation: ConversationKey, call: id },
 	hostAddress: ({ session }) => Session({ session }),
@@ -150,6 +153,32 @@ export const VoiceChannel = voicePlugin.remote("channel", {
 	methods: { start: method(start), input: method(input), stop: method() },
 	events: { output },
 	ticks: { send: { gives: ["controls", "start", "input", "stop", "output"] } },
+});
+
+export const DraftSettings = voicePlugin.remote("draft-settings", {
+	version: 1,
+	params: { workspace: WorkspaceId, thing: ThingId },
+	hostAddress: () => Server(),
+	admission: obj({ person: PersonId }),
+	state: {
+		selected: nullable(ThingId),
+		options: arr(obj({ provider: ThingId, name: str() })),
+	},
+	methods: { share: method(nullable(ThingId)) },
+});
+export const DraftChannel = voicePlugin.remote("draft-channel", {
+	version: 1,
+	params: { workspace: WorkspaceId, thing: ThingId, call: id },
+	hostAddress: () => Server(),
+	admission: obj({
+		person: PersonId,
+		provider: ThingId,
+		approvedBy: PersonId,
+	}),
+	methods: { start: method(start), input: method(input), stop: method() },
+	events: { output },
+	state: { available: bool() },
+	ticks: { send: { gives: ["available", "start", "input", "stop", "output"] } },
 });
 
 export { type VoicePersona, VoicePersonas } from "./persona.ts";

@@ -10,6 +10,11 @@ export const messages = voicePlugin.messages(
 			intro:
 				"Changes apply to the next call or dictation for everyone using these settings.",
 			provider: "Provider",
+			draftEditors: (scope: string) => "Feed dictation for editors in " + scope,
+			draftScope:
+				"Only here, not in nested places. Uses the selected provider’s current sign-in, even after it changes.",
+			draftMissing: "Unavailable provider",
+			draftGlobal: "Global",
 			dictationMode: "Dictation shortcut",
 			sendOnFinish: "Send on finish",
 			sendOnFinishNote:

@@ -15,7 +15,10 @@ import type {
 import { PcmAudio } from "./media/pcm.ts";
 import { RealtimePeer } from "./media/rtc.ts";
 
-type Channel = Access<typeof VoiceChannel, "send">;
+type Channel = Pick<
+	Access<typeof VoiceChannel, "send">,
+	"start" | "input" | "stop" | "output"
+>;
 export interface VoiceHandle {
 	/** Lets the destination connect, once this page has left the previous call. */
 	activate(id: string): void;
@@ -37,18 +40,12 @@ export interface MediaLink {
 export function startVoice(
 	ref: Channel,
 	action: Action,
-	settings: VoiceControlsSettings,
-	mode: VoiceMode | "draft",
+	settings: VoiceControlsSettings | undefined,
+	mode: VoiceMode,
 	onEvent: (event: VoiceEvent) => void,
 	arrival?: VoiceArrival,
 ): VoiceHandle {
-	const call = new BrowserCall(
-		ref,
-		onEvent,
-		mode === "draft" ? "dictation" : mode,
-		arrival,
-		mode === "draft",
-	);
+	const call = new BrowserCall(ref, onEvent, mode, arrival);
 	// One action keeps this exact hold for the whole call. Enter from the gesture
 	// so AudioContext.resume() still has the browser's activation.
 	void action
@@ -64,7 +61,6 @@ class BrowserCall implements VoiceHandle, MediaLink {
 	private readonly onEvent: (event: VoiceEvent) => void;
 	private readonly mode: VoiceMode;
 	private readonly arrival: VoiceArrival | undefined;
-	private readonly textOnly: boolean;
 	private readonly lifetime = new AbortController();
 	private readonly done = Promise.withResolvers<void>();
 	private context?: Context;
@@ -88,16 +84,14 @@ class BrowserCall implements VoiceHandle, MediaLink {
 		onEvent: (event: VoiceEvent) => void,
 		mode: VoiceMode,
 		arrival: VoiceArrival | undefined,
-		textOnly: boolean,
 	) {
-		this.textOnly = textOnly;
 		this.arrival = arrival;
 		this.ref = ref;
 		this.onEvent = onEvent;
 		this.mode = mode;
 	}
 
-	async run(parent: Context, settings: VoiceControlsSettings) {
+	async run(parent: Context, settings: VoiceControlsSettings | undefined) {
 		const signal = this.lifetime.signal;
 		const ctx = (this.context = withAbortSignal(signal, parent));
 		window.addEventListener("pagehide", () => this.end({ type: "ended" }), {
@@ -108,10 +102,10 @@ class BrowserCall implements VoiceHandle, MediaLink {
 				throw new Error(
 					"Open Pi over HTTPS in a browser that supports microphone access.",
 				);
-			const openai = this.mode === "call" && settings.provider === "openai";
+			const openai = this.mode === "call" && settings?.provider === "openai";
 			this.muted =
 				this.mode === "call" &&
-				settings.provider === "gemini" &&
+				settings?.provider === "gemini" &&
 				settings.manual;
 			if (openai)
 				this.rtc = new RealtimePeer(
@@ -139,7 +133,6 @@ class BrowserCall implements VoiceHandle, MediaLink {
 			await this.ref.start(
 				{
 					mode: this.mode,
-					...(this.textOnly ? { textOnly: true } : {}),
 					...(offer ? { offer } : {}),
 					...(this.arrival ? { arrival: this.arrival } : {}),
 				},

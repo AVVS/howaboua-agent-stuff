@@ -1,0 +1,162 @@
+import {
+	allow,
+	constant,
+	type contribute,
+	deny,
+	forbidden,
+	type IdOf,
+	nullable,
+	obj,
+	PersonId,
+	Pi,
+	ThingId,
+	WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import {
+	ModelProvider,
+	ProviderId,
+} from "@earendil-works/pi-roam/v1/providers";
+import {
+	givesTo,
+	ServerRuntime,
+	thingAs,
+	WorkspaceKindOf,
+} from "@earendil-works/pi-roam/v1/server";
+import { voiceReadiness } from "./auth.ts";
+import { DraftSettings, VoiceSettingsKind } from "./contract.ts";
+import { voicePlugin } from "./plugin.ts";
+import type { SettingsStore } from "./server.ts";
+
+const approval = nullable(
+	obj({ workspace: WorkspaceId, provider: ProviderId, approvedBy: PersonId }),
+);
+export const draftApproval = voicePlugin.thingValue(
+	VoiceSettingsKind,
+	"draft-approval",
+	{ version: 1, schema: approval, empty: null },
+);
+export const DraftConsent = voicePlugin.local("draft-consent", {
+	version: 1,
+	params: { thing: ThingId },
+	members: { approval },
+});
+export type DraftHost = Parameters<typeof contribute>[0];
+type Answers = ReturnType<typeof givesTo>["value"];
+export const unavailable = deny("Feed dictation unavailable.");
+export function localSettings(
+	workspace: WorkspaceId,
+	thing: ThingId,
+	kind: string | null,
+	answers: Answers,
+) {
+	const voice = answers[thing];
+	return (
+		(kind === Pi.name || kind === Project.name) &&
+		voice?.kind === VoiceSettingsKind.name &&
+		voice.depth === 0 &&
+		voice.ticks.includes("configure") &&
+		answers[workspace]?.ticks.includes("rename")
+	);
+}
+export function mayShare(
+	workspace: WorkspaceId,
+	provider: ThingId,
+	answers: Answers,
+) {
+	const row = answers[provider];
+	return (
+		answers[workspace]?.ticks.includes("share") &&
+		row?.implements === ModelProvider.name &&
+		row.ticks.includes("manage")
+	);
+}
+export function serveDraftPolicy(host: DraftHost, settings: SettingsStore) {
+	host.serve(DraftConsent, ({ thing }, self) => ({
+		approval: draftApproval.at(self, thing as IdOf<typeof VoiceSettingsKind>)
+			.value,
+	}));
+	host.serve(
+		DraftSettings,
+		({ workspace, thing }, _principal, { person }, self) => {
+			const runtime = self.registry(ServerRuntime);
+			const asProvider = thingAs(self, ModelProvider);
+			const id = thing as IdOf<typeof VoiceSettingsKind>;
+			const saved = draftApproval.at(self, id);
+			const config = settings.at(self, id).value;
+			const personal = givesTo(self, workspace, { kind: "person", person });
+			const candidates = self.derive(
+				[personal, config],
+				([answers, voice]) => ({
+					voice,
+					providers: Object.entries(answers).flatMap(([key, row]) =>
+						mayShare(workspace, key as ThingId, answers)
+							? [{ provider: key as ProviderId, name: row.name }]
+							: [],
+					),
+				}),
+			);
+			const options = self.writable<{ provider: ThingId; name: string }[]>([]);
+			function eligible(
+				provider: ProviderId,
+				ctx: Parameters<typeof saved.update>[1],
+			) {
+				return runtime.value.host.root(async (root) => {
+					const ref = await asProvider({ workspace, thing: provider }, root);
+					return voiceReadiness(
+						[{ thing: provider, ref, granted: ref.granted }],
+						config.value,
+						"dictation",
+					).ready;
+				}, ctx);
+			}
+			self.on(candidates, async ({ value }, ctx) => {
+				const choices = [];
+				for (const item of value.providers) {
+					if (await eligible(item.provider, ctx).catch(() => false))
+						choices.push(item);
+				}
+				if (!ctx.abortSignal?.aborted) options.set(choices);
+			});
+			return {
+				selected: self.derive([saved.value], ([value]) =>
+					value?.workspace === workspace ? value.provider : null,
+				),
+				options: self.derive([options], ([value]) => value),
+				share: async (provider, ctx) => {
+					if (provider === null) return saved.update(() => null, ctx);
+					if (
+						!mayShare(workspace, provider, personal.value) ||
+						!(await eligible(provider as ProviderId, ctx))
+					)
+						throw forbidden("Provider unavailable.");
+					return saved.update(() => {
+						if (!mayShare(workspace, provider, personal.value))
+							throw forbidden("Provider unavailable.");
+						return {
+							workspace,
+							provider: provider as ProviderId,
+							approvedBy: person,
+						};
+					}, ctx);
+				},
+			};
+		},
+		{
+			admit: ({ workspace, thing }, principal, self) => {
+				if (principal.kind !== "person") return constant(unavailable);
+				const personal = givesTo(self, workspace, {
+					kind: "person",
+					person: principal.person,
+				});
+				const kind = self.get(WorkspaceKindOf, { workspace }).kind;
+				return self.derive([personal, kind], ([answers, place]) =>
+					localSettings(workspace, thing, place, answers) &&
+					answers[workspace]?.ticks.includes("share")
+						? allow({ person: principal.person })
+						: unavailable,
+				);
+			},
+		},
+	);
+}
