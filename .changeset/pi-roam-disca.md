@@ -25,6 +25,8 @@
 
 **FIXES**
 
+- Unlinked Disca settings now link to existing bots in the project. Each bot keeps its own settings.
+
 - Subagents no longer take on Disca’s identity or search the parent conversation through recall. Hard rules still apply.
 
 - Disca no longer assumes it can open every public link with a web tool.

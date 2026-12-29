@@ -3,12 +3,14 @@ import {
 	type SessionId,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	inEffectOf,
 	RowList,
 	SmartToyIcon,
 	useLinks,
 	useMessages,
+	useRolePlaces,
 	useThing,
 	useThings,
 	ValueRow,
@@ -19,10 +21,12 @@ import { settingsMessages } from "../messages.ts";
 
 export function ProfileLink({
 	workspace,
+	sessionName,
 	children,
 }: {
 	workspace: WorkspaceId;
-	children: ReactNode;
+	sessionName?: string;
+	children?: ReactNode;
 }) {
 	const { t } = useMessages(settingsMessages);
 	const links = useLinks();
@@ -47,6 +51,7 @@ export function ProfileLink({
 			<ValueRow
 				Icon={SmartToyIcon}
 				label={t("profile")}
+				value={sessionName ?? ""}
 				onChoose={() =>
 					links.open(
 						{
@@ -60,4 +65,24 @@ export function ProfileLink({
 			/>
 		</RowList>
 	);
+}
+
+// Only direct child chats can own a local override for this project.
+// Check the effective Thing and its home before offering navigation.
+export function ProjectProfiles({ workspace }: { workspace: WorkspaceId }) {
+	const places = useRolePlaces(workspace, {});
+	if (places.kind !== "ready") return null;
+	return places.rows
+		.filter(
+			(row) =>
+				row.kind === SessionWorkspace.name &&
+				row.path.at(-2)?.workspace === workspace,
+		)
+		.map((row) => (
+			<ProfileLink
+				key={row.workspace}
+				workspace={row.workspace}
+				sessionName={row.name}
+			/>
+		));
 }

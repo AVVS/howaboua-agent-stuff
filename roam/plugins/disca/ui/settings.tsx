@@ -28,6 +28,7 @@ import {
 import { ContextSettings } from "./context-settings.tsx";
 import { LiveStatus } from "./live-status.tsx";
 import { HardRulesSection, PagesSection } from "./pages-settings.tsx";
+import { ProjectProfiles } from "./profile-link.tsx";
 import { Rooms } from "./rooms.tsx";
 import { useSurroundings } from "./surroundings.ts";
 
@@ -236,7 +237,10 @@ export function DiscaSettings({
 			{home ? (
 				<LiveStatus session={home} enabled={stored.discord.enabled} />
 			) : (
-				<RowNote>{t("noHome")}</RowNote>
+				<>
+					<ProjectProfiles workspace={workspace} />
+					<RowNote>{t("noHome")}</RowNote>
+				</>
 			)}
 
 			<Stack align="stretch" gap="xxSmall">

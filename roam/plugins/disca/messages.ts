@@ -73,7 +73,7 @@ export const settingsMessages = discaPlugin.messages(
 			statusActive: "Connected, in a turn",
 			statusHeld: "Connected, waiting for you",
 			noHome:
-				"Ask the agent in a session of this project to set itself up. That session becomes its home.",
+				"These settings aren’t linked to a bot. To set up a new bot, ask the agent in its chat.",
 			queued: (count: number) => `${count} waiting`,
 			pause: "Stop listening",
 			resume: "Listen again",
