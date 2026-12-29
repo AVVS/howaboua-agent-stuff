@@ -8,6 +8,7 @@
 
 **CHANGES**
 
+- Checking for new skills each turn takes fewer calls to the conversation’s machine.
 - Moved the folder layout and migration guide out of Settings into Roam’s built-in docs.
 
 **FIXES**
