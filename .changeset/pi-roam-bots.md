@@ -31,6 +31,7 @@
 
 **FIXES**
 
+- Bots could repeat “A lot was said” instead of starting fresh if they saved their handoff note in the wrong place.
 - If a routine interrupts a Persistent wait in a bot’s own chat, the bot gets a reminder to finish its task before it can end the turn silently.
 - Bot instructions no longer assume every tool for sharing work is available.
 - Bots now give threads room to work and ask for the result or anything that needs a decision, not progress updates. They report back to the bot that asked, even when the work finishes later.
