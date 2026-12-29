@@ -56,6 +56,8 @@ import {
 import { isResponsesLiteRequest } from "../../responses-lite.ts";
 import { observeWebSocketInterruption } from "./websocket-interrupt.ts";
 import { sendWebSocketRequest } from "./websocket-size.ts";
+import { takeHandshakeCatalogTag } from "./websocket-proxy.ts";
+import { observeCatalogMetadata } from "./daybreak.ts";
 
 // TODO: recheck Codex's interrupt_on_cancel default before the next PR.
 // Keep dormant until upstream enables it; no settings or request option can opt in.
@@ -219,6 +221,8 @@ export async function processWebSocketStream<TApi extends Api>(
 		);
 		diagnostics?.timing.sent();
 		requestSent = true;
+		const tag = takeHandshakeCatalogTag(socket);
+		if (tag) options?.catalogHints?.observe?.(tag, undefined);
 		await processMappedCodexResponsesStream(
 			startWebSocketOutputOnFirstEvent(
 				mapCodexEvents(
@@ -228,6 +232,8 @@ export async function processWebSocketStream<TApi extends Api>(
 					output,
 					(event) => {
 						diagnostics?.timing.observe(event);
+						if (event.type === "codex.response.metadata")
+							observeCatalogMetadata(options?.catalogHints, event["headers"]);
 						return options?.onProviderStreamEvent?.(event, model);
 					},
 				),

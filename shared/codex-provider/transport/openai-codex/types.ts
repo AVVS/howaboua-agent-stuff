@@ -263,6 +263,7 @@ export type CodexReasoningEffort =
 	| "xhigh"
 	| "max";
 export type OpenAICodexStreamOptions = CodexProviderStreamOptions & {
+	catalogHints?: import("../../daybreak.ts").CatalogHints;
 	audioRecovery?: AudioRecovery | undefined;
 	reasoningEffort?: CodexReasoningEffort | undefined;
 	responsesLite?: boolean | undefined;

@@ -124,6 +124,10 @@ export async function openCodexSSE<TApi extends Api>(
 				if (response.ok) {
 					timeout?.clear();
 					turnState?.capture(response.headers.get(CODEX_TURN_STATE_HEADER));
+					options?.catalogHints?.observe?.(
+						response.headers.get("x-models-etag") ?? undefined,
+						response.headers.get("x-model-etag") ?? undefined,
+					);
 				}
 				try {
 					await options?.onResponse?.(
