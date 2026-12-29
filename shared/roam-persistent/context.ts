@@ -96,7 +96,7 @@ export async function persistentMessages(
 			if (!wasActive) {
 				pieces.push(
 					INSTRUCTIONS,
-					"Subagent reports can interrupt sleep. Queued messages, card, widget and document replies, and bot chats or DMs arrive only after your turn. If only those remain, finish this turn instead of sleeping. Complete independent work before a blocking request.",
+					"After an async subagent call, finish the script and continue independent work. Don’t end your turn just to receive a report. Reports can interrupt sleep. Queued messages, card, widget and document replies, and bot chats or DMs arrive only after your turn. If only those remain, finish this turn instead of sleeping. Complete independent work before a blocking request.",
 				);
 				if (canEndQuietly)
 					pieces.push(
