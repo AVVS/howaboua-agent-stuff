@@ -95,7 +95,12 @@ export async function readDiscordReplyContext(
 				) && hasExternalAgentMarker(parent.content);
 			isReplyToBot = parent.author.id === botId && !replyToConnector;
 		}
-		const observed = toObservedMessage(parent, config, botId);
+		const observed = toObservedMessage(
+			parent,
+			config,
+			botId,
+			messages.length === 0,
+		);
 		messages.push(observed);
 		child = observed;
 	}
@@ -178,6 +183,7 @@ export function toObservedMessage(
 	message: Message,
 	config: DiscaConfig,
 	botId: string,
+	directParent = false,
 ): ObservedMessage {
 	const sibling = discordSibling(
 		message,
@@ -196,9 +202,10 @@ export function toObservedMessage(
 	const text =
 		message.type === MessageType.UserJoin
 			? "[Joined the server]"
-			: humanizeDiscordText(message, sibling?.content ?? message.content)
-					.replace(/\s+/gu, " ")
-					.trim();
+			: humanizeDiscordText(
+					message,
+					sibling?.content ?? message.content,
+				).trim();
 	const attachments = [...message.attachments.values()].map(
 		(attachment, index) => {
 			const name =
@@ -218,13 +225,18 @@ export function toObservedMessage(
 			return { name, localPath: path };
 		},
 	);
-	const body = [text, stickerText(message)].filter(Boolean).join(" ");
+	const body = [
+		directParent ? text : text.replace(/\s+/gu, " "),
+		stickerText(message),
+	]
+		.filter(Boolean)
+		.join(" ");
 	return {
 		messageId: message.id,
 		senderName,
 		reply: discordReply(message),
 		files: attachments,
-		body: truncate(body || "[No text]", 1_000),
+		body: truncate(body || "[No text]", directParent ? 8_000 : 1_000),
 	};
 }
 

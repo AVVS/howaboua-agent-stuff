@@ -6,7 +6,7 @@ import type { DiscordThreadHeadsUp } from "./inbox/thread-activity.ts";
 
 const MAX_REACTED = 15;
 
-const QUOTED = 160;
+const ANCESTOR_EXCERPT = 160;
 
 function fileLine({
 	name,
@@ -42,12 +42,12 @@ function replyLabel(
 function contextLines(
 	item: DiscordContextLine,
 	routes: DiscordRoutes,
-	session: boolean,
+	excerpt: boolean,
 ) {
 	const handle = routes.messageHandlesById.get(item.messageId);
 	const body =
-		session && item.body.length > QUOTED
-			? item.body.slice(0, QUOTED) + "… [truncated]"
+		excerpt && item.body.length > ANCESTOR_EXCERPT
+			? item.body.slice(0, ANCESTOR_EXCERPT) + "… [truncated]"
 			: item.body;
 	return [
 		(handle ? "[" + handle + "] " : "") +
@@ -70,10 +70,14 @@ export function buildDiscordSessionText(
 		`${handle ? `[${handle}] ` : ""}${who}${replyLabel(turn, routes)}: ${turn.body || "[No text]"}`,
 	];
 	lines.push(...turn.attachments.map((file) => "  " + fileLine(file)));
+	const parentId =
+		turn.reply && "parentId" in turn.reply ? turn.reply.parentId : undefined;
 	for (const item of turn.context.toReversed()) {
 		if (item.kind === "reply")
 			lines.push(
-				...contextLines(item, routes, true).map((line) => "  " + line),
+				...contextLines(item, routes, item.messageId !== parentId).map(
+					(line) => "  " + line,
+				),
 			);
 	}
 	if (turn.interactionPrompt) {

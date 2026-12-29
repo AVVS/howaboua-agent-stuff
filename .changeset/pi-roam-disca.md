@@ -25,6 +25,7 @@
 
 - Disca no longer assumes it can open every public link with a web tool.
 - Disca can follow Discord replies even when it already saw the original message. Screenshots and other files stay with the message they came from.
+- When you reply on Discord, Disca can read the message you replied to instead of just the first 160 characters.
 - When a guest or a bot talks to Disca in Roam, the answer stays in Roam instead of landing in your Discord channel.
 - Guests and bots know Disca by name and can call it that way.
 - When a Disca session is also a Bot, Feed now merges them as one actor without overwriting the bot’s profile or bypassing its wake rules.
