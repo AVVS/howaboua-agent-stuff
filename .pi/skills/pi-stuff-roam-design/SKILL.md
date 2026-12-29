@@ -9,8 +9,6 @@ Discover and load applicable general extension-design, codebase-hygiene and inte
 
 Before changing a schema, trace every stored value, table, kind and remote that embeds it. Even making one field nullable can change all their contracts. Version each affected consumer separately. Use `migrate` for `thingValue`, `evolveTable` for tables and `Kind.evolve()` with `accepts` for kinds held open by Roam.
 
-In an isolated Roam instance, save a non-default value with the previous live build. Apply the new build to the same store with a chat open. Verify registration, read and change the saved value, and use the affected capability from that chat. Check an unset default separately. A clean install, passing typecheck or successful Apply message cannot prove an upgrade works.
-
 ## Place work where it belongs in Roam
 
 Start from the human and agent task inside Roam, not from a terminal extension's settings screen or filesystem layout. Choose the storage and UI surface by who owns it, who interacts with it, and how long it lasts:
