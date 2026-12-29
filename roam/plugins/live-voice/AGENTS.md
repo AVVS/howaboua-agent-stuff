@@ -2,6 +2,6 @@
 - The page owns calls. Keep the initiating conversation pinned across pane changes. Only dictation ends when its composer unmounts.
 - Submit spoken work with `whenBusy: "steer"`. Omitting it delays corrections until the whole run ends.
 - For chat, the session worker owns provider credentials. Keep authorization and reconnects on the same held provider. Only the browser owns device access.
-- Draft dictation: keep credentials on the server. Throughout capture, check that the speaker still has access at the destination and can still manage their chosen Global provider. A saved preference alone grants nothing.
-- Shared Feed approval applies only where granted, never to new chats. Recheck editor and approver access. An unavailable personal choice MUST NOT fall back to a shared one.
+- Draft credentials stay on the server. Personal choice: recheck destination access and the speaker’s right to manage the selected Global provider throughout capture. An unavailable choice MUST NOT fall back to a shared one.
+- Shared dictation: require a loaded Feed server and approval at this exact place. Recheck editor and approver access. Offer it only in Feed. The caller’s surface flag doesn’t prove where a transcript goes. Preserve revocation without Feed.
 - Match spoken outcomes by Durable submission and, for Live models, delegation ID. Ending a call cancels the wait, not the accepted submission.
