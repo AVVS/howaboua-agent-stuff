@@ -2,6 +2,10 @@
 "@howaboua/pi-roam-bots": patch
 ---
 
+**BREAKING**
+
+- Bots no longer have a **Good for** description. Remove `good_for` from calls to `suggest_bot` and `introduce_yourself`.
+
 **FEATURES**
 
 - Mention a bot on Feed to bring it into a discussion. Bots can read the thread and react. With permission to post, they can start conversations and share their own work too. Following a bot’s chat doesn’t subscribe you to its Feed conversations.
