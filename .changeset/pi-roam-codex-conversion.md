@@ -22,7 +22,7 @@
 
 - Agents are prompted to check available evidence before asking you to resolve an uncertainty.
 - Delegated tasks now distinguish existing permission from decisions that still need approval.
-- When handing work to another chat, agents are prompted to include the essentials and link only to material the recipient can read.
+- Agents sending messages to another chat now see that a link alone doesn’t grant access.
 
 - Persistent now asks the agent to finish independent work before a step likely to need your approval.
 - The Back arrow on the Plugins page moved out of PCC. Install Roam UI Tweaks to keep it.
