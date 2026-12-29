@@ -627,18 +627,18 @@ The [root declaration](../pi/extensions/codex-conversion/types/index.d.ts) also 
 
 Roam plugins find each other through registries: one plugin declares a named list, others contribute to it. Nothing breaks when the other plugin isn't installed. Read Pi Roam's own plugin guide first. This covers what ours add.
 
-| Registry              | Contribute it to                                    | Where                                                                           |
-| --------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `ContextMenuActions`  | Offer actions on right-click in Roam                | `@howaboua/pi-roam-ui-tweaks/contract`                                          |
-| `VoiceTools`          | Give the voice assistant functions of its own       | `@howaboua/pi-roam-live-voice/contract`                                         |
-| `VoicePersonas`       | Say who answers calls in a chat                     | `@howaboua/pi-roam-live-voice/contract`                                         |
-| `VoiceRing`           | Read it on the page to open a chat and call it      | [`ring.ts`](../roam/plugins/live-voice/ui/ring.ts)                              |
-| `VoicePrompts`        | Hear when Ask is waiting for someone                | `@howaboua/pi-roam-ask/contract`                                                |
-| `PccToolPresentation` | Rename or hide your tool in PCC's cells             | [`tool-presentation.ts`](../roam/plugins/codex-conversion/tool-presentation.ts) |
-| `PccShellChecks`      | Check shell commands an agent runs from cells       | [`shell-check.ts`](../roam/plugins/codex-conversion/shell-check.ts)             |
-| `Recordings`          | Let GPT-6.3 Astra hear recordings your plugin keeps | [`recordings.ts`](../roam/plugins/codex-provider/responses/recordings.ts)       |
+| Registry              | Contribute it to                                    | Where                                                                     |
+| --------------------- | --------------------------------------------------- | ------------------------------------------------------------------------- |
+| `ContextMenuActions`  | Offer actions on right-click in Roam                | `@howaboua/pi-roam-ui-tweaks/contract`                                    |
+| `VoiceTools`          | Give the voice assistant functions of its own       | `@howaboua/pi-roam-live-voice/contract`                                   |
+| `VoicePersonas`       | Say who answers calls in a chat                     | `@howaboua/pi-roam-live-voice/contract`                                   |
+| `VoiceRing`           | Read it on the page to open a chat and call it      | [`ring.ts`](../roam/plugins/live-voice/ui/ring.ts)                        |
+| `VoicePrompts`        | Hear when Ask is waiting for someone                | `@howaboua/pi-roam-ask/contract`                                          |
+| `PccToolPresentation` | Rename or hide your tool in PCC's cells             | `@howaboua/pi-roam-codex-conversion/contract`                             |
+| `PccShellChecks`      | Check shell commands an agent runs from cells       | `@howaboua/pi-roam-codex-conversion/contract`                             |
+| `Recordings`          | Let GPT-6.3 Astra hear recordings your plugin keeps | [`recordings.ts`](../roam/plugins/codex-provider/responses/recordings.ts) |
 
-`VoiceRing` and the last three have no npm export. Declare the same registry in your plugin: same plugin id, name and version. Contribute from the session worker, and don't list our plugin under `requires`.
+`VoiceRing` and `Recordings` have no npm export. Declare those registries with the same plugin id, name and version. For optional integrations, leave the other plugin out of `requires`.
 
 ### Right-click actions
 
@@ -697,6 +697,8 @@ Contribute a `VoicePromptListener` to `VoicePrompts`. It gets `{ id, active, pro
 Register your tool with Roam as usual. PCC picks it up by itself. To change how it appears:
 
 ```ts
+import { PccToolPresentation } from "@howaboua/pi-roam-codex-conversion/contract";
+
 contribute(host, catalogPlugin.id("pcc-tools"), (part) => {
 	part.contribute(PccToolPresentation, {
 		[SEARCH_TOOL]: { alias: "search_catalog", exposure: "direct" },
@@ -709,9 +711,9 @@ contribute(host, catalogPlugin.id("pcc-tools"), (part) => {
 
 This can't add a tool or switch one on that the session doesn't have.
 
-Plugins in this repository add `pcc-tools` to their `sync:shared` script to get the registry.
-
 ### Shell checks
+
+Import `PccShellChecks` from `@howaboua/pi-roam-codex-conversion/contract` and contribute from the session worker.
 
 Roam's tool hooks don't see commands that run inside a cell. A `ShellCheck` names a tool of yours that PCC calls first, with the command as the agent wrote it. An error from it stops the command. [Guardian](../roam/plugins/guardian) works this way.
 
