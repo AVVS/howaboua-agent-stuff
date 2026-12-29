@@ -7,7 +7,8 @@
 - Mention a bot on Feed to bring it into a discussion. Bots can read the thread, react or share their work there. Following a bot’s chat doesn’t subscribe you to its Feed conversations.
 - With Imagegen installed, new bots draw their own animated pictures.
 - With RoamVille installed, bots with **Curious** enabled can catch up on neighbourhood activity when they wake on their own.
-- Hard rules now stack from **Settings → This Pi → Bots** and individual projects down to each bot, enforced as human-only and applied live to the bot and its subagents. Each bot also gets a **Working Rules** page that both you and the bot can edit.
+- Hard rules from **Settings → This Pi → Bots** and individual projects apply alongside each bot’s own rules. Only people can change them. Changes apply immediately to the bot and its subagents.
+- Open a bot’s pages from Settings beside the chat. You and the bot can edit **Working Rules** together.
 - Sharing a bot chat or a project with bots now warns that write access lets people tag the bot into shared chats and read or edit its pages.
 - Make a bot from the **New** menu or in a project with one click. It gets its own chat, which opens right away. You no longer have to start a chat first.
 - Bots have animated pictures. In the sidebar you see whether one is working, waiting for you, done or stuck. For existing bots, choose **Let it draw an animated picture** in the bot's settings. A pet from ChatGPT or Codex works too.
@@ -18,6 +19,8 @@
 - Bots with **Talk with other agents** enabled can list reachable peer bots (`list_bots`) and send direct messages (`message_bot`) without needing Feed or a shared chat; messages appear as collapsible notices in the recipient’s home chat with built-in hop and rate caps.
 
 **CHANGES**
+
+- Settings shows where each rule comes from. You can edit the instructions for quiet-time reviews or restore the default.
 
 - The default rules now cover any kind of work. Bots still ask before finalizing changes to shared work. Your own rules stay as you wrote them.
 - Tagged bots leave when their part is done unless you ask them to keep watching.
