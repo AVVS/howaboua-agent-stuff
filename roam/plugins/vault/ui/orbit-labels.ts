@@ -110,7 +110,14 @@ export function orbitLabels(
 			}
 		}
 		for (const [dx = 0, dy = 0] of offsets) {
-			const x = n.x + dx,
+			// Edge hubs can fit a vertical leader even when centred text would clip.
+			const x =
+					hub && !dx && n.x >= left && n.x <= left + width / z
+						? Math.max(
+								left + w + 2 / z,
+								Math.min(left + width / z - w - 2 / z, n.x),
+							)
+						: n.x + dx,
 				y = n.y + dy;
 			const box = { x1: x - w, y1: y - h, x2: x + w, y2: y + h };
 			if (
@@ -125,7 +132,7 @@ export function orbitLabels(
 			if (Math.abs(dy) > gap + 2 * h || Math.abs(dx) > gap + w + h) {
 				ctx.beginPath();
 				ctx.moveTo(n.x + Math.sign(dx) * gap, n.y + Math.sign(dy) * gap);
-				ctx.lineTo(x - Math.sign(dx) * w, y - Math.sign(dy) * h);
+				ctx.lineTo(dx ? x - Math.sign(dx) * w : n.x, y - Math.sign(dy) * h);
 				ctx.lineWidth = 1 / z;
 				ctx.globalAlpha = 0.55;
 				ctx.strokeStyle = color(n);

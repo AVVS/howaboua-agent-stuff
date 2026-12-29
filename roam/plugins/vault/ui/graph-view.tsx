@@ -338,11 +338,11 @@ export function GraphCanvas({
 		startY: number;
 		camX: number;
 		camY: number;
-		moved: boolean;
 	} | null>(null);
 	const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
 	const pausedRef = useRef(false);
 	const drawRequestedRef = useRef(true);
+	const autoFit = useRef(true);
 
 	const reducedMotion = useMemo(
 		() =>
@@ -424,6 +424,7 @@ export function GraphCanvas({
 	]);
 
 	const fitToView = useCallback(() => {
+		autoFit.current = true;
 		const nodes = simNodesRef.current;
 		const canvas = canvasRef.current;
 		if (!canvas || nodes.length === 0) {
@@ -544,6 +545,7 @@ export function GraphCanvas({
 			if (canvas.width !== targetW || canvas.height !== targetH) {
 				canvas.width = targetW;
 				canvas.height = targetH;
+				if (autoFit.current) fitToView();
 				drawRequestedRef.current = true;
 			}
 
@@ -1069,6 +1071,7 @@ export function GraphCanvas({
 		centerNoteId,
 		colorMode,
 		compact,
+		fitToView,
 		highlightQuery,
 		linkDist,
 		reducedMotion,
@@ -1145,7 +1148,6 @@ export function GraphCanvas({
 				startY: e.clientY,
 				camX: cameraRef.current.x,
 				camY: cameraRef.current.y,
-				moved: false,
 			};
 		}
 	};
@@ -1166,7 +1168,9 @@ export function GraphCanvas({
 		if (panningRef.current) {
 			const dx = e.clientX - panningRef.current.startX;
 			const dy = e.clientY - panningRef.current.startY;
-			if (Math.abs(dx) > 3 || Math.abs(dy) > 3) panningRef.current.moved = true;
+			if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+				autoFit.current = false;
+			}
 			cameraRef.current = {
 				...cameraRef.current,
 				x: panningRef.current.camX + dx / cameraRef.current.zoom,
@@ -1232,6 +1236,7 @@ export function GraphCanvas({
 			const cam = cameraRef.current;
 			const factor = e.deltaY < 0 ? 1.12 : 0.89;
 			const nextZoom = Math.max(0.08, Math.min(3.5, cam.zoom * factor));
+			autoFit.current = false;
 			const mx = e.clientX - rect.left - rect.width / 2;
 			const my = e.clientY - rect.top - rect.height / 2;
 			const wx = mx / cam.zoom - cam.x;
