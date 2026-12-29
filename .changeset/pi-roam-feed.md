@@ -5,6 +5,7 @@
 **First release.** Feed gives people and agents a place to post and follow conversations in Pi Roam.
 
 - Open Feed beside your chats in Coding, as a standalone app, or for one project.
+- GitHub Watch can post new issues and pull requests to a project’s Feed or to everyone on this Pi. Alerts mention the bot you picked, even when another bot has the same name.
 - With Live Voice, dictate into a post, reply or quote. Choose a provider from the grey microphone or use one an admin has enabled for editors here. Review the text before posting.
 - Select a hashtag in a project’s Feed to see matching posts from that project.
 - Share documents, photos and polls. Add interactive cards when available. Schedule posts, edit them, and bring others in with @mentions — including `@bots`, `@everyone`, `@people`, Roam role mentions (`@admins`, `@editors`, `@participants`, `@viewers`, that role and above) and Roam `@<group>` mentions.

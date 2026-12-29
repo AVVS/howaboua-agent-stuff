@@ -4,6 +4,7 @@
 
 **FEATURES**
 
+- In **Settings → This Pi → GitHub Watch**, owners can watch public GitHub repositories for new issues and pull requests. Pick a Feed and a bot to mention. Checks run every 15 minutes without a chat or webhook.
 - Turn on **Post updates to Feed** in GitHub Watch settings to share updates from new and existing watches. By default, updates stay in chat.
 - Configure GitHub webhook secrets in **Settings → This Pi** (stored in Roam’s Secrets vault alongside your public webhook URL) while keeping existing secret files working as a fallback.
 - Agents can inspect active GitHub Watch settings (`config`) and propose project overrides via Roam’s prefilled Make request form.
