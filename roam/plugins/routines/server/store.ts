@@ -220,9 +220,12 @@ export function serveStore(
 				// Run by hand after it was done: it stays done.
 				const over = done || row.nextAt === NEVER;
 				const next = over ? NEVER : following(rest, row.anchor, at);
-				// Saved again meanwhile: that already set what comes next.
-				const same = row.nextAt === before.nextAt;
-				const stopEvent = done === true && isEventSchedule(rest.schedule);
+				// Event schedules share NEVER, and two saves can share a millisecond.
+				const same =
+					row.nextAt === before.nextAt &&
+					rest.saveId === restOf(before.rest).saveId;
+				const stopEvent =
+					same && done === true && isEventSchedule(rest.schedule);
 				tx.update(
 					rows,
 					{ id: row.id },
@@ -309,6 +312,7 @@ export function serveStore(
 						anchor: now,
 						rest: JSON.stringify({
 							...rest,
+							saveId: uuidv7(),
 							runs: (before?.runs ?? 0) + rest.recent.length,
 							quiet: 0,
 							recent: rest.recent.reduceRight(
