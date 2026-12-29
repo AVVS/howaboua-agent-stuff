@@ -15,3 +15,4 @@
 **CHANGES**
 
 - Choose **Hold to dictate** or **Press to start and stop** in **Your settings → Preferences → Live Voice**. The shortcut starts in hold mode and your choice follows you across browsers.
+- When Roam tries to read an expired recording that’s still on disk, the server log records `live-voice.recording.read.expired` without identifying the recording or the person.
