@@ -9,4 +9,5 @@
 
 **CHANGES**
 
+- Agents now see that Inbox questions pause the conversation by default and when they can keep working while you decide.
 - Examples show the arguments to pass to Ask without assuming a particular tool name.

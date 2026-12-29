@@ -15,6 +15,7 @@
 
 **FIXES**
 
+- Showing a card no longer tells the agent to end its turn while it still has work to do.
 - Agents are told to use a widget for games and standalone pages only when widgets are available.
 - The agent can recover the card instructions if it missed them the first time.
 - Cards no longer get rejected for adding a unit such as “kg” to a value from a list.

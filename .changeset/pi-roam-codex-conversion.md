@@ -25,6 +25,8 @@
 
 **FIXES**
 
+- Queuing a message no longer ends a Persistent wait. Use **Steer** to interrupt it.
+- Agents no longer get told to end the turn to receive a subagent’s report.
 - An in-chat routine can interrupt a Persistent wait without resetting the task’s deadline.
 - The audio warning now describes the current model’s limits without recommending other providers.
 - Persistent waits for your saved choice before showing On or Off and checks the main conversation again before saving. Thanks @PurpleMyst.
