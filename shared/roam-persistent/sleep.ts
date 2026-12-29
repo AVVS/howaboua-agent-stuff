@@ -1,5 +1,6 @@
 import { int, obj } from "@earendil-works/pi-roam/v1";
-import { InboxDoc } from "@earendil-works/pi-roam/v1/worker";
+import { INPUT_ENTRY, inputAuthor } from "@earendil-works/pi-roam/v1/harness";
+import { InboxDoc, type SubmissionId } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 import {
 	MAX_SLEEP_SECONDS,
@@ -7,9 +8,12 @@ import {
 	SLEEP_RANGE_ERROR,
 } from "../persistent/sleep-contract.ts";
 
+import { routinePlugin } from "../roam-waits/worker.ts";
+
 export function persistentSleep(
 	active: () => boolean,
 	listeners: Set<() => void>,
+	interruption: (input: SubmissionId | undefined) => void,
 ) {
 	return defineTool({
 		name: "sleep",
@@ -35,6 +39,7 @@ export function persistentSleep(
 		},
 		async execute({ seconds }, api, ctx) {
 			if (!active()) throw new Error("Persistent mode is off");
+			interruption(undefined);
 			const inbox = await api.watchDoc(InboxDoc, api.conversationId, ctx);
 			if (!inbox) throw new Error("Conversation unavailable");
 			const signal = ctx.abortSignal;
@@ -59,12 +64,23 @@ export function persistentSleep(
 				signal?.throwIfAborted();
 				if (closed) throw new Error("Conversation unavailable");
 				const items = inbox.value.items;
+				const routine =
+					active() &&
+					items.length > 0 &&
+					items.every((item) => {
+						if (item.mode !== "steer" || item.entry?.kind !== INPUT_ENTRY)
+							return false;
+						const author = inputAuthor(item.entry);
+						return author?.kind === "plugin" && author.plugin === routinePlugin;
+					});
+				if (routine) interruption(items.at(-1)!.id);
 				return {
 					output: [
 						{
 							type: "text" as const,
-							text:
-								items.length || !active()
+							text: routine
+								? "Sleep interrupted by a routine. A request for silence applies only to its result. Continue the original task. Sleep again for pending work, not permission."
+								: items.length || !active()
 									? "Sleep interrupted"
 									: "Timer expired",
 						},

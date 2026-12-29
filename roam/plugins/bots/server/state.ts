@@ -7,6 +7,7 @@ import {
 	invalid,
 	nullable,
 	obj,
+	opt,
 	SessionId,
 	type Static,
 	str,
@@ -75,7 +76,7 @@ const Outgoing = obj({
 	text: str(),
 	wake: bool(),
 	/** A turn for one of its jobs. `chat` is then its own. */
-	job: nullable(obj({ title: str(), why: str() })),
+	job: nullable(obj({ title: str(), why: str(), home: opt(bool()) })),
 	/** It wakes up by itself. `chat` is then its own. */
 	woke: bool(),
 	/** A turn triggered by Feed activity. `chat` is then its own. */

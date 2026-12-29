@@ -89,8 +89,10 @@ for (const name of paired) {
 		if (
 			host === "roam/plugins" &&
 			["codex-provider", "codex-conversion"].includes(name)
-		)
+		) {
 			sources.set("shared/roam-persistent", "roam-persistent");
+			sources.set("shared/roam-waits", "roam-waits");
+		}
 		// These start from the settings already in effect where they are made.
 		if (host === "roam/plugins" && !ownSettingsStart.has(name))
 			sources.set("shared/roam-settings", "roam-settings");
@@ -170,6 +172,7 @@ sharedSources.set(
 sharedSources.set(
 	"roam/plugins/bots",
 	new Map([
+		["shared/roam-waits", "roam-waits"],
 		["shared/roam-floating", "roam-floating"],
 		["shared/roam-readers", "roam-readers"],
 		["shared/roam-voice", "roam-voice"],
@@ -201,6 +204,7 @@ sharedSources.set(
 sharedSources.set(
 	"roam/plugins/routines",
 	new Map([
+		["shared/roam-waits", "roam-waits"],
 		["shared/roam-feed-actors", "roam-feed-actors"],
 		["shared/roam-routines", "roam-routines"],
 	]),

@@ -13,6 +13,7 @@ import {
 	type Agent,
 	type Api,
 	defineExtension,
+	type EntryId,
 	GenerationTask,
 	hook,
 	LiveDoc,
@@ -43,7 +44,7 @@ type Host = Parameters<Parameters<typeof defineFacet>[0]>[0];
 export function createPersistent(
 	host: Host,
 	{
-		contract: { id, Mode, Reminder },
+		contract: { id, Mode, Reminder, Waits },
 		offers,
 		runs,
 	}: {
@@ -62,6 +63,26 @@ export function createPersistent(
 	const refreshes = new Set<() => void>();
 	const offered = () => !!choice && offers(choice);
 	const active = () => (open?.selected || requested) && offered();
+	// Selection alone is not a run. Only attest the main request this provider actually handled.
+	let running: EntryId | undefined;
+	let interrupted: SubmissionId | undefined;
+	host.serve(Waits, {
+		compose: () => ({
+			active: (id, first) =>
+				!!main && id === conversationId(main) && running === first && active(),
+			takeInterruption(input) {
+				if (input !== interrupted) return false;
+				interrupted = undefined;
+				return true;
+			},
+		}),
+	});
+	function resetRun() {
+		requested = false;
+		running = undefined;
+		interrupted = undefined;
+		checkedInput = undefined;
+	}
 	function setRequested(enabled: boolean) {
 		if (requested === enabled) return;
 		requested = enabled;
@@ -76,8 +97,7 @@ export function createPersistent(
 		part.on(part.registry(SessionSettings), ({ value }) => {
 			const known = value?.known && !value.ended ? value : undefined;
 			if (main !== known?.main) {
-				requested = false;
-				checkedInput = undefined;
+				resetRun();
 			}
 			main = known?.main;
 			choice = known
@@ -89,8 +109,7 @@ export function createPersistent(
 			// Until this harness has loaded its selection, neither report off nor accept a write.
 			const current = value && { harness: value };
 			open = current;
-			requested = false;
-			checkedInput = undefined;
+			resetRun();
 			changed();
 			if (!value) return;
 			const state = await value.durable.snapshot(Doc, ctx);
@@ -171,7 +190,13 @@ export function createPersistent(
 		/** The main conversation, for request hooks. */
 		main: () => (main ? conversationId(main) : undefined),
 		tools: (): HarnessTool[] =>
-			active() ? [persistentSleep(active, listeners)] : [],
+			active()
+				? [
+						persistentSleep(active, listeners, (input) => {
+							interrupted = input;
+						}),
+					]
+				: [],
 		again(refresh: () => void) {
 			refreshes.add(refresh);
 			for (const listener of listeners) listener();
@@ -188,14 +213,12 @@ export function createPersistent(
 						async beforeRequest({ messages }, api, ctx) {
 							if (!inUse() || !open || !main) return;
 							if (api.conversationId !== conversationId(main)) return;
+							const run = (await api.snapshot(LiveDoc, api.conversationId, ctx))
+								?.run;
+							if (interrupted !== run?.inputs.at(-1)) interrupted = undefined;
 							if (!open.selected && !requested) {
 								const { durable } = open.harness;
-								const live = await api.snapshot(
-									LiveDoc,
-									api.conversationId,
-									ctx,
-								);
-								const inputs = live?.run?.inputs;
+								const inputs = run?.inputs;
 								const latest = inputs?.at(-1);
 								// A steer can join the run between requests. Don't reread
 								// large inputs after every tool call.
@@ -222,6 +245,10 @@ export function createPersistent(
 								return;
 							const agent = await api.agent(ctx);
 							const ref = agent.model;
+							const supported =
+								!!ref &&
+								runs(agent, api.models.getModel(ref.provider, ref.modelId));
+							running = supported && active() ? run?.first : undefined;
 							return persistentMessages(
 								Doc,
 								Reminder,
@@ -229,14 +256,17 @@ export function createPersistent(
 								api,
 								ctx,
 								messages,
-								!!ref &&
-									runs(agent, api.models.getModel(ref.provider, ref.modelId)),
+								supported,
 								requested,
+								agent.tools.some(({ name }) => name === "stay_quiet"),
 							);
 						},
 						onRunEnd(_end, api) {
-							if (main && api.conversationId === conversationId(main))
+							if (main && api.conversationId === conversationId(main)) {
+								running = undefined;
+								interrupted = undefined;
 								setRequested(false);
+							}
 						},
 					}),
 				],

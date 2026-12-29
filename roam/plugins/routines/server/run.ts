@@ -108,12 +108,22 @@ export function runRoutine(
 		}
 		if (outcome.ending === "failed" && failures === 0) {
 			try {
+				const text = failed(name, outcome.text);
+				const requestId = request + ":failed";
+				// A worker failure can itself be the reason for this alert. Keep the server delivery fallback.
+				const steered = await root
+					.get(Runner, { session })
+					.then((runner) =>
+						runner.steerAlert({ name, text, request: requestId }, root),
+					)
+					.catch(() => false);
+				if (steered) return outcome;
 				const control = await root.get(SessionControl, { session });
 				await control.send(
 					{
-						text: failed(name, outcome.text),
+						text,
 						author: author(name),
-						requestId: `${request}:failed`,
+						requestId,
 						whenBusy: "followUp",
 					},
 					root,

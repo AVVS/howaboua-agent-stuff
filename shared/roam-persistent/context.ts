@@ -67,6 +67,7 @@ export async function persistentMessages(
 	messages: readonly Message[],
 	supported: boolean,
 	requested: boolean,
+	canEndQuietly: boolean,
 ) {
 	const now = api.now();
 	const last = messages.findLast(
@@ -92,7 +93,13 @@ export async function persistentMessages(
 				state.started = now;
 				if (first) state.first = first;
 			}
-			if (!wasActive) pieces.push(INSTRUCTIONS);
+			if (!wasActive) {
+				pieces.push(INSTRUCTIONS);
+				if (canEndQuietly)
+					pieces.push(
+						"If a routine or notification asks for silence, suppress only its result. Continue unfinished work. Use stay_quiet only when no work or reply remains this turn.",
+					);
+			}
 			const deadline = persistentDeadline(state.started);
 			const clock = "Current UTC time: " + utcMinute(now) + ".";
 			const latest = (prefix: string) => {

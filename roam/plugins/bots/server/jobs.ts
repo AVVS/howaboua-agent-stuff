@@ -36,7 +36,7 @@ function push(state: State, job: Job, why: string) {
 		older: null,
 		text: jobTurn(job, why),
 		wake: true,
-		job: { title: job.title, why },
+		job: { title: job.title, why, home: job.from === null },
 		woke: false,
 		feed: null,
 		direct: null,

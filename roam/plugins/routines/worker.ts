@@ -19,6 +19,8 @@ import { RoutinesKind, Runner, SWITCHES } from "./contract.ts";
 import { routinesPlugin } from "./plugin.ts";
 import { runInSession } from "./run/in-session.ts";
 import { post } from "./run/post.ts";
+import { persistentWaits } from "./shared/roam-waits/worker.ts";
+import { steerWake } from "./run/wake.ts";
 import { runRoutine } from "./run/routine.ts";
 import { RunScript } from "./run/run-script.ts";
 import { DESCRIPTION, INSTRUCTIONS, STANDING } from "./tool-copy.ts";
@@ -56,12 +58,17 @@ export default defineFacet((host, self) => {
 		};
 	});
 
+	const waits = persistentWaits(host, routinesPlugin);
 	host.serve(
 		Runner,
 		() => ({
 			async run(job, ctx) {
 				const { open, main } = await session(ctx);
-				return runRoutine(open, main, job, ctx);
+				return runRoutine(open, main, job, ctx, waits);
+			},
+			async steerAlert({ name, text, request }, ctx) {
+				const { open, main } = await session(ctx);
+				return steerWake(open, main, name, text, request, waits, ctx);
 			},
 			async feedFailed({ name, request }, ctx) {
 				const { open, main } = await session(ctx);

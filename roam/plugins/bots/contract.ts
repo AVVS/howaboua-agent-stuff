@@ -387,7 +387,7 @@ export const JobChange = obj({
 export type JobChange = Static<typeof JobChange>;
 
 /** A turn for one of its jobs, in its own chat. */
-export const JobTurn = botsPlugin.entry<{ title: string; why: string }>("job");
+export { JobTurn } from "./shared/roam-waits/worker.ts";
 
 /** A job can't go on without an answer. */
 export const Question = botsPlugin.request("question", {

@@ -158,7 +158,7 @@ export const jobTurn = ({ id, title, note, from }: Job, why: string) =>
 	[
 		`Your job ${id}, "${title}"${from ? `, from chat ${from}` : ""}.${why ? ` ${why}` : " Go on with it."}`,
 		...(note ? [`Your note:\n${note}`] : []),
-		"Before you end this turn: note current, state set. Left on working→another turn right away. Nothing people need to read→stay_quiet.",
+		"Before you end this turn: note current, state set. Left on working→another turn right away. No work or reply left this turn→stay_quiet.",
 	].join("\n\n");
 
 const AS_YOU_GO =
@@ -235,7 +235,9 @@ export function directMessageText(dm: DirectMessageNews) {
 }
 
 export const STAY_QUIET =
-	"Ends your turn without a message, so call it last. Nothing to add, or nothing new for people→this instead of an answer";
+	"End silently only when no work or reply remains this turn. Call last";
+export const CHECK_WAIT =
+	"A routine interrupted your Persistent wait. Continue the original task. Sleep again for pending work, not permission. If finished with nothing to say, retry stay_quiet.";
 export const TELL_FIRST =
 	"A job of yours just ended and nobody knows. End with a message instead: what you did and where, one or two sentences";
 export const QUIET_NOTE = "Only when you're asked for a note to yourself";
