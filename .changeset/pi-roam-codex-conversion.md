@@ -25,6 +25,7 @@
 
 **FIXES**
 
+- An in-chat routine can interrupt a Persistent wait without resetting the task’s deadline.
 - The audio warning now describes the current model’s limits without recommending other providers.
 - Persistent waits for your saved choice before showing On or Off and checks the main conversation again before saving. Thanks @PurpleMyst.
 - If another chat fills the notebook before your save finishes, the whole save rolls back. Later cells no longer retry it or copy session-only values into the project.

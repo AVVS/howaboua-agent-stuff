@@ -34,6 +34,8 @@ Return nothing (or `{ memory }`) to stay quiet, or return an object with:
 
 Keep routine `prompt` text terse and `{ wake }` payloads short, especially with `in_chat: true`, because every wake appends both to the conversation context. Throw when an upstream source is unreachable or unexpectedly empty so failures surface instead of looking quiet.
 
+An in-chat wake can interrupt a Persistent wait in the same chat. If the routine asks for silence, keep its result quiet and continue the original task. If you still need to wait, sleep again for the time left.
+
 ## Suggesting Routines
 
 Pass `suggest: "<one-sentence reason>"` on `save` to propose an unrequested routine via the user's Inbox. It stays paused until approved; declined suggestions are not re-suggested unless the user asks.

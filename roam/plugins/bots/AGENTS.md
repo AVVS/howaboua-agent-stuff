@@ -29,7 +29,7 @@
 - A bot draws its own in one picture, five moods by six poses, and `bot/moods.ts` cuts it into that format. The recipe is read once with `picture: "how"`. Its rows and `DRAWN` belong together. OpenAI's own way takes 13 pictures and reviewers, too much for an icon.
 - `ui/companion.tsx` is the same picture, large, in the bot's own chat. The sidebar is what counts. Dragging is `shared/roam-floating`, as Live Voice's window.
 - Pages load sheets over their own connection (`Taggable.pet`). Roam has no cookies, so an address can't tell who asks. Never make them public instead.
-- `stay_quiet` ends a turn without an answer. Any answer, also "nothing", marks the chat as unread for everybody.
+- `stay_quiet` avoids marking the chat unread. If a routine alone interrupted a Persistent sleep, return the reminder before recording a silent end. A deliberate retry can end the turn.
 - What a bot gets told is one `Notice` line, details folded. `bot/turn.ts` puts it there as a plain entry: Roam draws an input with an author in a box.
 - `bot/rest.ts`: the note of a rest (`stay_quiet`, else its final message) is the only thing carried into the fresh start, so it works without Comms. A rest never plans the next one. After Roam was off for longer, a quiet rest is skipped: the provider's cache is gone and reading everything again would cost more than it saves.
 - A bot's chat carries its name. `keepsItsName` blocks the agent's own renames, since prompts tell agents to name a chat after its topic.
