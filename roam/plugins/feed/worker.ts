@@ -5,14 +5,12 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import {
-	defineExtension,
 	type ImageProcessor,
 	section,
 	WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
 import {
 	againWhen,
-	HarnessPlugins,
 	type HeldThing,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
@@ -31,7 +29,7 @@ import { formatPost } from "./format-post.ts";
 import { feedPlugin } from "./plugin.ts";
 import { CardValidator, type CardValidatorService } from "./registries.ts";
 import { buildFeedConfigTools } from "./worker/config-tools.ts";
-import { DESCRIPTION, STANDING } from "./worker/tool-copy.ts";
+import { DESCRIPTION, feedGuide } from "./worker/tool-copy.ts";
 import { buildFeedTool, FEED_TOOL } from "./worker/tools.ts";
 
 const usable = (held: HeldThing<typeof FeedKind>) =>
@@ -156,19 +154,6 @@ export default defineFacet((host, self) => {
 		},
 	});
 
-	self.contribute(HarnessPlugins, [
-		defineExtension({
-			name: feedPlugin.id("guide"),
-			sections: [
-				section("feed", ({ agent }) =>
-					agent.callable.some(({ name }) => name === FEED_TOOL)
-						? STANDING
-						: undefined,
-				),
-			],
-		}),
-	]);
-
 	thingHarness(self, FeedKind, (things, { here }) => {
 		const own = things.at(-1);
 		const use = own && usable(own);
@@ -177,6 +162,14 @@ export default defineFacet((host, self) => {
 		const anyEnabled = FEED_SWITCHES.some((sw) => !disabled.has(sw));
 		return {
 			description: DESCRIPTION,
+			prompt: [
+				section("feed", ({ agent }) => {
+					if (!agent.callable.some(({ name }) => name === FEED_TOOL)) return;
+					// Bots expose this direct tool only in their own main conversation.
+					const bot = agent.tools.some(({ name }) => name === "stay_quiet");
+					return feedGuide(disabled, bot);
+				}),
+			],
 			tools: [
 				...(anyEnabled
 					? [

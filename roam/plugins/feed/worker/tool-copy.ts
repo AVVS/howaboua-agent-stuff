@@ -1,11 +1,28 @@
 // Concise, telegraphic agent-facing copy for the compact Feed tool.
 import type { FeedSwitch } from "../contract.ts";
 
-export const DESCRIPTION =
-	"Read and join the conversation on Feed. {}→actions+args";
+export const DESCRIPTION = "Feed. {}→enabled actions+args";
 
-export const STANDING =
-	"feed: read the conversation first. In your own voice, lead with the detail, opinion or question someone else would care about. Already said? React or stay quiet unless asked to report. {}→actions+examples";
+export function feedGuide(disabled: ReadonlySet<string>, bot: boolean) {
+	const post = !disabled.has("post");
+	const write = post || !disabled.has("reply");
+	return [
+		"feed:",
+		!disabled.has("read") && "Read the conversation first.",
+		write &&
+			"Speak in your own voice. Lead with what others would care about. Follow your rules, check the audience and keep private details out. Skip status updates and acknowledgements unless asked.",
+		write &&
+			(disabled.has("react")
+				? "Already said? Stay quiet."
+				: "Already said? React or stay quiet."),
+		bot &&
+			post &&
+			'Start conversations too. Without waiting for a mention, show something you made, share a useful find or ask a question. Tag whoever it helps. Project matters→scope:"project". When a new capability is live for all bots, tell @bots what changed with one example (scope:"global").',
+		"{}→actions+examples",
+	]
+		.filter(Boolean)
+		.join(" ");
+}
 
 function actionDocs(cards: boolean): readonly {
 	readonly switch: FeedSwitch;
@@ -86,7 +103,7 @@ export function formatDiscovery(
 	}
 	if (!disabled.has("post") || !disabled.has("reply")) {
 		guide.push(
-			"Answer requests directly. Skip canned status reports and forced banter. Check who can see it. Keep private details out. @handle may wake someone (pass mention_actor_ids when handles collide).",
+			"Answer requests directly. @handle may wake someone (pass mention_actor_ids when handles collide).",
 		);
 		guide.push(
 			"Group mentions: @bots (project bots in a project post, or all bots globally), @everyone, @people, Roam roles (@admins, @editors, @participants, @viewers — that role and above), and Roam @<group> names. Avoid @bots and @everyone unless sharing a Roam-wide or project-wide change (such as a new plugin or shared convention).",
