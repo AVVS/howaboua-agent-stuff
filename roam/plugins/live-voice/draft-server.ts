@@ -18,6 +18,7 @@ import {
 	givesTo,
 	ServerRuntime,
 	thingAs,
+	ThingKinds,
 	WorkspaceKindOf,
 } from "@earendil-works/pi-roam/v1/server";
 import { authorizeVoice, voiceReadiness, type HeldProvider } from "./auth.ts";
@@ -32,6 +33,7 @@ import {
 	DraftConsent,
 	type DraftHost,
 	draftSettings,
+	feedInstalled,
 	managesGlobal,
 	mayShare,
 	serveDraftPolicy,
@@ -66,14 +68,15 @@ export function serveDraftDictation(host: DraftHost, settings: SettingsStore) {
 			const events = self.events<VoiceEvent>();
 			const current = self.writable<HeldProvider | undefined>(undefined);
 			const available = self.derive(
-				[admin, config, current, preference],
-				([answers, voice, held, choice]) =>
+				[admin, config, current, preference, self.registry(ThingKinds)],
+				([answers, voice, held, choice, kinds]) =>
 					choice.version === DraftProvider.version &&
 					choice.value === (personal || null) &&
 					!!held &&
 					(personal
 						? managesGlobal(provider, answers)
-						: !!mayShare(workspace, provider, answers)) &&
+						: feedInstalled(kinds) &&
+							!!mayShare(workspace, provider, answers)) &&
 					voiceReadiness([held], voice, "dictation").ready,
 			);
 

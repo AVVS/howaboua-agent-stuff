@@ -46,11 +46,14 @@ function providerChoices(
 	return choices;
 }
 
+function useFeedApp() {
+	const apps = useRegistry(Apps);
+	return apps && [...apps.byId.keys()].some((id) => id === "howaboua.feed.app");
+}
+
 export function DraftPreference(props: PreferenceControlProps) {
 	const { t } = useMessages(messages);
-	const apps = useRegistry(Apps);
-	const feed =
-		apps && [...apps.byId.keys()].some((id) => id === "howaboua.feed.app");
+	const feed = useFeedApp();
 	const [selected, set] = usePreference(DraftProvider);
 	const home = useWorkspace(PI_WORKSPACE, ["info"]);
 	const voices = useThings(PI_WORKSPACE, {
@@ -93,6 +96,7 @@ export function DraftAccess({
 	thing: ThingId;
 }) {
 	const { t } = useMessages(messages);
+	const feed = useFeedApp();
 	const place = useWorkspace(workspace, ["info"]);
 	const channel = useHeld(
 		DraftSettings,
@@ -104,7 +108,12 @@ export function DraftAccess({
 	if (!held || place.kind !== "ready") return null;
 	const { info } = place.held.data;
 	const { selected, options } = held.data;
-	const choices = providerChoices(options, selected, t("draftMissing"));
+	if (!feed && !selected) return null;
+	const choices = providerChoices(
+		feed ? options : [],
+		selected,
+		t("draftMissing"),
+	);
 	return (
 		<>
 			<PickRow<string>

@@ -5,6 +5,7 @@ import {
 	deny,
 	forbidden,
 	type IdOf,
+	type KindName,
 	nullable,
 	obj,
 	PersonId,
@@ -21,6 +22,7 @@ import {
 	givesTo,
 	ServerRuntime,
 	thingAs,
+	ThingKinds,
 	WorkspaceKindOf,
 } from "@earendil-works/pi-roam/v1/server";
 import { voiceReadiness } from "./auth.ts";
@@ -73,6 +75,12 @@ export function managesGlobal(provider: ThingId, answers: Answers) {
 		row.ticks.includes("manage")
 	);
 }
+// Feed registers this kind with its human API. Its tool switches apply to
+// agents, not people. Human posting requires sign-in and workspace read;
+// draftSettings already requires the stronger editor access.
+export function feedInstalled(kinds: ReadonlyMap<KindName, unknown>) {
+	return kinds.has("howaboua.feed.tools" as KindName);
+}
 export function mayShare(
 	workspace: WorkspaceId,
 	provider: ThingId,
@@ -94,20 +102,23 @@ export function serveDraftPolicy(host: DraftHost, settings: SettingsStore) {
 		DraftSettings,
 		({ workspace, thing, personal: own }, _principal, { person }, self) => {
 			const runtime = self.registry(ServerRuntime);
+			const feed = self.derive([self.registry(ThingKinds)], ([kinds]) =>
+				feedInstalled(kinds),
+			);
 			const asProvider = thingAs(self, ModelProvider);
 			const id = thing as IdOf<typeof VoiceSettingsKind>;
 			const saved = draftApproval.at(self, id);
 			const config = settings.at(self, id).value;
 			const personal = givesTo(self, workspace, { kind: "person", person });
 			const candidates = self.derive(
-				[personal, config],
-				([answers, voice]) => ({
+				[personal, config, feed],
+				([answers, voice, installed]) => ({
 					voice,
 					providers: Object.entries(answers).flatMap(([key, row]) =>
 						(
 							own
 								? managesGlobal(key as ThingId, answers)
-								: mayShare(workspace, key as ThingId, answers)
+								: installed && mayShare(workspace, key as ThingId, answers)
 						)
 							? [{ provider: key as ProviderId, name: row.name }]
 							: [],
@@ -146,12 +157,13 @@ export function serveDraftPolicy(host: DraftHost, settings: SettingsStore) {
 						throw forbidden("Personal preferences cannot grant shared access.");
 					if (provider === null) return saved.update(() => null, ctx);
 					if (
+						!feed.value ||
 						!mayShare(workspace, provider, personal.value) ||
 						!(await eligible(provider as ProviderId, ctx))
 					)
 						throw forbidden("Provider unavailable.");
 					return saved.update(() => {
-						if (!mayShare(workspace, provider, personal.value))
+						if (!feed.value || !mayShare(workspace, provider, personal.value))
 							throw forbidden("Provider unavailable.");
 						return {
 							workspace,

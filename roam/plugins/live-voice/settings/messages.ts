@@ -18,7 +18,7 @@ export const messages = voicePlugin.messages(
 				"Uses the provider’s current sign-in and may charge a shared account.",
 			draftEditors: (scope: string) => "Feed dictation for editors in " + scope,
 			draftScope:
-				"Only here, not in nested places. Uses the selected provider’s current sign-in, even after it changes.",
+				"Editors here can transcribe with this provider’s current sign-in. Feed offers the mic here, not in nested places. Charges may apply.",
 			draftMissing: "Unavailable provider",
 			draftGlobal: "Global",
 			dictationMode: "Dictation shortcut",
