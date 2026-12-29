@@ -53,7 +53,7 @@ const LONGEST_TIMER = 2 ** 31 - 1;
 const ALL = "all";
 
 const Stored = botsPlugin.document("chats", {
-	version: 9,
+	version: 10,
 	migrate: upgrade,
 	keyed: true,
 	persist: true,
@@ -73,7 +73,7 @@ const Shared = botsPlugin.document("shared-rules", {
 
 const Pair = obj({ bot: SessionId, chat: SessionId });
 export const BotStore = botsPlugin.local("store", {
-	version: 6,
+	version: 7,
 	params: {},
 	members: {
 		known: State,
