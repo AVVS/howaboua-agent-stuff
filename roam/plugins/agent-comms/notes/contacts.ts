@@ -11,8 +11,27 @@ import {
 const SEND = "pi__agent_to_agent__messages__send";
 const LIST = "pi__agent_to_agent__messages__list";
 
-/** Only addresses already shown in this chat. A cell's success doesn't identify
- * its recipients: never recover them from code or expanded nested arguments. */
+// Optional PCC receipts. A later cell failure doesn't undo an accepted send.
+function* cellRecipients(details: unknown) {
+	if (
+		!details ||
+		typeof details !== "object" ||
+		!("calls" in details) ||
+		!Array.isArray(details.calls)
+	)
+		return;
+	for (const call of details.calls) {
+		if (
+			call?.name === SEND &&
+			call.failed === false &&
+			typeof call.sentTo === "string"
+		)
+			yield call.sentTo;
+	}
+}
+
+/** Only addresses already shown in this chat. Never recover recipients from
+ * cell code or expanded nested arguments. */
 export async function previousContacts(
 	tx: Tx,
 	conversationId: ConversationId,
@@ -63,12 +82,15 @@ export async function previousContacts(
 			}
 		} else if (
 			entry.kind === ToolResultEntry.kind &&
-			message?.role === "toolResult" &&
-			message.toolName === SEND &&
-			!message.isError
+			message?.role === "toolResult"
 		) {
-			const session = sends.get(message.toolCallId);
-			if (session) remember(session);
+			if (message.toolName === SEND && !message.isError) {
+				const session = sends.get(message.toolCallId);
+				if (session) remember(session);
+			} else if (message.toolName === "exec" || message.toolName === "wait") {
+				for (const session of cellRecipients(message.details))
+					remember(session);
+			}
 		}
 	}
 	if (!contacts.size) return [];
