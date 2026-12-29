@@ -85,7 +85,6 @@ import {
 	ACTOR_CACHE_MS,
 	type FeedService,
 	personActorId,
-	sessionActorId,
 	type StoreEnv,
 } from "./types.ts";
 import { WakeDispatcher } from "./wake.ts";
@@ -423,4 +422,4 @@ export function serveFeedService(
 	});
 }
 
-export { type FeedService, personActorId, sessionActorId };
+export { type FeedService, personActorId };
