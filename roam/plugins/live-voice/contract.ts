@@ -165,8 +165,14 @@ export const DraftProvider = voicePlugin.preference<ThingId | null>(
 );
 
 export const DraftSettings = voicePlugin.remote("draft-settings", {
-	version: 2,
-	params: { workspace: WorkspaceId, thing: ThingId, personal: bool() },
+	version: 3,
+	params: {
+		workspace: WorkspaceId,
+		thing: ThingId,
+		personal: bool(),
+		destination: WorkspaceId,
+		destinationThing: ThingId,
+	},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
 	state: {

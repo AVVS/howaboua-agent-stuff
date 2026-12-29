@@ -100,7 +100,12 @@ export function serveDraftPolicy(host: DraftHost, settings: SettingsStore) {
 	}));
 	host.serve(
 		DraftSettings,
-		({ workspace, thing, personal: own }, _principal, { person }, self) => {
+		(
+			{ workspace, thing, personal: own, destination, destinationThing },
+			_principal,
+			{ person },
+			self,
+		) => {
 			const runtime = self.registry(ServerRuntime);
 			const feed = self.derive([self.registry(ThingKinds)], ([kinds]) =>
 				feedInstalled(kinds),
@@ -108,16 +113,22 @@ export function serveDraftPolicy(host: DraftHost, settings: SettingsStore) {
 			const asProvider = thingAs(self, ModelProvider);
 			const id = thing as IdOf<typeof VoiceSettingsKind>;
 			const saved = draftApproval.at(self, id);
-			const config = settings.at(self, id).value;
+			const config = settings.at(
+				self,
+				destinationThing as IdOf<typeof VoiceSettingsKind>,
+			).value;
 			const personal = givesTo(self, workspace, { kind: "person", person });
+			const local = givesTo(self, destination, { kind: "person", person });
 			const candidates = self.derive(
-				[personal, config, feed],
-				([answers, voice, installed]) => ({
+				[personal, config, feed, local],
+				([answers, voice, installed, access]) => ({
 					voice,
 					providers: Object.entries(answers).flatMap(([key, row]) =>
 						(
 							own
-								? managesGlobal(key as ThingId, answers)
+								? managesGlobal(key as ThingId, answers) &&
+									access[key]?.ticks.includes("read") &&
+									access[key]?.ticks.includes("manage")
 								: installed && mayShare(workspace, key as ThingId, answers)
 						)
 							? [{ provider: key as ProviderId, name: row.name }]
@@ -125,13 +136,16 @@ export function serveDraftPolicy(host: DraftHost, settings: SettingsStore) {
 					),
 				}),
 			);
-			const options = self.writable<{ provider: ThingId; name: string }[]>([]);
+			const ready = self.writable<ProviderId[]>([]);
 			function eligible(
 				provider: ProviderId,
 				ctx: Parameters<typeof saved.update>[1],
 			) {
 				return runtime.value.host.root(async (root) => {
-					const ref = await asProvider({ workspace, thing: provider }, root);
+					const ref = await asProvider(
+						{ workspace: destination, thing: provider },
+						root,
+					);
 					return voiceReadiness(
 						[{ thing: provider, ref, granted: ref.granted }],
 						config.value,
@@ -143,15 +157,18 @@ export function serveDraftPolicy(host: DraftHost, settings: SettingsStore) {
 				const choices = [];
 				for (const item of value.providers) {
 					if (await eligible(item.provider, ctx).catch(() => false))
-						choices.push(item);
+						choices.push(item.provider);
 				}
-				if (!ctx.abortSignal?.aborted) options.set(choices);
+				if (!ctx.abortSignal?.aborted) ready.set(choices);
 			});
 			return {
 				selected: self.derive([saved.value], ([value]) =>
 					!own && value?.workspace === workspace ? value.provider : null,
 				),
-				options: self.derive([options], ([value]) => value),
+				// Drop revoked names immediately, even during another readiness check.
+				options: self.derive([candidates, ready], ([{ providers }, ids]) =>
+					providers.filter(({ provider }) => ids.includes(provider)),
+				),
 				share: async (provider, ctx) => {
 					if (own)
 						throw forbidden("Personal preferences cannot grant shared access.");
@@ -175,20 +192,36 @@ export function serveDraftPolicy(host: DraftHost, settings: SettingsStore) {
 			};
 		},
 		{
-			admit: ({ workspace, thing, personal: own }, principal, self) => {
+			admit: (
+				{ workspace, thing, personal: own, destination, destinationThing },
+				principal,
+				self,
+			) => {
 				if (principal.kind !== "person") return constant(unavailable);
+				if (!own && (destination !== workspace || destinationThing !== thing))
+					return constant(unavailable);
 				const personal = givesTo(self, workspace, {
 					kind: "person",
 					person: principal.person,
 				});
 				const kind = self.get(WorkspaceKindOf, { workspace }).kind;
-				return self.derive([personal, kind], ([answers, place]) =>
-					draftSettings(workspace, thing, place, answers) &&
-					(own
-						? place === Pi.name
-						: answers[workspace]?.ticks.includes("share"))
-						? allow({ person: principal.person })
-						: unavailable,
+				const local = givesTo(self, destination, {
+					kind: "person",
+					person: principal.person,
+				});
+				const localKind = self.get(WorkspaceKindOf, {
+					workspace: destination,
+				}).kind;
+				return self.derive(
+					[personal, kind, local, localKind],
+					([answers, place, access, scope]) =>
+						draftSettings(destination, destinationThing, scope, access, true) &&
+						draftSettings(workspace, thing, place, answers) &&
+						(own
+							? place === Pi.name
+							: answers[workspace]?.ticks.includes("share"))
+							? allow({ person: principal.person })
+							: unavailable,
 				);
 			},
 		},

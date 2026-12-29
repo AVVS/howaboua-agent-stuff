@@ -27,7 +27,7 @@ import {
 } from "../contract.ts";
 import { messages } from "./messages.ts";
 
-function providerChoices(
+export function providerChoices(
 	options: readonly { provider: ThingId; name: string }[],
 	selected: ThingId | null,
 	missing: string,
@@ -51,8 +51,9 @@ function useFeedApp() {
 	return apps && [...apps.byId.keys()].some((id) => id === "howaboua.feed.app");
 }
 
-export function DraftPreference(props: PreferenceControlProps) {
-	const { t } = useMessages(messages);
+export function useDraftPreference(
+	destination: { workspace: WorkspaceId; thing: ThingId } | null,
+) {
 	const feed = useFeedApp();
 	const [selected, set] = usePreference(DraftProvider);
 	const home = useWorkspace(PI_WORKSPACE, ["info"]);
@@ -70,11 +71,19 @@ export function DraftPreference(props: PreferenceControlProps) {
 					workspace: home.held.data.info.workspace,
 					thing: row.thing,
 					personal: true,
+					destination: destination?.workspace ?? home.held.data.info.workspace,
+					destinationThing: destination?.thing ?? row.thing,
 				}
 			: undefined,
 		["options"],
 	);
 	const options = channel.kind === "ready" ? channel.held.data.options : [];
+	return { feed, selected, set, options };
+}
+
+export function DraftPreference(props: PreferenceControlProps) {
+	const { t } = useMessages(messages);
+	const { feed, selected, set, options } = useDraftPreference(null);
 	const choices = providerChoices(options, selected, t("draftMissing"));
 	return (
 		<PreferenceChoice<string>
@@ -100,7 +109,13 @@ export function DraftAccess({
 	const place = useWorkspace(workspace, ["info"]);
 	const channel = useHeld(
 		DraftSettings,
-		{ workspace, thing, personal: false },
+		{
+			workspace,
+			thing,
+			personal: false,
+			destination: workspace,
+			destinationThing: thing,
+		},
 		["options", "selected"],
 	);
 	const held = channel.kind === "ready" ? channel.held : undefined;

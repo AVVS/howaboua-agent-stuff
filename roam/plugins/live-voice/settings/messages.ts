@@ -11,6 +11,7 @@ export const messages = voicePlugin.messages(
 				"Changes apply to the next call or dictation for everyone using these settings.",
 			provider: "Provider",
 			draftPreference: "Dictation in new chats",
+			setupDraft: "Choose a dictation provider",
 			draftWithFeed: "Dictation in new chats and Feed",
 			draftBillingFeed:
 				"Uses the provider’s current sign-in and may charge a shared account. Off leaves shared Feed dictation unchanged.",

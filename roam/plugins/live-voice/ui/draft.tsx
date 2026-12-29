@@ -32,6 +32,7 @@ import type { DraftDictationProps } from "../shared/roam-voice/dictation.ts";
 import { useCalling } from "./call.tsx";
 import { messages } from "./commands.ts";
 import { AudioIcon, VoiceButton } from "./icons.tsx";
+import { DraftSetup } from "./draft-setup.tsx";
 import styles from "./controls.module.css";
 
 export function NewDraft({
@@ -70,12 +71,7 @@ export function DraftControl(
 		"info",
 	]);
 	const place = useWorkspace(props.workspace, ["info"]);
-	if (
-		me?.kind !== "person" ||
-		home.kind !== "ready" ||
-		(props.newChat && !personal)
-	)
-		return null;
+	if (me?.kind !== "person" || home.kind !== "ready") return null;
 	return place.kind === "ready" && connection === "connected" && !calling ? (
 		<Draft
 			key={[place.held.data.info.workspace, me.person, personal].join(":")}
@@ -108,7 +104,7 @@ function Draft(
 			: undefined;
 	const channel = useHeld(
 		DraftChannel,
-		voice
+		voice && (!props.newChat || props.personal)
 			? {
 					workspace: props.workspace,
 					thing: voice.thing,
@@ -120,7 +116,14 @@ function Draft(
 			: undefined,
 		["available", "captureKey"],
 	);
-	if (channel.kind !== "ready" || !channel.held.data.available) return null;
+	if (!voice) return null;
+	if (
+		(props.newChat && !props.personal) ||
+		channel.kind === "unavailable" ||
+		(channel.kind === "ready" && !channel.held.data.available)
+	)
+		return <DraftSetup workspace={props.workspace} thing={voice.thing} />;
+	if (channel.kind !== "ready") return null;
 	const send = channel.held.can.send;
 	if (!send) return null;
 	return (
