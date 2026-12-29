@@ -1,6 +1,7 @@
 import { Stack, TextArea } from "@earendil-works/elanor-react";
 import {
 	compareNames,
+	idOf,
 	type ThingListRow,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
@@ -23,11 +24,19 @@ import {
 	useMessages,
 	useNames,
 	useThings,
+	useRegistry,
+	useThing,
+	inEffectOf,
 	useWatch,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
 import { useRef, useState } from "react";
-import { type BotKind, BotRulesKind, FACE_SIZE, PAGES } from "../contract.ts";
+import { BotKind, BotRulesKind, FACE_SIZE, PAGES } from "../contract.ts";
+import {
+	ResidentProfile,
+	type ProfileProps,
+} from "../shared/roam-resident/profile.ts";
+import { placeOf } from "../place.ts";
 import { messages } from "../messages.ts";
 import styles from "./bots.module.css";
 import { DrawPicture } from "./draw.tsx";
@@ -60,11 +69,49 @@ async function shrink(file: File) {
 	return canvas.toDataURL("image/webp", 0.85);
 }
 
-export function BotSettings({
+type Settings = ThingSettingsProps<typeof BotKind>;
+export function BotSettings(props: Settings) {
+	const Link = useRegistry(ResidentProfile)?.Link;
+	const fields = <BotFields {...props} />;
+	return Link && props.held.can.configure ? (
+		<Link workspace={props.workspace}>{fields}</Link>
+	) : (
+		fields
+	);
+}
+
+export function BotProfile(props: ProfileProps) {
+	const workspace = placeOf(props.session);
+	const list = useThings(workspace, { kind: BotKind, from: "here" });
+	const row =
+		list.kind === "ready" ? inEffectOf(list.rows, BotKind.name) : undefined;
+	const hold = useThing(
+		BotKind,
+		workspace,
+		row ? idOf(BotKind, row) : undefined,
+		[],
+	);
+	if (!row || hold.kind !== "ready" || !hold.held.can.configure)
+		return props.children();
+	return (
+		<BotFields
+			key={row.thing}
+			held={hold.held}
+			workspace={workspace}
+			readOnly={props.readOnly}
+			profile={props}
+		/>
+	);
+}
+
+function BotFields({
 	held,
 	readOnly,
 	workspace,
-}: ThingSettingsProps<typeof BotKind>) {
+	profile,
+}: Pick<Settings, "held" | "readOnly" | "workspace"> & {
+	profile?: ProfileProps;
+}) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const { configure } = held.can;
@@ -88,7 +135,7 @@ export function BotSettings({
 		!may ||
 		!pages
 	)
-		return null;
+		return profile?.children() ?? null;
 	const now = { handle, about, ...draft };
 	const changed = now.handle !== handle || now.about !== about;
 	return (
@@ -96,13 +143,13 @@ export function BotSettings({
 			<RowList>
 				{readOnly ? (
 					<>
-						<ValueRow label={t("name")} value={handle} />
+						<ValueRow label={t(profile ? "handle" : "name")} value={handle} />
 						<ValueRow label={t("about")} value={about} />
 					</>
 				) : (
 					<>
 						<InputRow
-							label={t("name")}
+							label={t(profile ? "handle" : "name")}
 							onChange={(value) => setDraft({ ...draft, handle: value })}
 							value={now.handle}
 						/>
@@ -174,19 +221,39 @@ export function BotSettings({
 								void action.run(async (ctx) => configure.setMay(next, ctx))
 				}
 			/>
-			<RowHeading>{t("pages")}</RowHeading>
-			<RowList>
-				{PAGES.filter((page) => pages[page]).map((page) => (
-					<ActionRow
-						Icon={DescriptionIcon}
-						href={links.href({ kind: "thing", workspace, thing: pages[page] })}
-						key={page}
-						label={t(page)}
-					/>
-				))}
-				<RowNote>{t("pagesNote")}</RowNote>
-			</RowList>
+			{profile ? (
+				profile.children({
+					pages: {
+						identity: pages.me,
+						members: pages.people,
+						decisions: pages.decisions,
+						workingRules: pages.workingRules,
+						curious: pages.curious,
+					},
+					adopt: (input, ctx) => configure.adoptPage(input, ctx),
+				})
+			) : (
+				<>
+					<RowHeading>{t("pages")}</RowHeading>
+					<RowList>
+						{PAGES.filter((page) => pages[page]).map((page) => (
+							<ActionRow
+								Icon={DescriptionIcon}
+								href={links.href({
+									kind: "thing",
+									workspace,
+									thing: pages[page],
+								})}
+								key={page}
+								label={t(page)}
+							/>
+						))}
+						<RowNote>{t("pagesNote")}</RowNote>
+					</RowList>
+				</>
+			)}
 			<RestSettings
+				delegated={profile?.naps ?? false}
 				busy={action.pending}
 				rest={rest}
 				save={

@@ -60,11 +60,16 @@ import { QuestionForm, QuestionTitle } from "./ui/question.tsx";
 import { NewBot as MakeBot } from "./ui/new-bot.tsx";
 import { BotsSection, BotRowStyles } from "./ui/rail.tsx";
 import { BotRulesSettings, MakeBotRules } from "./ui/rules.tsx";
-import { BotSettings } from "./ui/settings.tsx";
+import { ResidentProfile } from "./shared/roam-resident/profile.ts";
+import { BotProfile, BotSettings } from "./ui/settings.tsx";
 import { BotShareNote } from "./ui/share.tsx";
 import { WatchedChat } from "./ui/watching.tsx";
 
 export default defineFacet((host, self) => {
+	host.serve(ResidentProfile, {
+		compose: (table) =>
+			table[0] ? { Link: table[0].value, Profile: BotProfile } : undefined,
+	});
 	self.contribute(Translations, messages.translations);
 	mentionBots(self);
 	self.contribute(PiSettings, [

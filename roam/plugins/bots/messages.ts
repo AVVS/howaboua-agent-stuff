@@ -11,6 +11,7 @@ export const messages = botsPlugin.messages({
 		aBot: "bot",
 		bots: "Bots",
 		name: "Name",
+		handle: "Roam handle",
 		nameNote:
 			"People and agents tag it as @name in other chats. It reads along there until somebody removes it.",
 		newBotChat: "New bot",

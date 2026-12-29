@@ -12,6 +12,7 @@ import {
 	type ThingSettingsProps,
 	useAction,
 	useMessages,
+	useRegistry,
 	useWatch,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
@@ -20,6 +21,10 @@ import type { AgentSettings, DiscaKind, DiscordSettings } from "../contract.ts";
 import { DISCORD_STATUS_TYPES } from "../discord/presence.ts";
 import { settingsMessages } from "../messages.ts";
 import { hasPages } from "../pages.ts";
+import {
+	ResidentProfile,
+	type BotProfileData,
+} from "../shared/roam-resident/profile.ts";
 import { ContextSettings } from "./context-settings.tsx";
 import { LiveStatus } from "./live-status.tsx";
 import { HardRulesSection, PagesSection } from "./pages-settings.tsx";
@@ -51,6 +56,7 @@ export function DiscaSettings({
 	workspace,
 }: ThingSettingsProps<typeof DiscaKind>) {
 	const { t } = useMessages(settingsMessages);
+	const Profile = useRegistry(ResidentProfile)?.Profile;
 	const { read, configure } = held.can;
 	const stored = useWatch(read?.settings);
 	const saved = useWatch(read?.saved);
@@ -185,6 +191,17 @@ export function DiscaSettings({
 			setSecrets({ bot: "", bridge: "" });
 		});
 
+	const pageSettings = (bot?: BotProfileData) => (
+		<PagesSection
+			bot={bot}
+			pages={pages}
+			workspace={workspace}
+			home={home}
+			name={now.name}
+			locked={locked}
+			configure={configure}
+		/>
+	);
 	const shared = discord.connection === "gateway";
 	const sharedConnection = (
 		<Stack align="stretch" gap="xxSmall">
@@ -239,30 +256,35 @@ export function DiscaSettings({
 						checked={now.naps}
 						onChange={(naps) => set({ naps })}
 					/>
-					<SwitchRow
-						label={t("dreams")}
-						description={t("dreamsNote")}
-						disabled={locked || !now.naps}
-						checked={now.dreams}
-						onChange={(dreams) => set({ dreams })}
-					/>
-					{field(t("afterNap"), now.afterNap, (afterNap) => set({ afterNap }))}
+					{now.naps ? (
+						<>
+							<SwitchRow
+								label={t("dreams")}
+								description={t("dreamsNote")}
+								disabled={locked}
+								checked={now.dreams}
+								onChange={(dreams) => set({ dreams })}
+							/>
+							{field(t("afterNap"), now.afterNap, (afterNap) =>
+								set({ afterNap }),
+							)}
+						</>
+					) : null}
 				</RowList>
-				<RowNote>{t("afterNapNote")}</RowNote>
+				{now.naps ? <RowNote>{t("afterNapNote")}</RowNote> : null}
 			</Stack>
 			<HardRulesSection
 				rules={hardRulesDraft ?? hardRules}
 				locked={locked}
 				onChange={setHardRulesDraft}
 			/>
-			<PagesSection
-				pages={pages}
-				workspace={workspace}
-				home={home}
-				name={now.name}
-				locked={locked}
-				configure={configure}
-			/>
+			{Profile && home ? (
+				<Profile session={home} readOnly={readOnly} naps={stored.naps}>
+					{pageSettings}
+				</Profile>
+			) : (
+				pageSettings()
+			)}
 			{pagesActive ? null : list("files", t("files"), t("filesNote"))}
 			<ContextSettings
 				settings={now}

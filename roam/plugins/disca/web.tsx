@@ -16,10 +16,13 @@ import { messages, settingsMessages } from "./messages.ts";
 import { discaPlugin } from "./plugin.ts";
 import { GuardianActionCatalog } from "./shared/roam-guardian-policy/policy.ts";
 import { ConnectDescription, ConnectForm } from "./ui/connect-form.tsx";
+import { ResidentProfile } from "./shared/roam-resident/profile.ts";
+import { ProfileLink } from "./ui/profile-link.tsx";
 import { DiscaSettings } from "./ui/settings.tsx";
 import { DiscaShareNote } from "./ui/share-note.tsx";
 
 export default defineFacet((host, self) => {
+	self.contribute(ResidentProfile, ProfileLink);
 	thingPage(self, DiscaKind, {
 		title: messages.message("kindTitle"),
 		icon: SmartToyIcon,

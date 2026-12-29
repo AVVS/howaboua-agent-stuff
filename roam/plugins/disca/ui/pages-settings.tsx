@@ -5,6 +5,8 @@ import {
 	DescriptionIcon,
 	ErrorLine,
 	InputRow,
+	PickRow,
+	useMe,
 	RowHeading,
 	RowList,
 	RowNote,
@@ -18,6 +20,8 @@ import { useState } from "react";
 import { DISCA_PAGES, type DiscaPages } from "../contract.ts";
 import { settingsMessages } from "../messages.ts";
 import { hasPages } from "../pages.ts";
+import type { BotProfileData } from "../shared/roam-resident/profile.ts";
+import type { DocumentId } from "@earendil-works/pi-roam/v1/markdown-documents";
 import type { Configure } from "./surroundings.ts";
 
 export function HardRulesSection({
@@ -46,6 +50,7 @@ export function HardRulesSection({
 }
 
 export function PagesSection({
+	bot,
 	pages,
 	workspace,
 	home,
@@ -53,6 +58,7 @@ export function PagesSection({
 	locked,
 	configure,
 }: {
+	readonly bot: BotProfileData | undefined;
 	readonly pages: DiscaPages;
 	readonly workspace: WorkspaceId;
 	readonly home: SessionId | null;
@@ -62,31 +68,78 @@ export function PagesSection({
 }) {
 	const { t } = useMessages(settingsMessages);
 	const links = useLinks();
-	if (hasPages(pages)) {
-		const place = (home as unknown as WorkspaceId) ?? workspace;
-		return (
-			<Stack align="stretch" gap="xxSmall">
-				<RowHeading>{t("pagesHeading")}</RowHeading>
-				<RowList>
-					{DISCA_PAGES.filter((page) => Boolean(pages[page])).map((page) => (
-						<ActionRow
-							Icon={DescriptionIcon}
-							href={links.href({
-								kind: "thing",
-								workspace: place,
-								thing: pages[page],
-							})}
-							key={page}
-							label={t(`page_${page}`)}
-						/>
-					))}
-				</RowList>
-				<RowNote>{t("pagesNote")}</RowNote>
-			</Stack>
-		);
-	}
-	if (locked || !home || !configure) return null;
-	return <ImportDiskPages session={home} name={name} configure={configure} />;
+	const me = useMe();
+	const action = useAction(configure);
+	const place = (home as unknown as WorkspaceId) ?? workspace;
+	const link = (id: DocumentId, label: string) => (
+		<ActionRow
+			Icon={DescriptionIcon}
+			href={links.href({ kind: "thing", workspace: place, thing: id })}
+			key={id}
+			label={label}
+		/>
+	);
+	const rows = DISCA_PAGES.flatMap((page) => {
+		const id = pages[page];
+		const name = t(`page_${page}`);
+		if (!bot || page === "emoji" || page === "wakeWords")
+			return id ? [link(id, name)] : [];
+		const other = bot.pages[page];
+		if (!other || !id || other === id)
+			return id || other ? [link(id || other, name)] : [];
+		const pair = [
+			link(other, t("botPage", name)),
+			link(id, t("discaPage", name)),
+		];
+		if (!locked && home && configure && me?.kind === "person" && me.owner) {
+			pair.push(
+				<PickRow
+					key={page}
+					label={name}
+					presentation="dropdown"
+					value="both"
+					options={[
+						{ value: "both", label: t("bothPages") },
+						{ value: "bot", label: t("useBotPage") },
+						{ value: "disca", label: t("useDiscaPage") },
+					]}
+					onPick={(choice: string) => {
+						if (choice === "both" || action.pending) return;
+						void action.run(async (ctx) => {
+							if (choice === "bot")
+								await configure.adoptPage(
+									{ session: home, page, expected: id, replacement: other },
+									ctx,
+								);
+							else
+								await bot.adopt(
+									{ session: home, page, expected: other, replacement: id },
+									ctx,
+								);
+						});
+					}}
+				/>,
+			);
+		}
+		return pair;
+	});
+	if (bot?.pages.decisions)
+		rows.push(link(bot.pages.decisions, t("page_decisions")));
+	return (
+		<>
+			{rows.length ? (
+				<Stack align="stretch" gap="xxSmall">
+					<RowHeading>{t("pagesHeading")}</RowHeading>
+					<RowList>{rows}</RowList>
+					{action.error ? <ErrorLine text={action.error} /> : null}
+					<RowNote>{t("pagesNote")}</RowNote>
+				</Stack>
+			) : null}
+			{!hasPages(pages) && !locked && home && configure ? (
+				<ImportDiskPages session={home} name={name} configure={configure} />
+			) : null}
+		</>
+	);
 }
 
 function ImportDiskPages({
