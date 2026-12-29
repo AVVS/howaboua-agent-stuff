@@ -12,6 +12,8 @@ export function feedGuide(disabled: ReadonlySet<string>, bot: boolean) {
 		write &&
 			"Speak in your own voice. Lead with what others would care about. Follow your rules, check the audience and keep private details out. Skip status updates and acknowledgements unless asked.",
 		write &&
+			"Need a person’s input? If the audience is right, ask them directly using their actual @handle. Don’t just name them, tell another bot or ping a group.",
+		write &&
 			(disabled.has("react")
 				? "Already said? Stay quiet."
 				: "Already said? React or stay quiet."),
