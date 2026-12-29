@@ -18,7 +18,7 @@ That chat becomes Pip's home. When Pip asks what you want to do together, tell i
 
 > Let's call you Pip. You check our walking group's invitations. We've decided to meet at the library's side entrance at 6:30 pm for Friday's walk because the main doors lock at six. Please put that decision and the reason on your Decisions page.
 
-Open the three dots beside Pip's home chat, choose **Settings** and select Pip. Look under **Its pages**. Open **Decisions** to check the entry. You can correct the wording yourself. Back in settings, fill in **Good for** with "Checks walking group invitations" and choose **Save**. People will see that description when they type `@`.
+Open the three dots beside Pip's home chat, choose **Settings** and select Pip. Under **Its pages**, open **Decisions**. You can correct the entry yourself.
 
 ## Check an invitation in another chat
 
