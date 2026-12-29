@@ -14,7 +14,9 @@ Use `howaboua__ask__settings__status` (read-only) to inspect the active Ask conf
 
 When `enabled` is true, call `howaboua__ask__settings__ask` (pass `{}` for compact usage). Subagent questions can also be supervised from the main conversation while human decisions remain in Inbox.
 
-- Use **Ask** for blocking decisions, multi-question `/grill` or `/fold` flows, and Inbox handoffs that require a human answer before continuing.
+- Use **Ask** for Inbox decisions, `/grill`, `/fold` and manual handoffs.
+- `delivery: "wait"` pauses the calling conversation until the Inbox request settles, even in Persistent mode. Finish independent work first. This is the default. Handoffs always wait.
+- Use `delivery: "steer"` only when independent, reversible work can continue. For example, ask which draft to publish while checking the links in both. Wait for the answer before publishing. A background question can outlive the turn, even after Stop.
 - Use an interactive **Card** (when available) for non-blocking visual exploration, tables, calculators, or live forms in chat.
 
 ## `/grill` plan workflow
