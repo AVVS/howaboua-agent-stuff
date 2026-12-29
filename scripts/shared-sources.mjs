@@ -288,11 +288,11 @@ const defaultPccFiles = new Set(["tool-presentation.ts"]);
 const voiceFilesByWorkspace = new Map([
 	[
 		"roam/plugins/live-voice",
-		new Set(["personas.ts", "ring.ts", "prompts.ts"]),
+		new Set(["personas.ts", "ring.ts", "prompts.ts", "dictation.ts"]),
 	],
 	["roam/plugins/bots", new Set(["personas.ts", "ring.ts"])],
 	["roam/plugins/disca", new Set(["personas.ts"])],
-	["roam/plugins/feed", new Set(["ring.ts"])],
+	["roam/plugins/feed", new Set(["ring.ts", "dictation.ts"])],
 	["roam/plugins/ask", new Set(["prompts.ts"])],
 ]);
 

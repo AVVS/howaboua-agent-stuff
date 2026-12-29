@@ -394,6 +394,7 @@
 
 .toolbar {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
@@ -408,6 +409,8 @@
 }
 
 .tools {
+	min-inline-size: 0;
+	flex-wrap: wrap;
 	margin-inline-start: -6px;
 }
 

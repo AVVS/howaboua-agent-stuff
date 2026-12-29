@@ -72,6 +72,9 @@ export const messages = feedPlugin.messages({
 		replyPlaceholder: "Post your reply",
 		quotePlaceholder: "Add a comment",
 		attachImage: "Attach image",
+		dismissDictation: "Dismiss dictation",
+		dictationNotInserted:
+			"The draft changed or the text won’t fit. Copy the dictation below.",
 		altText: "Alt text",
 		removeImage: "Remove image",
 		removePreview: "Remove link preview",

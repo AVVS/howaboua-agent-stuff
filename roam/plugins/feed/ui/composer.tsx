@@ -10,12 +10,14 @@ import {
 	useAction,
 	useMessages,
 	usePageSlot,
+	useRegistry,
 } from "@earendil-works/pi-roam/v1/web";
 import {
 	type ChangeEvent,
 	type ClipboardEvent,
 	type DragEvent,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -32,6 +34,10 @@ import {
 } from "../contract.ts";
 import { RESERVED_MENTION_GROUP_HANDLES } from "../mention-groups.ts";
 import { messages } from "../messages.ts";
+import {
+	DraftDictation,
+	type DraftDictationProps,
+} from "../shared/roam-voice/dictation.ts";
 import { ActorAvatar } from "./avatar.tsx";
 import { useFeed } from "./context.tsx";
 import { readFileAsBase64 } from "./format.ts";
@@ -71,6 +77,10 @@ function extractComposerUrl(text: string): string | null {
 	} catch {
 		return null;
 	}
+}
+
+function Dictation(props: DraftDictationProps) {
+	return useRegistry(DraftDictation)?.render(props);
 }
 
 export function Composer({
@@ -150,6 +160,54 @@ export function Composer({
 		Boolean(quoteOf);
 
 	const textareaRef = useRef<HTMLTextAreaElement>(null);
+	const [dictating, setDictating] = useState(false);
+	const [unplaced, setUnplaced] = useState("");
+	const inserted = useRef<{ text: string; position: number } | undefined>(
+		undefined,
+	);
+	useLayoutEffect(() => {
+		if (dictating) return;
+		const pending = inserted.current;
+		inserted.current = undefined;
+		const field = textareaRef.current;
+		if (!pending || field?.value !== pending.text) return;
+		field.focus();
+		field.setSelectionRange(pending.position, pending.position);
+	}, [dictating, text]);
+	const selection = useRef<
+		{ text: string; start: number; end: number } | undefined
+	>(undefined);
+	function onDictation(active: boolean) {
+		const field = textareaRef.current;
+		selection.current =
+			active && field
+				? {
+						text: field.value,
+						start: field.selectionStart,
+						end: field.selectionEnd,
+					}
+				: undefined;
+		setDictating(active);
+	}
+	function insertDictation(words: string) {
+		const range = selection.current;
+		if (
+			!range ||
+			range.text !== text ||
+			range.text !== textareaRef.current?.value ||
+			text.length - range.end + range.start + words.length > MAX_POST_TEXT
+		) {
+			setUnplaced(words);
+			return;
+		}
+		const next = text.slice(0, range.start) + words + text.slice(range.end);
+		const position = range.start + words.length;
+		inserted.current = { text: next, position };
+		setText(next);
+		setCaret(position);
+		setMentionIndex(0);
+		setDismissedMentionAt(null);
+	}
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const mediaRef = useRef<DraftMedia[]>(media);
 	useEffect(() => {
@@ -451,6 +509,7 @@ export function Composer({
 	}, [api, detectedUrl, dismissedUrls, linkPreview?.sourceUrl, runUnfurl]);
 
 	const canSubmit =
+		!dictating &&
 		!submitAction.pending &&
 		!uploadAction.pending &&
 		(text.trim().length > 0 || media.length > 0 || builtPoll !== null);
@@ -580,7 +639,7 @@ export function Composer({
 											: t("composerPlaceholder"))
 							}
 							compact={!isExpanded}
-							disabled={submitAction.pending}
+							disabled={submitAction.pending || dictating}
 							knownHandles={knownHandles}
 							maxLength={MAX_POST_TEXT}
 							onChange={(event) => {
@@ -658,7 +717,7 @@ export function Composer({
 							value={text}
 						/>
 
-						{mentionSuggestions.length > 0 ? (
+						{!dictating && mentionSuggestions.length > 0 ? (
 							<div className={styles["mentionPopover"]}>
 								{mentionSuggestions.map((item, idx) =>
 									item.kind === "actor" ? (
@@ -936,6 +995,13 @@ export function Composer({
 				{isExpanded ? (
 					<div className={styles["toolbar"]}>
 						<div className={styles["tools"]}>
+							{!submitAction.pending && !unplaced ? (
+								<Dictation
+									key={replyTo?.id ?? quoteOf?.id ?? "new"}
+									onActive={onDictation}
+									insert={insertDictation}
+								/>
+							) : null}
 							<input
 								accept="image/*,video/*,audio/*"
 								className={styles["hiddenInput"]}
@@ -1009,6 +1075,18 @@ export function Composer({
 					</div>
 				) : null}
 
+				{unplaced && (
+					<div>
+						<ErrorLine text={t("dictationNotInserted")} />
+						<output>{unplaced}</output>
+						<TipIconButton
+							label={t("dismissDictation")}
+							onClick={() => setUnplaced("")}
+						>
+							<CloseIcon />
+						</TipIconButton>
+					</div>
+				)}
 				{submitAction.error ? <ErrorLine text={submitAction.error} /> : null}
 				{uploadAction.error ? <ErrorLine text={uploadAction.error} /> : null}
 			</div>

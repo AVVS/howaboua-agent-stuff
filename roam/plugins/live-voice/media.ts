@@ -38,11 +38,17 @@ export function startVoice(
 	ref: Channel,
 	action: Action,
 	settings: VoiceControlsSettings,
-	mode: VoiceMode,
+	mode: VoiceMode | "draft",
 	onEvent: (event: VoiceEvent) => void,
 	arrival?: VoiceArrival,
 ): VoiceHandle {
-	const call = new BrowserCall(ref, onEvent, mode, arrival);
+	const call = new BrowserCall(
+		ref,
+		onEvent,
+		mode === "draft" ? "dictation" : mode,
+		arrival,
+		mode === "draft",
+	);
 	// One action keeps this exact hold for the whole call. Enter from the gesture
 	// so AudioContext.resume() still has the browser's activation.
 	void action
@@ -58,6 +64,7 @@ class BrowserCall implements VoiceHandle, MediaLink {
 	private readonly onEvent: (event: VoiceEvent) => void;
 	private readonly mode: VoiceMode;
 	private readonly arrival: VoiceArrival | undefined;
+	private readonly textOnly: boolean;
 	private readonly lifetime = new AbortController();
 	private readonly done = Promise.withResolvers<void>();
 	private context?: Context;
@@ -81,7 +88,9 @@ class BrowserCall implements VoiceHandle, MediaLink {
 		onEvent: (event: VoiceEvent) => void,
 		mode: VoiceMode,
 		arrival: VoiceArrival | undefined,
+		textOnly: boolean,
 	) {
+		this.textOnly = textOnly;
 		this.arrival = arrival;
 		this.ref = ref;
 		this.onEvent = onEvent;
@@ -130,6 +139,7 @@ class BrowserCall implements VoiceHandle, MediaLink {
 			await this.ref.start(
 				{
 					mode: this.mode,
+					...(this.textOnly ? { textOnly: true } : {}),
 					...(offer ? { offer } : {}),
 					...(this.arrival ? { arrival: this.arrival } : {}),
 				},

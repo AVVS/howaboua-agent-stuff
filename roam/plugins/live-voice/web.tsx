@@ -49,10 +49,16 @@ import { CallWindow } from "./ui/call-window.tsx";
 import { VoiceIcon } from "./ui/icons.tsx";
 import { VoiceControls } from "./ui/controls.tsx";
 import { VoiceRing } from "./shared/roam-voice/ring.ts";
+import { DraftDictation } from "./shared/roam-voice/dictation.ts";
+import { DraftControl } from "./ui/draft.tsx";
 
 export default defineFacet((host, self) => {
 	host.serve(VoiceRing, { compose: (table) => table[0]?.value });
 	self.contribute(VoiceRing, ring);
+	host.serve(DraftDictation, { compose: (table) => table[0]?.value });
+	self.contribute(DraftDictation, {
+		render: (props) => <DraftControl {...props} />,
+	});
 	pageHold(self, CallLifetime);
 	pageHold(self, CallWindow);
 	entryRenderer(self, VoiceCallEntry, function CallNotice({ entry }) {

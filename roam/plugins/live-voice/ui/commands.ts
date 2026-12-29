@@ -17,6 +17,9 @@ export const messages = voicePlugin.messages(
 			callStarted: (name: string) => name + " started a voice call",
 			callEnded: (name: string) => name + "’s voice call ended",
 			dictate: "Dictate",
+			source: "Choose a chat for dictation",
+			unavailable: "Dictation unavailable for this chat.",
+			unnamed: "Untitled chat",
 			callerSaid: (name: string, text: string) =>
 				name + ", on the call: " + text,
 			voiceSaid: (text: string) => "Voice: " + text,

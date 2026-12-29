@@ -133,11 +133,16 @@ const output = union([
 	obj({ type: lit("error"), message: str(), partial: opt(str()) }),
 ]);
 export type VoiceEvent = Static<typeof output>;
-const start = obj({ mode, offer: opt(sdp), arrival: opt(arrival) });
+const start = obj({
+	mode,
+	offer: opt(sdp),
+	arrival: opt(arrival),
+	textOnly: opt(bool()),
+});
 export type VoiceStart = Static<typeof start>;
 
 export const VoiceChannel = voicePlugin.remote("channel", {
-	version: 5,
+	version: 6,
 	state: { controls: whileFollowed(nullable(controls)) },
 	params: { session: SessionId, conversation: ConversationKey, call: id },
 	hostAddress: ({ session }) => Session({ session }),

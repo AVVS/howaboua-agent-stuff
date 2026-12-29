@@ -415,6 +415,7 @@ export default defineFacet((host, self) => {
 					if (!target) throw new Error("Conversation unavailable.");
 					if (
 						mode === "dictation" &&
+						!request.textOnly &&
 						settings.recordings?.enabled &&
 						(await hears(target, ctx))
 					)
