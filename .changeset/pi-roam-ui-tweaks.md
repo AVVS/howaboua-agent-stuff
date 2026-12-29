@@ -4,7 +4,9 @@
 
 **First release.** Roam UI Tweaks adds right-click menus and a Back arrow on the Plugins page.
 
-- Select text in a chat and right-click to copy or quote just that passage, or search messages for it.
+- Right-click selected text in a chat or side pane to copy it, quote it in your draft or search messages for it.
+- In a Markdown document, comment on a passage or switch between reading and editing.
+- In Files, open a file, copy its path or download it. In Changes, comment on a line or switch between split and unified views.
 - Copy or quote whole replies, your own messages and code blocks. Right-click a link to copy its address or text, or open it in a new tab.
 - Change models and adjust transcript detail right in the menu.
 - Right-click the chat background for session and pane actions. Where there are no actions, no menu opens. Shift + right-click still opens the browser menu.
