@@ -390,7 +390,7 @@ export const UploadMediaInput = obj({
 export type UploadMediaInput = Static<typeof UploadMediaInput>;
 
 export const FeedApi = feedPlugin.remote("api", {
-	version: 3,
+	version: 4,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId, name: str() }),
@@ -500,6 +500,10 @@ export const FeedApi = feedPlugin.remote("api", {
 			obj({ reposted: bool(), count: int() }),
 		),
 		deletePost: method(obj({ postId: str({ min: 1 }) }), nul()),
+		reactionNames: method(
+			obj({ postId: str({ min: 1 }), emoji: str({ min: 1, max: 32 }) }),
+			arr(obj({ name: str(), handle: str() })),
+		),
 		toggleReact: method(
 			obj({
 				postId: str({ min: 1 }),

@@ -6,6 +6,7 @@ import { useFeed } from "./context.tsx";
 import { formatCount } from "./format.ts";
 import { HeartFilledIcon, HeartIcon, SmilePlusIcon } from "./icons.tsx";
 import { webMessages } from "./messages.ts";
+import { ReactionButton } from "./reaction-button.tsx";
 import styles from "./post.module.css";
 import { TipIconButton } from "./tooltip-button.tsx";
 
@@ -63,23 +64,30 @@ export function useReactionControls({
 	);
 
 	return {
-		heartButton: (
-			<span className={styles["actionGroup"]}>
-				<TipIconButton
+		heartButton:
+			heart && heart.count > 0 ? (
+				<ReactionButton
+					postId={postId}
+					emoji={heart.emoji}
 					aria-pressed={heartMine}
-					className={heartMine ? styles["actionLiked"] : undefined}
-					label={t("like")}
-					onClick={() => void toggle("❤️")}
+					aria-label={t("like") + " " + formatCount(heart.count)}
+					className={styles["heartReaction"]}
+					onClick={() => void toggle(heart.emoji)}
 				>
 					{heartMine ? <HeartFilledIcon size={17} /> : <HeartIcon size={17} />}
-				</TipIconButton>
-				{heart && heart.count > 0 ? (
 					<span className={styles["actionCount"]}>
 						{formatCount(heart.count)}
 					</span>
-				) : null}
-			</span>
-		),
+				</ReactionButton>
+			) : (
+				<TipIconButton
+					aria-pressed={false}
+					label={t("like")}
+					onClick={() => void toggle("❤️")}
+				>
+					<HeartIcon size={17} />
+				</TipIconButton>
+			),
 		pickerButton: (
 			<Popover.Root onOpenChange={setPickerOpen} open={pickerOpen}>
 				<Popover.Trigger
@@ -118,7 +126,9 @@ export function useReactionControls({
 			otherReactions.length > 0 ? (
 				<div className={styles["reactionPills"]}>
 					{otherReactions.map((r) => (
-						<button
+						<ReactionButton
+							postId={postId}
+							emoji={r.emoji}
 							aria-pressed={r.mine}
 							className={styles["reactionPill"]}
 							data-active={r.mine || undefined}
@@ -128,7 +138,7 @@ export function useReactionControls({
 						>
 							<span>{r.emoji}</span>
 							<span>{formatCount(r.count)}</span>
-						</button>
+						</ReactionButton>
 					))}
 				</div>
 			) : null,

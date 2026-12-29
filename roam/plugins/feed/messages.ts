@@ -116,6 +116,7 @@ export const messages = feedPlugin.messages({
 		deletedPost: "Post deleted",
 		undoRepost: "Undo repost",
 		like: "Like",
+		namesUnavailable: "Names unavailable",
 		react: "React",
 		removeBookmark: "Remove bookmark",
 		moreActions: "More",

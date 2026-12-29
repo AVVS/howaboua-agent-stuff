@@ -193,6 +193,13 @@ export interface FeedService {
 		ids: readonly string[],
 		ctx: RoamContext,
 	): Promise<string[]>;
+	reactionNames(
+		caller: FeedCaller,
+		viewerId: string,
+		postId: string,
+		emoji: string,
+		ctx: RoamContext,
+	): Promise<{ name: string; handle: string }[]>;
 	canReadPost(
 		caller: FeedCaller,
 		viewerId: string,

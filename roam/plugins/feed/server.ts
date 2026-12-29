@@ -173,6 +173,8 @@ export default defineFacet((host, self) => {
 				},
 				deletePost: async ({ postId }, ctx) =>
 					requireService().deletePost(caller, viewerId, postId, ctx),
+				reactionNames: ({ postId, emoji }, ctx) =>
+					requireService().reactionNames(caller, viewerId, postId, emoji, ctx),
 				toggleReact: async ({ postId, emoji }, ctx) => {
 					const me = await actor(ctx);
 					return requireService().toggleReact(caller, me, postId, emoji, ctx);

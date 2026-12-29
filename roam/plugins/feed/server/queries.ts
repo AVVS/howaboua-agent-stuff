@@ -32,6 +32,7 @@ import {
 	FollowsTable,
 	NotificationsTable,
 	PostsTable,
+	ReactionsTable,
 } from "./tables.ts";
 import {
 	optStr,
@@ -96,6 +97,34 @@ export async function queryUnavailablePosts(
 		}
 	}
 	return unavailable;
+}
+
+export async function queryReactionNames(
+	env: StoreEnv,
+	caller: FeedCaller,
+	viewerId: string,
+	postId: string,
+	emoji: string,
+	ctx: RoamContext,
+) {
+	if (!(await queryCanReadPost(env, caller, viewerId, postId, ctx))) return [];
+	const ids = await env.tx(async (tx) => {
+		const muted = await resolveMutes(env, tx, viewerId);
+		const ids = new Set<string>();
+		const reactions = query(ReactionsTable)
+			.where((r) => eq(r.postId, postId))
+			.orderBy((r) => r.key, "asc");
+		for await (const row of tx.rows(env.tables.reactions, reactions)) {
+			if (row.emoji === emoji && !muted.actors.has(row.actorId))
+				ids.add(row.actorId);
+		}
+		return ids;
+	}, ctx);
+	if (!ids.size) return [];
+	const actors = await allKnownActors(env, viewerId, ctx, false, caller);
+	return actors
+		.filter((actor) => ids.has(actor.id))
+		.map(({ name, handle }) => ({ name, handle }));
 }
 
 export async function queryCanReadPost(
