@@ -1095,16 +1095,26 @@
 	}
 }
 
+.noteWorkspace[data-inspecting] {
+	display: grid;
+	grid-template-rows: auto auto minmax(0, 1fr);
+	grid-template-columns: minmax(0, 1fr);
+}
+.noteWorkspace[data-inspecting] .noteMain {
+	display: contents;
+}
+.noteWorkspace[data-inspecting] .noteBodyStage,
+.noteWorkspace[data-inspecting] .inspector {
+	grid-area: 3/1;
+}
+.noteWorkspace[data-inspecting] .noteBodyStage {
+	visibility: hidden;
+}
+.noteWorkspace[data-inspecting] .inspector {
+	inline-size: 100%;
+	border-inline-start: 0;
+}
 @container (max-width: 620px) {
-	.noteWorkspace {
-		flex-direction: column;
-	}
-	.inspector {
-		inline-size: 100%;
-		block-size: 40%;
-		border-inline-start: 0;
-		border-block-start: 1px solid var(--semantic-color-border-secondary);
-	}
 	.noteWorkspace .documentStage {
 		padding-inline: 14px;
 	}

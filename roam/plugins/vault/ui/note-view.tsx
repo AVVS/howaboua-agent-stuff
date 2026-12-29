@@ -37,7 +37,13 @@ import {
 const NOOP_PIECE = () => {};
 const EMPTY_OUTGOING: readonly OutgoingLink[] = [];
 
-export function NoteView({ noteId }: { readonly noteId: string }) {
+export function NoteView({
+	noteId,
+	narrow,
+}: {
+	readonly noteId: string;
+	readonly narrow: boolean;
+}) {
 	const { t } = useMessages(messages);
 	const {
 		api,
@@ -56,7 +62,10 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 	const [note, setNote] = useState<NoteDetail | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
-	const [inspectorOpen, setInspectorOpen] = useState(true);
+	const [wideOpen, setWideOpen] = useState(true);
+	const [drawerOpen, setDrawerOpen] = useState(false);
+	const inspectorOpen = narrow ? drawerOpen : wideOpen;
+	const setInspectorOpen = narrow ? setDrawerOpen : setWideOpen;
 	const [diagnostics, setDiagnostics] = useState<DiagnosticItem[]>([]);
 	const [unlinkedMentions, setUnlinkedMentions] = useState<UnlinkedMention[]>(
 		[],
@@ -321,7 +330,10 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 	}
 
 	return (
-		<div className={styles["noteWorkspace"]}>
+		<div
+			className={styles["noteWorkspace"]}
+			data-inspecting={(narrow && inspectorOpen) || undefined}
+		>
 			<div className={styles["noteMain"]}>
 				<header className={styles["noteToolbar"]}>
 					<div className={styles["breadcrumb"]}>
@@ -433,7 +445,10 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 					diagnostics={diagnostics}
 					unlinkedMentions={unlinkedMentions}
 					handleLinkMention={handleLinkMention}
-					scrollToAnchor={scrollToAnchor}
+					scrollToAnchor={(anchor) => {
+						setDrawerOpen(false);
+						scrollToAnchor(anchor);
+					}}
 				/>
 			) : null}
 		</div>
