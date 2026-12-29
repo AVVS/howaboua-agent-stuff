@@ -25,6 +25,7 @@ import { blockAnchorOffset } from "../markdown.ts";
 import { messages } from "../messages.ts";
 import { colorForSpace, colorForType } from "./colors.ts";
 import { useVault } from "./context.tsx";
+import { usePropertyEditor } from "./note-properties.tsx";
 import { NoteInspector } from "./note-inspector.tsx";
 import { slugifyAnchor } from "./markdown-view.tsx";
 import { useReaderFrontmatter } from "./reader-frontmatter.ts";
@@ -308,6 +309,7 @@ export function NoteView({
 		[thingId, workspaceId],
 	);
 
+	const propertyEditor = usePropertyEditor(docTarget, note?.content);
 	if (loading && !note) {
 		return <div className={styles["centerEmpty"]}>Loading note…</div>;
 	}
@@ -420,8 +422,7 @@ export function NoteView({
 
 			{inspectorOpen ? (
 				<NoteInspector
-					stageRef={docStageRef}
-					onEdit={() => setDrawerOpen(false)}
+					propertyEditor={propertyEditor}
 					note={note}
 					diagnostics={diagnostics}
 					unlinkedMentions={unlinkedMentions}

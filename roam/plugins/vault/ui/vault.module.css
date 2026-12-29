@@ -840,6 +840,19 @@
 	border-color: var(--semantic-color-border-primary);
 }
 
+.propertySource {
+	inline-size: 100%;
+	box-sizing: border-box;
+	resize: vertical;
+	padding: 8px;
+	color: inherit;
+	background: var(--semantic-color-background-canvas);
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	font:
+		13px/1.5 ui-monospace,
+		monospace;
+}
 .propertiesGrid {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);

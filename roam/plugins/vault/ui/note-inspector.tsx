@@ -1,5 +1,5 @@
 import { ChevronRightIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, type RefObject, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import type {
 	DiagnosticItem,
 	NoteDetail,
@@ -9,7 +9,7 @@ import { extractHeadings } from "../markdown.ts";
 import { messages } from "../messages.ts";
 import { useVault } from "./context.tsx";
 import { GraphCanvas } from "./graph-view.tsx";
-import { NoteProperties } from "./note-properties.tsx";
+import { NoteProperties, type usePropertyEditor } from "./note-properties.tsx";
 import styles from "./vault.module.css";
 
 function Disclosure({
@@ -46,13 +46,11 @@ export function NoteInspector({
 	diagnostics,
 	unlinkedMentions,
 	handleLinkMention,
-	stageRef,
-	onEdit,
+	propertyEditor,
 	scrollToAnchor,
 }: {
 	readonly note: NoteDetail;
-	readonly stageRef: RefObject<HTMLElement | null>;
-	readonly onEdit: () => void;
+	readonly propertyEditor: ReturnType<typeof usePropertyEditor>;
 	readonly diagnostics: readonly DiagnosticItem[];
 	readonly unlinkedMentions: readonly UnlinkedMention[];
 	readonly handleLinkMention: (mention: UnlinkedMention) => void;
@@ -234,7 +232,7 @@ export function NoteInspector({
 				label={t("properties")}
 				count={Object.keys(note.properties).length}
 			>
-				<NoteProperties note={note} stageRef={stageRef} onEdit={onEdit} />
+				<NoteProperties note={note} editor={propertyEditor} />
 			</Disclosure>
 		</aside>
 	);
