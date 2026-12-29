@@ -12,6 +12,7 @@
 
 **CHANGES**
 
+- Transcript readers can see which file `view_media` opened, even when a cell calculated the path. Thanks @PurpleMyst for reporting this.
 - Cell help shows how to supply an image and how to look up Ask without opening an Inbox question.
 - Looking up an unknown action in a tool group now lists the available actions. Agents are prompted to check workspace kinds before filtering.
 - Before writing a cell, agents now see that `eval` and `new Function` are unavailable.
