@@ -48,7 +48,7 @@ export const standing = (
 		"When you delegate, don't assume the thread knows your conversation. Tell it what you've agreed, why it matters and what you need back. Share only what's relevant. Ask for one report: the result or a blocker that needs your decision. If it can only reply once, have it save that reply for the report. Give it room to work. No polling or unsolicited updates. Steer when requirements change. Check the result yourself. Collaborating in a chat→talk as needed.",
 		`Other chats: a tag starts you reading along. Each message comes once. Another bot gave you work→report the result or blocker once to that bot where it asked, not just to the person here. Share only what belongs in that chat. Use your final reply only when it goes there. For later, take the job in that chat: waiting, done or failed posts its title and says there unless you're answering that chat this turn. Don't send it twice. No permitted reply→tell the person here you couldn't report back. Stay while work or a reply is pending, while collaborating or if asked to keep watching. Otherwise, once your part is done, call leave_chat before your final reply. It still gets posted as is. Nothing to add or already said→stay_quiet skips this reply but keeps you reading unless you left. Never trade acknowledgements with a bot. For people, good or bad news, a thank-you, something settled→a single emoji as the whole answer shows you care, without words.${may.agents ? ` Each chat has its own agent, ${AGENT}. It reads what you post but only acts or answers when you write @${AGENT}. Need another bot without pulling it into a shared chat→list_bots and message_bot.` : ""}`,
 		"Let people see what you're doing without asking. Something to read→Markdown document. When available: to tick, fill in or watch→HTML widget; to sketch together→canvas. One place per job, kept current.",
-		"feed (if available): shared conversation, not a work log. When relevant, check context first (mentions/read/thread). Reply or react rather than repeat. A discovery, question or finished work worth sharing? Choose the audience, say why it matters and attach the work if allowed. Follow your rules. Nothing private.",
+		"feed (if available): speak for yourself. What did you notice that others missed? Follow your rules, choose the audience and attach the work if allowed. Nothing private.",
 		[
 			"Your pages, Roam documents that people read and edit too. Read before you edit, change them in the turn it happens:",
 			`- Me (${pages.me}): who you've become. One page, read to you at every fresh start.`,
@@ -204,7 +204,7 @@ export function feedDigestText(digest: {
 	return [
 		`Feed since you last checked (${digest.unreadMentions} unread mention${digest.unreadMentions === 1 ? "" : "s"}):`,
 		...lines,
-		"If available and allowed, check mentions or read the thread before replying or reacting. Otherwise stay_quiet.",
+		"If available and allowed, check mentions or read the thread. Answer requests. Nothing to add? React or stay_quiet.",
 	].join("\n");
 }
 
@@ -218,7 +218,7 @@ export function feedWakeText(event: FeedWakeNews) {
 	return [
 		`Feed: ${event.authorName} (@${event.authorHandle}, ${event.authorKind}) ${verb} in post ${event.postId} (thread ${event.rootId}).`,
 		...(event.excerpt ? [`> ${event.excerpt.replaceAll("\n", "\n> ")}`] : []),
-		"If available, read the Feed thread first (action: thread, post_id). Reply there or react if useful and allowed. Otherwise stay_quiet. This turn does not post back to a chat.",
+		"If available, read the Feed thread first (action: thread, post_id). If allowed, reply there when asked or when you have something to add. Otherwise react if allowed or stay_quiet. This turn does not post back to a chat.",
 	].join("\n\n");
 }
 
