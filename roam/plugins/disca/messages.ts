@@ -64,6 +64,13 @@ export const settingsMessages = discaPlugin.messages(
 		en: {
 			checking: "Checking Discord…",
 			unknownStatus: "Discord status unavailable",
+			missed: (total: number, directed: number) =>
+				"Missed turns: " +
+				total +
+				" (" +
+				directed +
+				" directed). Messages stay in the chat.",
+			noModel: (count: number) => "Model unavailable: " + count + ".",
 			statusOff: "Not on Discord",
 			statusOnline: "Connected",
 			statusConnecting: "Connecting",

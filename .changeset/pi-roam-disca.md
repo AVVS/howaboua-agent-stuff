@@ -27,6 +27,8 @@
 
 **FIXES**
 
+- An unanswered model turn no longer blocks later Discord messages. Disca keeps the messages in the chat and counts missed turns in settings. Unconfirmed sends still wait for review.
+
 - Unlinked Disca settings now link to existing bots in the project. Each bot keeps its own settings.
 
 - Subagents no longer take on Disca’s identity or search the parent conversation through recall. Hard rules still apply.

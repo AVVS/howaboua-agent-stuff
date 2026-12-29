@@ -77,6 +77,14 @@ export function LiveStatus({
 			<RowList>
 				<ValueRow label={label} value={t("queued", status.queued)} />
 			</RowList>
+			{status.missed.total ? (
+				<RowNote>
+					{t("missed", status.missed.total, status.missed.directed)}
+					{status.missed.unavailable
+						? " " + t("noModel", status.missed.unavailable)
+						: null}
+				</RowNote>
+			) : null}
 			{status.held === "terminal" ? (
 				<RowNote>{t("heldTerminal")}</RowNote>
 			) : null}
