@@ -1,3 +1,5 @@
+import { preferenceView } from "@earendil-works/pi-roam/v1/web/preferences";
+import { DraftPreference } from "./settings/draft-access.tsx";
 import {
 	defineFacet,
 	Translations,
@@ -25,6 +27,7 @@ import { usePaneConversations } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useEffect, useLayoutEffect, useState } from "react";
 import styles from "./ui/controls.module.css";
 import {
+	DraftProvider,
 	VoiceCallEntry,
 	VoiceChannel,
 	VoiceRequestEntry,
@@ -50,9 +53,15 @@ import { VoiceIcon } from "./ui/icons.tsx";
 import { VoiceControls } from "./ui/controls.tsx";
 import { VoiceRing } from "./shared/roam-voice/ring.ts";
 import { DraftDictation } from "./shared/roam-voice/dictation.ts";
-import { DraftControl } from "./ui/draft.tsx";
+import { DraftControl, NewDraft } from "./ui/draft.tsx";
 
 export default defineFacet((host, self) => {
+	preferenceView(self, {
+		preference: DraftProvider,
+		title: settingsMessages.message("draftPreference"),
+		description: settingsMessages.message("draftBilling"),
+		component: DraftPreference,
+	});
 	host.serve(VoiceRing, { compose: (table) => table[0]?.value });
 	self.contribute(VoiceRing, ring);
 	host.serve(DraftDictation, { compose: (table) => table[0]?.value });
@@ -120,6 +129,8 @@ function VoiceComposer({ where, insert, focus }: ComposerButtonProps) {
 
 	const calling = useCalling();
 	const move = useMove();
+	if (!session && !conversation)
+		return <NewDraft workspace={where.workspace} insert={insert} />;
 	if (!session || !conversation || connection !== "connected") return null;
 	if (move?.session === session)
 		return (

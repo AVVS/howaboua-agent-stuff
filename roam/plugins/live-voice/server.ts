@@ -1,7 +1,8 @@
+import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { checkValue, defineFacet } from "@earendil-works/pi-roam/v1";
 import { Http, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { defaultPrompt, promptText } from "./prompt.ts";
-import { VoiceSettingsKind } from "./contract.ts";
+import { DraftProvider, VoiceSettingsKind } from "./contract.ts";
 import { audioWorkletPath, voicePlugin } from "./plugin.ts";
 import { LAN_VOICE_AUDIO_WORKLET } from "./shared/browser/audio-worklet.ts";
 import {
@@ -47,6 +48,7 @@ const settings = voicePlugin.thingValue(VoiceSettingsKind, "config", {
 });
 export type SettingsStore = typeof settings;
 export default defineFacet((host, self) => {
+	self.contribute(Preferences, [DraftProvider]);
 	serveDraftDictation(host, settings);
 	thingServer(host, VoiceSettingsKind, {
 		values: [settings, draftApproval],

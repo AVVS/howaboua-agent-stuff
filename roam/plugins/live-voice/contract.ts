@@ -155,9 +155,18 @@ export const VoiceChannel = voicePlugin.remote("channel", {
 	ticks: { send: { gives: ["controls", "start", "input", "stop", "output"] } },
 });
 
+export const DraftProvider = voicePlugin.preference<ThingId | null>(
+	"draft-provider",
+	{
+		version: 1,
+		schema: nullable(ThingId),
+		default: null,
+	},
+);
+
 export const DraftSettings = voicePlugin.remote("draft-settings", {
-	version: 1,
-	params: { workspace: WorkspaceId, thing: ThingId },
+	version: 2,
+	params: { workspace: WorkspaceId, thing: ThingId, personal: bool() },
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
 	state: {
@@ -167,8 +176,15 @@ export const DraftSettings = voicePlugin.remote("draft-settings", {
 	methods: { share: method(nullable(ThingId)) },
 });
 export const DraftChannel = voicePlugin.remote("draft-channel", {
-	version: 1,
-	params: { workspace: WorkspaceId, thing: ThingId, call: id },
+	version: 2,
+	params: {
+		workspace: WorkspaceId,
+		thing: ThingId,
+		call: id,
+		providerHome: WorkspaceId,
+		personal: str<ThingId | "">(),
+		feed: bool(),
+	},
 	hostAddress: () => Server(),
 	admission: obj({
 		person: PersonId,
@@ -177,8 +193,12 @@ export const DraftChannel = voicePlugin.remote("draft-channel", {
 	}),
 	methods: { start: method(start), input: method(input), stop: method() },
 	events: { output },
-	state: { available: bool() },
-	ticks: { send: { gives: ["available", "start", "input", "stop", "output"] } },
+	state: { available: bool(), captureKey: str() },
+	ticks: {
+		send: {
+			gives: ["available", "captureKey", "start", "input", "stop", "output"],
+		},
+	},
 });
 
 export { type VoicePersona, VoicePersonas } from "./persona.ts";

@@ -1,9 +1,18 @@
+import { Composer } from "@earendil-works/elanor-react";
+import {
+	PI_WORKSPACE,
+	type WorkspaceId,
+	type ThingId,
+} from "@earendil-works/pi-roam/v1";
+import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import {
 	CheckIcon,
 	CloseIcon,
 	ErrorLine,
 	PageConnection,
 	useAction,
+	useMe,
+	inEffectOf,
 	useHeld,
 	useMessages,
 	useRegistry,
@@ -14,6 +23,7 @@ import {
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import {
 	DraftChannel,
+	DraftProvider,
 	VoiceSettingsKind,
 	type VoiceEvent,
 } from "../contract.ts";
@@ -24,13 +34,53 @@ import { messages } from "./commands.ts";
 import { AudioIcon, VoiceButton } from "./icons.tsx";
 import styles from "./controls.module.css";
 
-export function DraftControl(props: DraftDictationProps) {
+export function NewDraft({
+	workspace,
+	insert,
+}: Pick<DraftDictationProps, "workspace" | "insert">) {
+	const { empty, disabled, readOnly } = Composer.useStatus();
+	const [generation, reset] = useState(0);
+	const active = useRef(false);
+	// Both Send and the keyboard shortcut clear the composer before handover.
+	useLayoutEffect(() => {
+		if (empty && active.current) reset((value) => value + 1);
+	}, [empty]);
+	if (disabled || readOnly) return null;
+	return (
+		<DraftControl
+			key={generation}
+			workspace={workspace}
+			insert={insert}
+			onActive={(value) => {
+				active.current = value;
+			}}
+			newChat
+		/>
+	);
+}
+
+export function DraftControl(
+	props: DraftDictationProps & { newChat?: boolean },
+) {
 	const connection = useRegistry(PageConnection);
 	const calling = useCalling();
+	const me = useMe();
+	const [personal] = usePreference(DraftProvider);
+	const home = useWorkspace(personal ? PI_WORKSPACE : props.workspace, [
+		"info",
+	]);
 	const place = useWorkspace(props.workspace, ["info"]);
+	if (
+		me?.kind !== "person" ||
+		home.kind !== "ready" ||
+		(props.newChat && !personal)
+	)
+		return null;
 	return place.kind === "ready" && connection === "connected" && !calling ? (
 		<Draft
-			key={place.held.data.info.workspace}
+			key={[place.held.data.info.workspace, me.person, personal].join(":")}
+			providerHome={home.held.data.info.workspace}
+			personal={personal}
 			{...props}
 			workspace={place.held.data.info.workspace}
 		/>
@@ -40,34 +90,44 @@ export function DraftControl(props: DraftDictationProps) {
 function freshChannel() {
 	return crypto.getRandomValues(new Uint32Array(4)).join("-");
 }
-function Draft(props: DraftDictationProps) {
+function Draft(
+	props: DraftDictationProps & {
+		providerHome: WorkspaceId;
+		personal: ThingId | null;
+		newChat?: boolean;
+	},
+) {
 	const [call, renew] = useState(freshChannel);
 	const [error, setError] = useState<string>();
 	const listed = useThings(props.workspace, {
 		kind: VoiceSettingsKind,
-		from: "here",
 	});
-	const local =
+	const voice =
 		listed.kind === "ready"
-			? listed.rows.find((row) => row.letIn && row.available && !row.hidden)
+			? inEffectOf(listed.rows, VoiceSettingsKind.name)
 			: undefined;
 	const channel = useHeld(
 		DraftChannel,
-		local
-			? { workspace: props.workspace, thing: local.thing, call }
+		voice
+			? {
+					workspace: props.workspace,
+					thing: voice.thing,
+					call,
+					providerHome: props.providerHome,
+					personal: props.personal ?? "",
+					feed: !props.newChat,
+				}
 			: undefined,
-		["available"],
+		["available", "captureKey"],
 	);
-	const send =
-		channel.kind === "ready" && channel.held.data.available
-			? channel.held.can.send
-			: undefined;
+	if (channel.kind !== "ready" || !channel.held.data.available) return null;
+	const send = channel.held.can.send;
 	if (!send) return null;
 	return (
 		<>
 			{error && <ErrorLine text={error} />}
 			<Recorder
-				key={call}
+				key={channel.held.data.captureKey}
 				{...props}
 				send={send}
 				interrupted={() =>

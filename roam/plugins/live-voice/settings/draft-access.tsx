@@ -1,14 +1,89 @@
-import { Pi, type WorkspaceId, type ThingId } from "@earendil-works/pi-roam/v1";
 import {
+	PreferenceChoice,
+	type PreferenceControlProps,
+	usePreference,
+} from "@earendil-works/pi-roam/v1/web/preferences";
+import {
+	PI_WORKSPACE,
+	Pi,
+	type WorkspaceId,
+	type ThingId,
+} from "@earendil-works/pi-roam/v1";
+import {
+	Apps,
+	useRegistry,
 	ErrorLine,
 	PickRow,
 	useAction,
 	useHeld,
 	useMessages,
 	useWorkspace,
+	useThings,
 } from "@earendil-works/pi-roam/v1/web";
-import { DraftSettings } from "../contract.ts";
+import {
+	DraftProvider,
+	DraftSettings,
+	VoiceSettingsKind,
+} from "../contract.ts";
 import { messages } from "./messages.ts";
+
+function providerChoices(
+	options: readonly { provider: ThingId; name: string }[],
+	selected: ThingId | null,
+	missing: string,
+) {
+	const choices = options.map(({ provider, name }) => ({
+		value: provider,
+		label: !name
+			? provider
+			: options.some((item) => item.name === name && item.provider !== provider)
+				? name + " · " + provider.slice(-8)
+				: name,
+	}));
+	if (selected && !options.some((item) => item.provider === selected))
+		choices.push({ value: selected, label: missing });
+
+	return choices;
+}
+
+export function DraftPreference(props: PreferenceControlProps) {
+	const { t } = useMessages(messages);
+	const apps = useRegistry(Apps);
+	const feed =
+		apps && [...apps.byId.keys()].some((id) => id === "howaboua.feed.app");
+	const [selected, set] = usePreference(DraftProvider);
+	const home = useWorkspace(PI_WORKSPACE, ["info"]);
+	const voices = useThings(PI_WORKSPACE, {
+		kind: VoiceSettingsKind,
+		from: "here",
+	});
+	const row =
+		voices.kind === "ready" &&
+		voices.rows.find((item) => item.letIn && item.available && !item.hidden);
+	const channel = useHeld(
+		DraftSettings,
+		home.kind === "ready" && row
+			? {
+					workspace: home.held.data.info.workspace,
+					thing: row.thing,
+					personal: true,
+				}
+			: undefined,
+		["options"],
+	);
+	const options = channel.kind === "ready" ? channel.held.data.options : [];
+	const choices = providerChoices(options, selected, t("draftMissing"));
+	return (
+		<PreferenceChoice<string>
+			{...props}
+			label={feed ? t("draftWithFeed") : props.label}
+			description={feed ? t("draftBillingFeed") : props.description}
+			value={selected ?? ""}
+			options={[{ value: "", label: t("off") }, ...choices]}
+			onPick={(value, ctx) => set(value ? (value as ThingId) : null, ctx)}
+		/>
+	);
+}
 
 export function DraftAccess({
 	workspace,
@@ -19,25 +94,17 @@ export function DraftAccess({
 }) {
 	const { t } = useMessages(messages);
 	const place = useWorkspace(workspace, ["info"]);
-	const channel = useHeld(DraftSettings, { workspace, thing }, [
-		"options",
-		"selected",
-	]);
+	const channel = useHeld(
+		DraftSettings,
+		{ workspace, thing, personal: false },
+		["options", "selected"],
+	);
 	const held = channel.kind === "ready" ? channel.held : undefined;
 	const action = useAction(held);
 	if (!held || place.kind !== "ready") return null;
 	const { info } = place.held.data;
 	const { selected, options } = held.data;
-	const choices = options.map(({ provider, name }) => ({
-		value: provider,
-		label: !name
-			? provider
-			: options.some((item) => item.name === name && item.provider !== provider)
-				? name + " · " + provider.slice(-8)
-				: name,
-	}));
-	if (selected && !options.some((item) => item.provider === selected))
-		choices.push({ value: selected, label: t("draftMissing") });
+	const choices = providerChoices(options, selected, t("draftMissing"));
 	return (
 		<>
 			<PickRow<string>

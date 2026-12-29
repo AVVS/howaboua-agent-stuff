@@ -43,20 +43,34 @@ export const DraftConsent = voicePlugin.local("draft-consent", {
 });
 export type DraftHost = Parameters<typeof contribute>[0];
 type Answers = ReturnType<typeof givesTo>["value"];
-export const unavailable = deny("Feed dictation unavailable.");
-export function localSettings(
+export const unavailable = deny("Draft dictation unavailable.");
+export function draftSettings(
 	workspace: WorkspaceId,
 	thing: ThingId,
 	kind: string | null,
 	answers: Answers,
+	inherited = false,
 ) {
 	const voice = answers[thing];
 	return (
 		(kind === Pi.name || kind === Project.name) &&
 		voice?.kind === VoiceSettingsKind.name &&
-		voice.depth === 0 &&
+		(voice.depth === 0 ||
+			(inherited &&
+				!Object.values(answers).some(
+					(row) =>
+						row.kind === VoiceSettingsKind.name && row.depth < voice.depth,
+				))) &&
 		voice.ticks.includes("configure") &&
 		answers[workspace]?.ticks.includes("rename")
+	);
+}
+export function managesGlobal(provider: ThingId, answers: Answers) {
+	const row = answers[provider];
+	return (
+		row?.depth === 0 &&
+		row.implements === ModelProvider.name &&
+		row.ticks.includes("manage")
 	);
 }
 export function mayShare(
@@ -78,7 +92,7 @@ export function serveDraftPolicy(host: DraftHost, settings: SettingsStore) {
 	}));
 	host.serve(
 		DraftSettings,
-		({ workspace, thing }, _principal, { person }, self) => {
+		({ workspace, thing, personal: own }, _principal, { person }, self) => {
 			const runtime = self.registry(ServerRuntime);
 			const asProvider = thingAs(self, ModelProvider);
 			const id = thing as IdOf<typeof VoiceSettingsKind>;
@@ -90,7 +104,11 @@ export function serveDraftPolicy(host: DraftHost, settings: SettingsStore) {
 				([answers, voice]) => ({
 					voice,
 					providers: Object.entries(answers).flatMap(([key, row]) =>
-						mayShare(workspace, key as ThingId, answers)
+						(
+							own
+								? managesGlobal(key as ThingId, answers)
+								: mayShare(workspace, key as ThingId, answers)
+						)
 							? [{ provider: key as ProviderId, name: row.name }]
 							: [],
 					),
@@ -120,10 +138,12 @@ export function serveDraftPolicy(host: DraftHost, settings: SettingsStore) {
 			});
 			return {
 				selected: self.derive([saved.value], ([value]) =>
-					value?.workspace === workspace ? value.provider : null,
+					!own && value?.workspace === workspace ? value.provider : null,
 				),
 				options: self.derive([options], ([value]) => value),
 				share: async (provider, ctx) => {
+					if (own)
+						throw forbidden("Personal preferences cannot grant shared access.");
 					if (provider === null) return saved.update(() => null, ctx);
 					if (
 						!mayShare(workspace, provider, personal.value) ||
@@ -143,7 +163,7 @@ export function serveDraftPolicy(host: DraftHost, settings: SettingsStore) {
 			};
 		},
 		{
-			admit: ({ workspace, thing }, principal, self) => {
+			admit: ({ workspace, thing, personal: own }, principal, self) => {
 				if (principal.kind !== "person") return constant(unavailable);
 				const personal = givesTo(self, workspace, {
 					kind: "person",
@@ -151,8 +171,10 @@ export function serveDraftPolicy(host: DraftHost, settings: SettingsStore) {
 				});
 				const kind = self.get(WorkspaceKindOf, { workspace }).kind;
 				return self.derive([personal, kind], ([answers, place]) =>
-					localSettings(workspace, thing, place, answers) &&
-					answers[workspace]?.ticks.includes("share")
+					draftSettings(workspace, thing, place, answers) &&
+					(own
+						? place === Pi.name
+						: answers[workspace]?.ticks.includes("share"))
 						? allow({ person: principal.person })
 						: unavailable,
 				);

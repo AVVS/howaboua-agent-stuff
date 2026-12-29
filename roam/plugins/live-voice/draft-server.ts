@@ -1,5 +1,7 @@
+import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
 import {
 	allow,
+	Pi,
 	constant,
 	type IdOf,
 	forbidden,
@@ -22,13 +24,15 @@ import { authorizeVoice, voiceReadiness, type HeldProvider } from "./auth.ts";
 import { voiceChannel } from "./channel.ts";
 import {
 	DraftChannel,
+	DraftProvider,
 	VoiceSettingsKind,
 	type VoiceEvent,
 } from "./contract.ts";
 import {
 	DraftConsent,
 	type DraftHost,
-	localSettings,
+	draftSettings,
+	managesGlobal,
 	mayShare,
 	serveDraftPolicy,
 	unavailable,
@@ -42,7 +46,7 @@ export function serveDraftDictation(host: DraftHost, settings: SettingsStore) {
 	host.serve(
 		DraftChannel,
 		(
-			{ workspace, thing },
+			{ workspace, thing, personal, providerHome },
 			_principal,
 			{ person, provider, approvedBy },
 			self,
@@ -52,17 +56,24 @@ export function serveDraftDictation(host: DraftHost, settings: SettingsStore) {
 				self,
 				thing as IdOf<typeof VoiceSettingsKind>,
 			).value;
-			const admin = givesTo(self, workspace, {
+			const preference = self.get(MyPreferences, {
+				key: DraftProvider.name,
+			}).current;
+			const admin = givesTo(self, providerHome, {
 				kind: "person",
 				person: approvedBy,
 			});
 			const events = self.events<VoiceEvent>();
 			const current = self.writable<HeldProvider | undefined>(undefined);
 			const available = self.derive(
-				[admin, config, current],
-				([answers, voice, held]) =>
+				[admin, config, current, preference],
+				([answers, voice, held, choice]) =>
+					choice.version === DraftProvider.version &&
+					choice.value === (personal || null) &&
 					!!held &&
-					!!mayShare(workspace, provider, answers) &&
+					(personal
+						? managesGlobal(provider, answers)
+						: !!mayShare(workspace, provider, answers)) &&
 					voiceReadiness([held], voice, "dictation").ready,
 			);
 
@@ -108,10 +119,9 @@ export function serveDraftDictation(host: DraftHost, settings: SettingsStore) {
 				if (
 					!held ||
 					!available.value ||
-					!mayShare(workspace, provider, admin.value) ||
 					!voiceReadiness([held], config.value, "dictation").ready
 				)
-					throw forbidden("Feed dictation unavailable.");
+					throw forbidden("Draft dictation unavailable.");
 				return held;
 			}
 			const channel = voiceChannel(
@@ -146,6 +156,13 @@ export function serveDraftDictation(host: DraftHost, settings: SettingsStore) {
 				},
 			);
 			let started = false;
+			// Replace the page's recorder on re-admission or a settings change, even
+			// if it's still waiting for microphone permission and hasn't sent start.
+			const captureKey = self.writable(crypto.randomUUID());
+			self.on(config, async () => {
+				captureKey.set(crypto.randomUUID());
+				if (started) await channel.close();
+			});
 			self.on(available, async ({ value }) => {
 				if (!value && started) await channel.close();
 			});
@@ -157,6 +174,7 @@ export function serveDraftDictation(host: DraftHost, settings: SettingsStore) {
 			);
 			return {
 				available: () => available,
+				captureKey: () => self.derive([captureKey], ([key]) => key),
 				output: () => events,
 				start: async (request) => {
 					if (request.mode !== "dictation" || request.offer || request.arrival)
@@ -184,27 +202,42 @@ export function serveDraftDictation(host: DraftHost, settings: SettingsStore) {
 			};
 		},
 		{
-			admit: ({ workspace, thing }, principal, self) => {
+			admit: (
+				{ workspace, thing, personal: choice, providerHome, feed },
+				principal,
+				self,
+			) => {
 				if (principal.kind !== "person") return constant(unavailable);
 				const personal = givesTo(self, workspace, {
 					kind: "person",
 					person: principal.person,
 				});
 				const kind = self.get(WorkspaceKindOf, { workspace }).kind;
+				const home = self.get(WorkspaceKindOf, {
+					workspace: providerHome,
+				}).kind;
 				const approval = self.get(DraftConsent, { thing }).approval;
 				return self.derive(
-					[personal, kind, approval],
-					([answers, place, consent]) => {
+					[personal, kind, approval, home],
+					([answers, place, consent, root]) => {
 						if (
-							!localSettings(workspace, thing, place, answers) ||
-							consent?.workspace !== workspace
+							(choice ? root !== Pi.name : providerHome !== workspace) ||
+							!draftSettings(workspace, thing, place, answers, choice !== "")
 						)
 							return unavailable;
-						const { provider, approvedBy } = consent;
+						const grant =
+							choice !== ""
+								? { provider: choice, approvedBy: principal.person }
+								: feed && consent?.workspace === workspace
+									? consent
+									: null;
+						if (!grant) return unavailable;
+						const { provider, approvedBy } = grant;
 						const login = answers[provider];
 						if (
 							login?.implements !== ModelProvider.name ||
-							!login.ticks.includes("read")
+							!login.ticks.includes("read") ||
+							(choice !== "" && !login.ticks.includes("manage"))
 						)
 							return unavailable;
 						return allow({
