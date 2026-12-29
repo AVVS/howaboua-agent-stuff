@@ -110,12 +110,10 @@ async function resolveAllMentionTargets(
 	if (explicitActorIds?.length) {
 		const byId = new Map(known.map((actor) => [actor.id, actor]));
 		for (const id of explicitActorIds) {
-			const actor = byId.get(id);
-			// A stale pick must not redirect to a replacement actor or a reserved group.
-			if (
-				id.startsWith("session:") &&
-				(!actor || !handleSet.has(actor.handle.toLowerCase()))
-			) {
+			const handle = byId.get(id)?.handle.toLowerCase();
+			// Picks carry IDs only. If one is stale, we cannot tell which
+			// handle it belonged to, so only honor the remaining explicit picks.
+			if (!handle || !handleSet.has(handle)) {
 				return resolveMentionActors(
 					known,
 					mentionHandles,
@@ -123,9 +121,7 @@ async function resolveAllMentionTargets(
 					handleSet,
 				).actors;
 			}
-			if (!actor) continue;
-			const h = actor.handle.toLowerCase();
-			if (handleSet.has(h)) explicitOverrideHandles.add(h);
+			explicitOverrideHandles.add(handle);
 		}
 	}
 	const groupResult = await expandMentionGroups(
