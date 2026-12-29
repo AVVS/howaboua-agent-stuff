@@ -47,6 +47,10 @@ jobs:
 
   publish:
     needs: build
+    # A slower, older build must not displace a newer one waiting to publish.
+    concurrency:
+      group: roam-dev-publish
+      queue: max
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
