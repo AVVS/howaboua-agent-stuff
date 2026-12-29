@@ -19,6 +19,7 @@
 
 **CHANGES**
 
+- Discord replies now show which message each person answered without repeating the same parent in a batch.
 - Disca no longer lists dream files when a Discord message wakes it. Existing files stay on disk.
 
 **FIXES**
