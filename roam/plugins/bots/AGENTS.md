@@ -1,4 +1,5 @@
 - The server sits between chats and bots. `server/state.ts` holds every rule as a function on one stored state: who follows, what is untold, who works on what, what still has to be sent. Change rules there, not in a worker.
+- `State` in `server/store.ts` defines both the `chats` document and `BotStore.known`. Even for optional fields, bump both versions and verify the upgrade with queued work.
 - A line has the entry id of its chat. `seen` on the follow row is what keeps everything told once. Never send a line without moving it.
 - One turn per exchange: a message and the agent's answer to it. A bot tagged in the message hears it at once. The answer to it (`own`, `asked`) then waits for the next delivery, also when it tags the bot again, unless the bot spoke in between.
 - The chat's agent gets a turn for a bot's words only when they name `@Pi`, or the agent's own name (`agent.ts`), or it named that bot (`wanted`). Everything else is written into the chat without a turn (`chat/post.ts`). Waking it every time made it say “Noted.” after each post, and that woke every bot again.
