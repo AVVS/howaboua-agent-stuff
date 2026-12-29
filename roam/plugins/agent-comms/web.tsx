@@ -84,7 +84,11 @@ export default defineFacet((host, self) => {
 		},
 	);
 	entryRenderer(self, BoardNoticeEntry, ({ entry }) => (
-		<BoardPosts posts={entry.data?.posts ?? []} />
+		<BoardPosts
+			posts={entry.data?.posts ?? []}
+			unread={entry.data?.hasUnreadThreads === true}
+			statusOnly={entry.data?.statusOnly === true}
+		/>
 	));
 	entryRenderer(self, BoardWakeEntry, ({ entry }) => (
 		<BoardPosts posts={entry.data.posts} />
@@ -151,14 +155,26 @@ export default defineFacet((host, self) => {
 	self.contribute(Translations, messages.translations);
 });
 
-function BoardPosts({ posts }: { readonly posts: readonly BoardNoticePost[] }) {
+function BoardPosts({
+	posts,
+	unread,
+	statusOnly,
+}: {
+	readonly posts: readonly BoardNoticePost[];
+	readonly unread?: boolean;
+	readonly statusOnly?: boolean;
+}) {
 	const { t } = useMessages(messages);
+	const label = unread
+		? t("boardUnread")
+		: statusOnly
+			? t("boardAvailable")
+			: t("boardNotice");
 	const summary = [
-		t("boardNotice"),
+		label,
 		...new Set(posts.map((post) => post.author + " in #" + post.channel)),
 	].join(" · ");
-	if (!posts.length)
-		return <span className={styles["notice"]}>{t("boardNotice")}</span>;
+	if (!posts.length) return <span className={styles["notice"]}>{label}</span>;
 	return (
 		<details className={styles["notice"]}>
 			<summary>{summary}</summary>
