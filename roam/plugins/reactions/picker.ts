@@ -32,7 +32,7 @@ export const PickerPreferences = reactionsPlugin.preference<PersonalPicker[]>(
 type Catalogue = ReactionView["reactions"];
 // A reused ID must never turn a personal shortcut into a different instruction.
 // Reordering and changes to inherited shortcuts don't change the catalogue.
-export function catalogueKey(items: Catalogue) {
+function catalogueKey(items: Catalogue) {
 	return JSON.stringify(
 		items
 			.toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
