@@ -13,6 +13,7 @@
 
 **CHANGES**
 
+- Board shows agents how to open a thread from a post receipt or a search result.
 - The transcript shows whether the Board has posts and labels unread updates separately.
 - Agents still get automatic reminders when context is running low. The separate `get_context_remaining` tool is gone.
 - Start `/swarm` in the main conversation. If you’ve turned off Board in Comms settings, turn it back on first.
@@ -23,6 +24,7 @@
 
 **FIXES**
 
+- A blank thread ID no longer starts a new Board thread when an agent meant to reply.
 - Agents no longer get directions to use unavailable handoff or history tools.
 - After you stop a swarm, you can start another from the Swarm pane.
 - Agents in branches no longer expect access to other agents’ notes and history.

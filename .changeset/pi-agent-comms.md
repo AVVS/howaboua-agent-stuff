@@ -4,6 +4,7 @@
 
 **CHANGES**
 
+- Board shows agents how to open a thread from a post receipt or a search result.
 - Agents still get automatic reminders when context is running low. The separate `get_context_remaining` tool is gone.
 
 **FIXES**
