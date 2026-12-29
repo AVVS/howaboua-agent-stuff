@@ -1,22 +1,15 @@
-import {
-	idOf,
-	type SessionId,
-	type WorkspaceId,
-} from "@earendil-works/pi-roam/v1";
+import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
-	type WholeHold,
 	RowList,
 	SmartToyIcon,
 	useLinks,
 	useMessages,
 	useRolePlaces,
-	useThing,
-	useThings,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
 import type { ReactNode } from "react";
-import { DiscaKind } from "../contract.ts";
+import { ResidentHome } from "./home.tsx";
 import { settingsMessages } from "../messages.ts";
 
 type ProfileProps = {
@@ -24,59 +17,39 @@ type ProfileProps = {
 	sessionName?: string;
 	children?: ReactNode;
 };
-type ProfileRow =
-	ReturnType<typeof useThings> extends WholeHold<infer Row> ? Row : never;
-
-export function ProfileLink(props: ProfileProps) {
-	const list = useThings(props.workspace, { kind: DiscaKind });
-	if (list.kind !== "ready") return props.children;
-	// Mirror worker.ts: the nearest readable home wins, even under a blank override.
-	return list.rows.reduce<ReactNode>(
-		(fallback, row) =>
-			row.letIn && !row.hidden && row.kind === DiscaKind.name ? (
-				<HomeLink {...props} key={row.thing} row={row}>
-					{fallback}
-				</HomeLink>
-			) : (
-				fallback
-			),
-		props.children,
-	);
-}
-
-function HomeLink({
+export function ProfileLink({
 	workspace,
 	sessionName,
 	children,
-	row,
-}: ProfileProps & { row: ProfileRow }) {
+}: ProfileProps) {
 	const { t } = useMessages(settingsMessages);
 	const links = useLinks();
-	const hold = useThing(DiscaKind, workspace, idOf(DiscaKind, row), ["home"]);
-	if (
-		hold.kind !== "ready" ||
-		!hold.held.can.read ||
-		hold.held.data.home !== (workspace as unknown as SessionId)
-	)
-		return children;
 	return (
-		<RowList>
-			<ValueRow
-				Icon={SmartToyIcon}
-				label={t("profile")}
-				value={sessionName ?? ""}
-				onChoose={() =>
-					links.open(
-						{
-							kind: "thing",
-							workspace: row.from ?? workspace,
-							thing: row.thing,
-						},
-						{ kind: "settings" },
-					)
-				}
-			/>
-		</RowList>
+		<ResidentHome
+			workspace={workspace}
+			purpose="profile"
+			match={(row) => (
+				<RowList>
+					<ValueRow
+						Icon={SmartToyIcon}
+						label={t("profile")}
+						value={sessionName ?? ""}
+						onChoose={() =>
+							links.open(
+								{
+									kind: "thing",
+									workspace: row.from ?? workspace,
+									thing: row.thing,
+								},
+								{ kind: "settings" },
+							)
+						}
+					/>
+				</RowList>
+			)}
+		>
+			{children}
+		</ResidentHome>
 	);
 }
 

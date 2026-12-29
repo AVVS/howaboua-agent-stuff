@@ -27,6 +27,8 @@
 
 **FIXES**
 
+- Sharing a Discord bot’s chat warns about message access even when a blank setup hides the bot’s project settings.
+
 - An unanswered model turn no longer blocks later Discord messages. Disca keeps the messages in the chat and counts missed turns in settings. Unconfirmed sends still wait for review.
 
 - Unlinked Disca settings now link to existing bots in the project. Each bot keeps its own settings.
