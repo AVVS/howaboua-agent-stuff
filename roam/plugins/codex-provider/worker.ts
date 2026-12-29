@@ -225,12 +225,15 @@ export default defineFacet((host, self) => {
 	/** Each session's keepalive, as its last request was allowed it. */
 	const plans = new Map<string, KeepalivePlan>();
 
-	self.contribute(PccInlineAudio, {
-		kind: OpenAIResponsesKind.name,
-		supportsInlineAudio: isAstraAudioModel,
+	// PCC and Live Voice can each be installed without the other.
+	contribute(host, openaiResponsesPlugin.id("inline-audio"), (part) => {
+		part.registry(PccInlineAudio);
+		part.contribute(PccInlineAudio, {
+			kind: OpenAIResponsesKind.name,
+			supportsInlineAudio: isAstraAudioModel,
+		});
 	});
 	contribute(host, openaiResponsesPlugin.id("audio-input"), (part) => {
-		// Only contribute while Live Voice serves the registry.
 		part.registry(AudioInputProviders);
 		part.contribute(AudioInputProviders, {
 			kind: OpenAIResponsesKind.name,
