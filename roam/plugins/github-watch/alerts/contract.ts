@@ -34,8 +34,8 @@ export const status = {
 	checked: int(),
 	error: opt(str()),
 };
-export const project = obj({ workspace: WorkspaceId, name: str() });
-export const bot = obj({ id: str(), name: str(), handle: str() });
+const project = obj({ workspace: WorkspaceId, name: str() });
+const bot = obj({ id: str(), name: str(), handle: str() });
 export type Bot = Static<typeof bot>;
 export const RepositoryAlerts = githubWatchPlugin.remote("repository-alerts", {
 	version: 1,
