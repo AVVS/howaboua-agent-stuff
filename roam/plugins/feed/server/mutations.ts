@@ -460,8 +460,11 @@ export async function editPost(
 	}
 	const preservedExplicitIds = [...prevMentionActors].filter((id) => {
 		const actor = known.find((a) => a.id === id);
+		const handle = actor?.handle.toLowerCase();
 		return (
-			actor !== undefined && !overriddenHandles.has(actor.handle.toLowerCase())
+			handle !== undefined &&
+			mentionHandles.includes(handle) &&
+			!overriddenHandles.has(handle)
 		);
 	});
 	const mentionTargets = await resolveAllMentionTargets(
