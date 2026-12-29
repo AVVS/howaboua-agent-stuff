@@ -9,13 +9,22 @@ function roamInstall(project, development) {
 	if (!development)
 		return { commands: "pi-roam plugin install npm:" + project.name };
 	const { path, manifest } = project;
+	const sync = manifest.scripts?.["sync:shared"];
+	// Only the plain shared-file copy can run without workspace build tools.
+	const needsWorkspace =
+		Object.keys(manifest.dependencies ?? {}).length > 0 ||
+		(sync && sync !== "node ../../../scripts/sync-shared.mjs");
 	return {
 		before:
-			"Run this on the computer running Pi Roam. If you already have this plugin, back up your data and remove its old source in Plugins before switching.",
+			"On the computer running Pi Roam, clone the repository and install the plugin from its folder. Roam can’t install one plugin directly from this Git repository. If you already have this plugin, back up your data and remove its old source in Plugins before switching.",
+		tools: needsWorkspace
+			? "Git, Node.js with npm and Bun"
+			: sync
+				? "Git and Node.js with npm"
+				: "Git",
 		commands: chain(
-			Object.keys(manifest.dependencies ?? {}).length && dependencies,
-			manifest.scripts?.["sync:shared"] &&
-				"npm --prefix " + path + " run sync:shared",
+			needsWorkspace && dependencies,
+			sync && "npm --prefix " + path + " run sync:shared",
 			"pi-roam plugin install ./" + path,
 		),
 		after: "Check that the plugin appears once in Plugins.",
@@ -119,7 +128,7 @@ function instructions(project, development) {
 }
 
 export function installation(project, development) {
-	const { before, commands, after } = instructions(project, development);
+	const { before, commands, after, tools } = instructions(project, development);
 	if (!commands || (!development && !commands.includes(project.name)))
 		throw new Error("Invalid installation for " + project.path);
 	const command = development
@@ -129,12 +138,13 @@ export function installation(project, development) {
 				commands,
 			)
 		: commands;
-	const tools = commands.includes("bun ") ? "Git and Bun" : "Git";
+	const prerequisites =
+		tools ?? (commands.includes("bun ") ? "Git and Bun" : "Git");
 	const heading = development
 		? "Install the development version"
 		: "Install the published version";
 	const intro = development
-		? `You'll need ${tools}. Leave the new <code>howaboua-agent-stuff</code> folder in place after installation.`
+		? `You'll need ${prerequisites}. Leave the new <code>howaboua-agent-stuff</code> folder in place after installation.`
 		: "";
 	return `<section class="install">
 	<h2>${heading}</h2>
