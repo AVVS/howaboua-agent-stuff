@@ -108,6 +108,22 @@ function useCase(name: string, description: string, namespace: boolean) {
 	return clause.slice(0, 112).replace(/\s+\S*$/, "") + "…";
 }
 
+const peerFamily = "pi__agent_to_agent__messages";
+const peerActions = [
+	["list", "list sessions"],
+	["send", "send messages"],
+	["answer", "answer→read final answers"],
+	["stop", "stop agents"],
+] as const;
+
+function peerGroupHint(listed: Agent["callable"]) {
+	const actions = listed.map((tool) => tool.name.slice(peerFamily.length + 2));
+	const hints = peerActions
+		.filter(([action]) => actions.includes(action))
+		.map(([, hint]) => hint);
+	return (hints.length ? hints : actions).join(", ");
+}
+
 export function discovery(
 	callable: Agent["callable"],
 	allowShell: boolean,
@@ -159,6 +175,13 @@ export function discovery(
 		}
 		const first = listed[0];
 		if (!first) continue;
+		if (
+			route.grouped &&
+			first.name.slice(0, first.name.lastIndexOf("__")) === peerFamily
+		) {
+			groups.push(route.name + ": " + peerGroupHint(listed));
+			continue;
+		}
 		const namespace =
 			listed.length === route.members.length
 				? first.namespace?.description
