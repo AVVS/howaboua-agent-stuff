@@ -21,12 +21,13 @@ import type {
 	OutgoingLink,
 	UnlinkedMention,
 } from "../contract.ts";
-import { blockAnchorOffset, parseFrontmatter } from "../markdown.ts";
+import { blockAnchorOffset } from "../markdown.ts";
 import { messages } from "../messages.ts";
 import { colorForSpace, colorForType } from "./colors.ts";
 import { useVault } from "./context.tsx";
 import { NoteInspector } from "./note-inspector.tsx";
 import { slugifyAnchor } from "./markdown-view.tsx";
+import { useReaderFrontmatter } from "./reader-frontmatter.ts";
 import styles from "./vault.module.css";
 import {
 	hitTestWikilink,
@@ -288,20 +289,10 @@ export function NoteView({
 		};
 	}, [consumePendingAnchor, note, pendingAnchor, scrollToAnchor]);
 
-	// Native read mode renders hidden source offsets before each block. Keep the
-	// original nodes and offsets for comments, selections and the raw editor.
-	const bodyStart = useMemo(() => {
-		if (
-			!note?.content.startsWith("---") ||
-			!Object.keys(note.properties).length
-		)
-			return 0;
-		const source = note.content.replaceAll("\r\n", "\n");
-		const { body, hasFrontmatter } = parseFrontmatter(source);
-		if (!hasFrontmatter) return 0;
-		// Elanor includes trailing blank lines in the preceding block.
-		return source.length - body.replace(/^(?:[ \t]*\n)+/, "").length;
-	}, [note]);
+	useReaderFrontmatter(
+		docStageRef,
+		note && Object.keys(note.properties).length ? note.content : undefined,
+	);
 
 	const workspaceId = note?.workspaceId;
 	const thingId = note?.thingId;
@@ -387,19 +378,7 @@ export function NoteView({
 
 				<div className={styles["noteBodyStage"]}>
 					<div className={styles["documentStage"]} ref={docStageRef}>
-						<div
-							className={styles["documentFrame"]}
-							data-vault-body-start={bodyStart || undefined}
-						>
-							{bodyStart > 0 ? (
-								<style>{`
-									[data-vault-body-start="${bodyStart}"] [data-markdown-documents-text]
-									> :has(> [data-markdown-documents-block="0"] + [role="separator"])
-									> :is(:has(~ [data-markdown-documents-block-end="${bodyStart}"]), [data-markdown-documents-block-end="${bodyStart}"] + *) {
-										display: none;
-									}
-								`}</style>
-							) : null}
+						<div className={styles["documentFrame"]}>
 							{note.noteType || note.tags.length > 0 ? (
 								<div className={styles["propsSummary"]}>
 									{note.noteType ? (
