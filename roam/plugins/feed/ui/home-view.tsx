@@ -17,6 +17,7 @@ import { EmbeddedNavActions } from "./nav.tsx";
 import { PostCard } from "./post-card.tsx";
 import {
 	prependPosts,
+	reconcileTagTimeline,
 	reconcileTimeline,
 	refreshTimeline,
 } from "./reconcile-timeline.ts";
@@ -135,17 +136,22 @@ export function HomeView({
 		const seq = ++syncSeq.current;
 		const res = await syncOverlap(async (ctx) => {
 			const head = loadedHead.current;
-			const page = await refreshTimeline(head, (before) =>
-				api.timeline(
-					{
-						tab: effectiveTab,
-						...(workspaceFilter ? { workspace: workspaceFilter } : {}),
-						...(tagFilter ? { tag: tagFilter } : {}),
-						...(before ? { before } : {}),
-					},
-					ctx,
-				),
+			// Edits can remove a tag anywhere, including pages loaded during refresh.
+			const page = await refreshTimeline(
+				() => (tagFilter ? postsRef.current.at(-1) : head),
+				(before) =>
+					api.timeline(
+						{
+							tab: effectiveTab,
+							...(workspaceFilter ? { workspace: workspaceFilter } : {}),
+							...(tagFilter ? { tag: tagFilter } : {}),
+							...(before ? { before } : {}),
+						},
+						ctx,
+					),
 			);
+			const unavailable = new Set<string>();
+			if (tagFilter) return { page, unavailable, head };
 			const freshIds = new Set(page.posts.map((p) => p.id));
 			const check = new Set<string>();
 			for (const post of postsRef.current) {
@@ -155,7 +161,6 @@ export function HomeView({
 				if (post.repostedPost) check.add(post.repostedPost.id);
 			}
 			const ids = [...check];
-			const unavailable = new Set<string>();
 			for (let i = 0; i < ids.length; i += MAX_PAGE_LIMIT) {
 				const batch = ids.slice(i, i + MAX_PAGE_LIMIT);
 				for (const id of await api.unavailablePosts({ ids: batch }, ctx)) {
@@ -167,17 +172,15 @@ export function HomeView({
 		if (seq !== syncSeq.current || res.kind !== "done") return;
 		const current = postsRef.current;
 		const { page, unavailable, head } = res.value;
-		const { incoming, merged } = reconcileTimeline(
-			current,
-			page.posts,
-			unavailable,
-			head,
-		);
+		const { incoming, merged } = tagFilter
+			? reconcileTagTimeline(page.posts, head)
+			: reconcileTimeline(current, page.posts, unavailable, head);
+		if (tagFilter || !head || merged.length === 0)
+			setNextCursor(page.nextCursor);
 		if (!head || merged.length === 0) {
 			loadedHead.current = page.posts[0];
 			setPosts(page.posts);
 			setPendingNew([]);
-			setNextCursor(page.nextCursor);
 		} else if (incoming.length > 0 && isNearTop(viewRef.current)) {
 			loadedHead.current = page.posts[0];
 			setPosts(prependPosts(merged, incoming));
