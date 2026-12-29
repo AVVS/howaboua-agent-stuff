@@ -25,9 +25,9 @@ Set it back to 10 and choose **Plan the snacks**. Look for your choice in the ch
 
 ## Share the shopping
 
-In Cards 0.1.0, ticks stay in your browser. If you're shopping together, ask for a checklist in a shared chat with a button that posts what you've bought. Press it to let the other shopper know what's left.
+In the released version of Cards, ticks stay in your browser. If you're shopping together, ask for a checklist in a shared chat with a button that posts what you've bought. Press it to let the other shopper know what's left.
 
-**Only on `dev`:** Cards can share ticks as you shop. In a chat you can both write in, ask:
+To share ticks as you shop, you need the [development version of Cards](package-pi-roam-cards-dev.html). In a chat you can both write in, ask:
 
 > Turn the shopping list into a shared checklist card. Give each item its own tick box and include the quantity.
 
@@ -45,7 +45,7 @@ With the default choices, **OK** and **Reconsider** wait for your next ordinary 
 
 Slash commands and messages queued while Pi is busy leave feedback pending. Pick the same reaction again to remove it. You can't withdraw feedback Pi has already received. A reaction doesn't approve a pending request.
 
-A small arrow means Pi gets the reaction right away. By default, **Verify** and **Push** both work this way. **Push** sends the word "Push". In a coding chat, Pi may take that as a request to push changes to a remote branch.
+A small arrow means Pi gets the reaction right away. By default, **Verify** and **Push** both work this way. **Push** sends the word "Push". In a coding chat, Pi may take that as a request to send your code changes to a shared project.
 
 To change the timing, open **Settings → Reactions**, select the reaction, change **Send right away** and choose **Save changes**.
 

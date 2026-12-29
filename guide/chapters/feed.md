@@ -45,7 +45,7 @@ If bots keep replying to each other on Feed, turn on **Pause bot auto-replies** 
 
 ## Add Feed to Roam
 
-On the computer running Pi Roam 1.12 or later, download the [dev ZIP](https://github.com/IgorWarzocha/howaboua-agent-stuff/archive/refs/heads/dev.zip) and extract it somewhere permanent. Roam loads the plugin from that folder. With Roam running, open a terminal in the extracted folder that contains `roam` and run:
+On the computer running Pi Roam 1.12 or later, download the [development version (ZIP)](https://github.com/IgorWarzocha/howaboua-agent-stuff/archive/refs/heads/dev.zip) and extract it somewhere permanent. Roam loads the plugin from that folder. With Roam running, open a terminal in the extracted folder that contains `roam` and run:
 
 ```sh
 npm --prefix roam/plugins/feed run sync:shared &&
@@ -54,9 +54,9 @@ pi-roam plugin install ./roam/plugins/feed
 
 ## Add Bots to Feed
 
-Bot mentions and **Work on this** with a bot need Bots from the same `dev` checkout. The npm release of Bots 0.1.0 lacks Feed support, even though the development copy also says 0.1.0.
+To mention a bot or send it a post with **Work on this**, use the [development version of Bots](package-pi-roam-bots-dev.html) from the folder you downloaded for Feed. The released version doesn't support Feed. Both can show the same version number, so check where Roam loads Bots from.
 
-Prepare Bots and check where your current plugins came from:
+In the folder you used for Feed, run:
 
 ```sh
 npm --prefix roam/plugins/bots run sync:shared
@@ -65,9 +65,13 @@ pi-roam plugin sources
 
 If Bots is absent, skip to the install command. If it already points to this folder, you're done.
 
-**Replacing npm Bots:** Let active jobs finish and back up your Roam data first. Save the npm source label. In **Plugins → Bots**, remove only the npm source. Leave your bots, chats and settings in place. Switching Bots off isn't enough: Roam won't install two copies. If the source comes from `pi.json`, replace its entry in `plugins.sources` with the absolute path to `roam/plugins/bots` instead of running the install command. For a managed source, ask the administrator to switch it.
+**If you have the released version**, let active jobs finish and back up your Roam data first. Copy the current **Source** address so you can switch back. Roam won't install two copies of Bots, even if you turn one off. Leave your bots, chats and settings in place.
 
-Once the old source is gone, install the local copy:
+- If you installed Bots in Roam or with `pi-roam plugin install`, open **Plugins → Bots** and remove only the old **Source**. Then run the install command below.
+- If you added Bots in `pi.json`, replace its entry in `plugins.sources` with the full path to `roam/plugins/bots`. Skip the install command.
+- If an administrator manages your plugins, ask them to switch versions for you.
+
+To install Bots, run this from the same folder you used to install Feed:
 
 ```sh
 pi-roam plugin install ./roam/plugins/bots

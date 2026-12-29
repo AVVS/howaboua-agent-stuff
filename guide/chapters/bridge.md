@@ -32,7 +32,7 @@ The bridge groups direct follow-ups for 15 seconds. A tag selects the sender's o
 
 ## Host the Discord bot yourself
 
-Start with a fresh copy of [Agent Bridge](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/apps/agent-bridge) on a computer that stays online. You'll need Node.js 26.12.1 or newer. From the repository root, enable Discord only:
+On a computer that stays online, download the [development version (ZIP)](https://github.com/IgorWarzocha/howaboua-agent-stuff/archive/refs/heads/dev.zip) and extract it. [Agent Bridge](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/apps/agent-bridge) needs Node.js 26.12.1 or newer. Open a terminal in the extracted folder that contains `apps`. To enable Discord only, run:
 
 ```sh
 cd apps/agent-bridge

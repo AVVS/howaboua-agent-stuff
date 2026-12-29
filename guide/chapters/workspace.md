@@ -6,9 +6,9 @@ When Pi checks a folder of booking records, you want to see which months are mis
 
 These extensions work independently in the latest [Pi terminal](terminal.html). Run installation commands outside Pi, then start Pi again in the folder where you want to work.
 
-[Chill](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/pi/extensions/chill) is a private package. Its source is available, but you won't find it on npm or in the bundles. If you don't want to keep a local copy of the [repository](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev), skip to Suggestions.
+[Chill](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/pi/extensions/chill) is only available as a development version. Pi loads it from a folder on your computer. If you'd rather use released extensions, skip to Suggestions.
 
-For this checkout, use Git, Node.js 26.15.1 and [Bun](https://bun.sh/). Run these lines in a folder where you want to keep the source. If you already have a copy, open its top folder and skip the first two lines.
+You'll need Git, Node.js 26.15.1 and [Bun](https://bun.sh/). Run these lines in a folder where you want to keep Chill. If you already have a copy, open its top folder and skip the first two lines.
 
 ```sh
 git clone --branch dev https://github.com/IgorWarzocha/howaboua-agent-stuff.git

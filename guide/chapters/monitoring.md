@@ -54,7 +54,7 @@ A new commit or fresh feedback can wake Pi. Replies from the account signed in t
 
 In Roam, open **+ → Watch**. The pane needs **Manage watches** and session read access. With permission to send messages, you can pause, resume or cancel a watch.
 
-In GitHub Watch for Roam 0.1.0, **Refresh watches** shows Roam's latest results without contacting GitHub. **On `dev`**, the pane updates as results arrive.
+In the released version of GitHub Watch for Roam, **Refresh watches** shows Roam's latest results without contacting GitHub. In the [development version](package-pi-roam-github-watch-dev.html), the pane updates as results arrive.
 
 ![The pull request and its build have separate watches. The issue below them is paused.](images/panel-github-watch.webp)
 

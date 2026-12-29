@@ -16,17 +16,17 @@ Try a harmless request:
 
 Look for **Run this command?** in the conversation or Inbox. Read the whole command. Choose **Don't run it** to test the rule. The agent should report that nothing ran. Ask again and choose **Run it** to see the output.
 
-**On `dev`**, choose **Deny** for the first test and **Allow once** for the second. Avoid **Allow for session** and **Save as rule** for this test. Those choices can approve future calls too.
+With the [development version of Guardian](package-pi-roam-guardian-dev.html), choose **Deny** for the first test and **Allow once** for the second. Avoid **Allow for session** and **Save as rule** for this test. Those choices can approve future calls too.
 
-![Guardian on the dev branch offers several ways to approve a command. Guardian 0.1.0 on npm has just Run it and Don't run it.](images/panel-guardian.webp)
+![The development version offers several ways to approve a command. The released version has just Run it and Don't run it.](images/panel-guardian.webp)
 
-In a shared space, **any participant can answer**. In Guardian 0.1.0 each answer applies to one call. Only editors can change the rules. A project rule can't override a block inherited from above.
+In a shared space, **any participant can answer**. In the released version, each answer applies to one call. Only editors can change the rules. A project rule can't override a block inherited from above.
 
 ## Limit a tool
 
 To block an entire tool, add a rule, choose **A tool** under **Applies to** and copy its name from **Steps** into **Tool name**. Leave **Only when it matches** empty, choose **Block it** and save.
 
-**Only on `dev`:** To block individual actions such as **Browser: upload files**, you need both Guardian and Browser from `dev`.
+To block individual actions such as **Browser: upload files**, you need the development versions of both Guardian and [Browser](package-pi-roam-browser-dev.html).
 
 **Let a model check it** sends the call and recent messages to the checking model. By default that's the conversation's model. It can approve the call without asking you, so keep **Ask me** for decisions you want to make yourself.
 

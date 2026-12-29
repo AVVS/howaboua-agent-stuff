@@ -19,7 +19,7 @@
 	},
 	{
 		"title": "Ask",
-		"summary": "Answer a batch of questions in one terminal panel or in your Roam Inbox. The agent can also hand you a step only you can do, such as signing in.",
+		"summary": "Answer several questions at once. Pi can also pause while you take care of a step only you can do, such as signing in.",
 		"paths": ["pi/extensions/ask", "roam/plugins/ask"],
 		"chapter": "ask"
 	},
@@ -31,7 +31,7 @@
 	},
 	{
 		"title": "Reactions",
-		"summary": "Mark a reply for another look or ask the agent to verify a claim. Verify and Push send immediately by default. Other reactions wait for your next message.",
+		"summary": "Mark a reply for another look or ask Pi to verify a claim. Choose which reactions reach Pi immediately and which wait for your next message.",
 		"paths": ["pi/extensions/reactions", "roam/plugins/reactions"],
 		"chapter": "responses"
 	},
@@ -60,7 +60,7 @@
 	},
 	{
 		"title": "Agent Comms",
-		"summary": "Keep a long task going across fresh context windows with session notes and searchable history. Agents can discuss the work directly on a shared board.",
+		"summary": "Help Pi pick up a long task where it left off with saved notes and searchable chat history. Agents can discuss the work on a shared board.",
 		"paths": ["pi/extensions/agent-comms", "roam/plugins/agent-comms"],
 		"chapter": "teamwork"
 	},
@@ -108,7 +108,7 @@
 	},
 	{
 		"title": "Pulses",
-		"summary": "Send saved tasks to a separate worker from a live Pi terminal session. Run them on demand or on a schedule with a worker service such as Shepherdr.",
+		"summary": "Run saved tasks on demand or on a schedule. Keep Pi open in the terminal and use a service such as Shepherdr to run each task in a separate session.",
 		"paths": ["pi/extensions/pulses"],
 		"chapter": "routines"
 	},
@@ -120,7 +120,7 @@
 	},
 	{
 		"title": "ChatGPT Sites",
-		"summary": "Open a ChatGPT Site as a local Git project. Save a committed version, check who can see it, then publish.",
+		"summary": "Preview changes to a ChatGPT Site on your computer. Save a version, check who can see it, then publish.",
 		"paths": ["pi/extensions/chatgpt-sites", "roam/plugins/chatgpt-sites"],
 		"chapter": "sites"
 	},
@@ -138,13 +138,13 @@
 	},
 	{
 		"title": "Codex Provider",
-		"summary": "Run OpenAI models with Codex features such as Fast Mode and encrypted context compaction. Keep Pi's usual tools or add PCC separately.",
+		"summary": "Use OpenAI models in Pi. Check how much quota you have left, turn on Fast Mode or choose how Pi shortens long conversations.",
 		"paths": ["pi/extensions/codex-provider", "roam/plugins/codex-provider"],
 		"chapter": "models"
 	},
 	{
 		"title": "Pi Codex Conversion (PCC)",
-		"summary": "Give the agent Codex-style tools to patch files and combine several steps in one TypeScript cell. It works independently of the Codex Provider.",
+		"summary": "Let Pi combine several steps into one calculation, edit files and save scripts to use in another chat. You can keep your current model.",
 		"paths": [
 			"pi/extensions/codex-conversion",
 			"roam/plugins/codex-conversion"
@@ -153,12 +153,12 @@
 	},
 	{
 		"title": "Codex Wire",
-		"summary": "Extension authors can use this library to pass instructions to a model and coordinate context compaction. Pi users get it with the extensions that need it.",
+		"summary": "A library for extension authors who need to send instructions to a model or coordinate how Pi shortens long chats. Pi installs it automatically when needed.",
 		"paths": ["pi/extensions/codex-wire"]
 	},
 	{
 		"title": "Google Interactions (Beta)",
-		"summary": "Ask Gemini to inspect an original recording or video. Supported models can also take new instructions between turns while keeping the prompt cache.",
+		"summary": "Ask Gemini to watch a video or listen to a recording and tell you what happened. Use a Google AI Studio key or a Google AI Ultra subscription.",
 		"paths": [
 			"pi/extensions/google-interactions-provider-beta",
 			"roam/plugins/google-interactions-provider-beta"
@@ -178,7 +178,7 @@
 	},
 	{
 		"title": "Cache Hit Predictor",
-		"summary": "See how much of the conversation might still be cached when you switch models or reasoning levels. The estimate comes from your session history.",
+		"summary": "Estimate how much of a conversation the model can reuse when you switch models or change how long Pi thinks.",
 		"paths": ["pi/extensions/cache-hit-predictor"],
 		"chapter": "context"
 	},
@@ -202,7 +202,7 @@
 	},
 	{
 		"title": "Guardian",
-		"summary": "Decide which tool calls to block, approve yourself or send to a model for review. No rules apply until you add one.",
+		"summary": "Decide which actions to block, approve yourself or send to a model for review. No rules apply until you add one.",
 		"paths": ["pi/extensions/codex-guardian", "roam/plugins/guardian"],
 		"chapter": "safety"
 	},
@@ -244,7 +244,7 @@
 	},
 	{
 		"title": "Agent Comms Core",
-		"summary": "The library behind Board and Notes. Use it when building an integration that needs to read the same SQLite archives as Agent Comms.",
+		"summary": "A library for building tools that read the same boards and saved notes as Agent Comms.",
 		"paths": ["mcp/comms/core"]
 	},
 	{
@@ -278,7 +278,7 @@
 	},
 	{
 		"title": "Better Skills Tool",
-		"summary": "Keep a large skill library out of the opening prompt. The agent browses by category and reads individual skills or references as needed.",
+		"summary": "Let Pi browse skills by topic and read only the ones it needs, even if you have hundreds installed.",
 		"paths": [
 			"pi/extensions/better-skills-tool",
 			"roam/plugins/better-skills-tool"
@@ -327,7 +327,7 @@
 	},
 	{
 		"title": "Cursor: h-pi-stuff-stack",
-		"summary": "Give Cursor agents the rules for contributing to this repository, including how to change Pi tools and prepare releases. This plugin is unlisted.",
+		"summary": "Help Cursor agents contribute to Howaboua Agent Stuff, from changing Pi tools to preparing releases. Install it locally rather than through the marketplace.",
 		"paths": ["cursor/plugins/h-pi-stuff-stack"]
 	}
 ]

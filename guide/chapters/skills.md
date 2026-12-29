@@ -60,11 +60,11 @@ The tool doesn't supply the skills. In a trusted project, group your own skills 
 
 > List the editing skills available in this project. Read the signs skill and use it to review the library notice.
 
-**Only on `dev`:** To include skills from connected MCP servers in Roam's list, you need both Better Skills Tool and MCP Client from `dev`. Roam still asks before Pi reads a server skill.
+To include skills from connected MCP servers in Roam's list, you need the development versions of [Better Skills Tool](package-pi-roam-better-skills-tool-dev.html) and [MCP Client](package-pi-roam-mcp-dev.html). Roam still asks before Pi reads a server skill.
 
 ## Try the same review in Cursor
 
-Use [h-stack](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/cursor/plugins/h-stack) for Cursor. You don't need Pi. If local plugin imports are allowed, copy the whole `cursor/plugins/h-stack` directory from the repository to `~/.cursor/plugins/local/h-stack`, including its hidden files. Reload the window and look for **h-stack** in **Customize**. If it doesn't appear, check that you copied the files rather than linking to the original directory.
+Use [h-stack](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/cursor/plugins/h-stack) for Cursor. You don't need Pi. If local plugin imports are allowed, download the [development version (ZIP)](https://github.com/IgorWarzocha/howaboua-agent-stuff/archive/refs/heads/dev.zip) and extract it. Copy the whole `cursor/plugins/h-stack` folder to `~/.cursor/plugins/local/h-stack`, including its hidden files. Reload the window and look for **h-stack** in **Customize**. If it doesn't appear, check that you copied the files rather than linking to the original directory.
 
 Paste the sign with this request:
 
@@ -74,7 +74,7 @@ For a one-off review, stop there. Cursor's `/tune-comms` command saves writing p
 
 ## Read a skill without installing Pi
 
-With Node.js 22.19 or newer, [Better Skills](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/mcp/skills) can browse a trusted folder of skills. From the repository root:
+With Node.js 22.19 or newer, [Better Skills](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/mcp/skills) can browse a trusted folder of skills. If you skipped the Cursor example, [download the ZIP](https://github.com/IgorWarzocha/howaboua-agent-stuff/archive/refs/heads/dev.zip) and extract it first. Open a terminal in the extracted folder that contains `skills` and run:
 
 ```sh
 npm install -g @howaboua/better-skills

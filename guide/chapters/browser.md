@@ -30,7 +30,7 @@ The Browser pane opens beside the chat. Check that the tab says **Private**. If 
 
 An exclamation mark on the tab means Pi needs you. Sign in on the page rather than pasting a password into chat. Choose **Done, hand back** when you're ready. To finish the booking yourself, choose **Take control**. Clicking the page alone gives it back to Pi after two idle minutes. **Take control** lasts until you choose **Return control**.
 
-**Only on `dev`:** Browser also puts a handoff request in your Inbox. Open it to jump to the Browser pane.
+With the [development version of Browser](package-pi-roam-browser-dev.html), Pi also asks for your help in **Inbox**. Open the request to go straight to the Browser pane.
 
 If you can watch but can't take over, check permissions. Watching needs **Read** on both the session and machine. Control also needs **Send** on the session and **Use** on the machine. The agent needs **Work** on that machine.
 
@@ -44,7 +44,7 @@ Pi's instructions say to ask before making a purchase unless you've authorised i
 
 This covers all three browser profiles. Any participant can approve a request.
 
-**On `dev`**, Guardian calls those buttons **Allow once** and **Deny**. If both Guardian and Browser come from `dev`, you can also choose **Browser: personal profile** to ask only when Pi uses your browser.
+The [development version of Guardian](package-pi-roam-guardian-dev.html) calls those buttons **Allow once** and **Deny**. If you also use the development version of Browser, choose **Browser: personal profile** to ask only when Pi uses your browser.
 
 ## Use your browser from terminal Pi
 

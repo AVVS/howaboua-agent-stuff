@@ -49,7 +49,7 @@ Type `@`, select the guest and ask:
 
 Look for a reply under the guest's name. If Roam says it can't reach the guest, check the tunnel or routine and tag the guest again. Choose **×** beside its name below the message box to stop it reading along. It keeps its project access.
 
-**On `dev`**, click the guest's face and choose **Remove Dot** instead. You can also manage guests under **Settings → This Pi → Guests**.
+With the [development version of Guests](package-pi-roam-guests-dev.html), click the guest's face and choose **Remove Dot** instead. You can also manage guests under **Settings → This Pi → Guests**.
 
 ## Bring a Roam agent to Discord
 

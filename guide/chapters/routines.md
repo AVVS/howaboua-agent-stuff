@@ -34,9 +34,9 @@ Pi tries the script before saving it. This first check gives it a list of names 
 
 **Run now** is a real run. It can post a message and update the list of names under **Remembers**. If you see **Needs a fix**, expand the routine and check the latest error. If someone renamed the folder, give Pi the new location and ask it to update the existing routine.
 
-Routines 0.1.0 retries a failed run after five minutes and pauses after a second failure. **On `dev`**, the first failure alerts the agent. The routine keeps its normal schedule.
+The released version of Routines retries a failed run after five minutes and pauses after a second failure. The [development version](package-pi-roam-routines-dev.html) alerts the agent on the first failure and keeps the normal schedule.
 
-To check several chats at once, use **Everywhere** in the pane. **Only on `dev`:** Open **Routines** in the sidebar for the overview, shown above. Select a chat name there to jump back to the conversation.
+To check several chats at once, use **Everywhere** in the pane. In the development version, you can also open **Routines** in the sidebar for the overview shown above. Select a chat name there to jump back to the conversation.
 
 ## Decide when to involve Pi
 
@@ -50,7 +50,7 @@ Use **Pause** to stop checks temporarily. **Resume** skips missed runs. Once the
 
 ## Schedule a check in terminal Pi
 
-[Pulses](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/pi/extensions/pulses#run-from-a-checkout) is a separate, source-only extension. Follow its checkout instructions first. To run a check you need a worker service such as [Shepherdr](teamwork.html) with Herdr. Keep the main Pi terminal session open for the schedule to work.
+[Pulses](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/pi/extensions/pulses#run-from-a-checkout) is a separate extension for terminal Pi. Only the development version is available. Follow the installation steps in the Pulses guide first. To run a check you need a worker service such as [Shepherdr](teamwork.html) with Herdr. Keep the main Pi terminal session open for the schedule to work.
 
 Create `.pi/pulses/recordings.md` in the project containing `Recordings`:
 
