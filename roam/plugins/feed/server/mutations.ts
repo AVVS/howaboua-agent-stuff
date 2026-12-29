@@ -71,6 +71,7 @@ function resolveMentionActors(
 		list.push(actor);
 		byHandle.set(handle, list);
 	}
+
 	const resolved = new Map<string, Actor>();
 	const explicitlyResolvedHandles = new Set<string>();
 	for (const id of explicitActorIds ?? []) {
@@ -110,6 +111,18 @@ async function resolveAllMentionTargets(
 		const byId = new Map(known.map((actor) => [actor.id, actor]));
 		for (const id of explicitActorIds) {
 			const actor = byId.get(id);
+			// A stale pick must not redirect to a replacement actor or a reserved group.
+			if (
+				id.startsWith("session:") &&
+				(!actor || !handleSet.has(actor.handle.toLowerCase()))
+			) {
+				return resolveMentionActors(
+					known,
+					mentionHandles,
+					explicitActorIds,
+					handleSet,
+				).actors;
+			}
 			if (!actor) continue;
 			const h = actor.handle.toLowerCase();
 			if (handleSet.has(h)) explicitOverrideHandles.add(h);
@@ -213,7 +226,7 @@ export async function composePost(
 			: null);
 	const known =
 		mentionHandles.length > 0 || input.replyTo || input.quoteOf
-			? await allKnownActors(env, author.id, ctx)
+			? await allKnownActors(env, author.id, ctx, false, caller)
 			: [];
 	const mentionTargets = await resolveAllMentionTargets(
 		env,
@@ -386,6 +399,8 @@ export async function composePost(
 		env.waker.enqueue(env, wakeTargets, row, author, liveCtx);
 	}
 
+	if (meta.mayWakeAgents !== false)
+		await env.waker.mentions(env, mentionTargets, row, author, ctx);
 	const [post] = await hydratePosts(env, [row], author.id, readAccess, ctx);
 	return post!;
 }
@@ -434,7 +449,9 @@ export async function editPost(
 	const mentionHandles = extractMentions(text);
 	const tags = extractTags(text);
 	const known =
-		mentionHandles.length > 0 ? await allKnownActors(env, author.id, ctx) : [];
+		mentionHandles.length > 0
+			? await allKnownActors(env, author.id, ctx, false, caller)
+			: [];
 	// Preserve previously resolved actor IDs for handles untouched by this edit.
 	const overriddenHandles = new Set<string>();
 	for (const id of mentionedActorIds ?? []) {
@@ -502,6 +519,11 @@ export async function editPost(
 		(target) =>
 			!prevMentionActors.has(target.id) &&
 			!(
+				target.kind === "session" &&
+				prevMentionHandles.has(target.handle) &&
+				!mentionedActorIds?.includes(target.id)
+			) &&
+			!(
 				prevMentionActors.size === 0 &&
 				prevMentionHandles.has(target.handle.toLowerCase())
 			),
@@ -567,6 +589,7 @@ export async function editPost(
 		if (wakeTargets.length > 0 && liveCtx) {
 			env.waker.enqueue(env, wakeTargets, updated, author, liveCtx);
 		}
+		await env.waker.mentions(env, addedTargets, updated, author, ctx);
 	}
 
 	const [post] = await hydratePosts(env, [updated], author.id, access, ctx);
@@ -753,11 +776,12 @@ export async function toggleBookmark(
 
 export async function toggleFollow(
 	env: StoreEnv,
+	caller: FeedCaller,
 	follower: ActorIdentity,
 	target: string,
 	ctx: RoamContext,
 ) {
-	const actors = await allKnownActors(env, follower.id, ctx);
+	const actors = await allKnownActors(env, follower.id, ctx, false, caller);
 	const handle = target.startsWith("@")
 		? target.slice(1).toLowerCase()
 		: undefined;
