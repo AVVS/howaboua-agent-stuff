@@ -59,6 +59,6 @@ If a request cuts out, check for a result before repeating it. You may already h
 
 In terminal Pi and Roam Audiogen 0.1.0, look in `.pi/openai-codex-audio/` on the machine running the tool. Play the `.wav` and keep its matching `.dat` alongside it. [Audiogen](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/pi/extensions/codex-audiogen) needs the second file to continue the sound and uses the first to join the two clips.
 
-The development version of Roam Audiogen can save the clip in the session instead. Choose **Open audio** to listen or **Download WAV** for a copy. If you see **Continuation latents saved**, you can extend the clip in the session.
+**On `dev`**, Roam Audiogen saves the clip in the session instead. Choose **Open audio** to listen or **Download WAV** for a copy. If you see **Continuation latents saved**, you can extend the clip in the session.
 
 > Extend that woodland clip by five seconds. Let the breeze die away.

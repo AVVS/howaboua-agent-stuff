@@ -60,4 +60,6 @@ If you're still planning the class, try a series of shorter rounds instead:
 /grill Plan a beginner printmaking class with a materials budget of £5 per person.
 ```
 
-Pi updates the plan after each round. In terminal Pi and Ask for Roam 0.1.0, look in the project's `docs/` folder. The development version of Ask for Roam opens the plan beside chat instead when Markdown Documents is available.
+Pi updates the plan after each round. In terminal Pi and Ask for Roam 0.1.0, look in the project's `docs/` folder.
+
+**On `dev`**, Ask for Roam opens the plan beside chat when Markdown Documents is available. Otherwise, check `docs/`.

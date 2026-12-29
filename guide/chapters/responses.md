@@ -27,7 +27,7 @@ Set it back to 10 and choose **Plan the snacks**. Look for your choice in the ch
 
 In Cards 0.1.0, ticks stay in your browser. If you're shopping together, ask for a checklist in a shared chat with a button that posts what you've bought. Press it to let the other shopper know what's left.
 
-The development version of Cards also lets you share ticks as you shop. In a chat you can both write in, ask:
+**Only on `dev`:** Cards can share ticks as you shop. In a chat you can both write in, ask:
 
 > Turn the shopping list into a shared checklist card. Give each item its own tick box and include the quantity.
 

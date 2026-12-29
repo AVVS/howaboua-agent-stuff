@@ -10,6 +10,8 @@ In [Roam](roam.html), **check who shares the place before installing the plugin 
 
 Choose **Plugins → Add plugin** and install `npm:@howaboua/pi-roam-chatgpt-sites`. In **Settings**, connect **OpenAI Codex** or **Howaboua Codex** with your ChatGPT account. To open and save the files with the npm plugin, run the session on the computer running Roam, with Git installed there.
 
+**Only on `dev`:** You can work on another machine connected to Roam. Install Git on that machine instead.
+
 In the [terminal](terminal.html), use the latest Pi and Node.js 22.19 or newer:
 
 ```sh

@@ -44,8 +44,7 @@
 	{
 		"title": "Roam UI Tweaks",
 		"summary": "The Back arrow on the Plugins page takes you straight to the chat or page you came from.",
-		"paths": ["roam/plugins/ui-tweaks"],
-		"chapter": "roam"
+		"paths": ["roam/plugins/ui-tweaks"]
 	},
 	{
 		"title": "Chill",
@@ -155,8 +154,7 @@
 	{
 		"title": "Codex Wire",
 		"summary": "Extension authors can use this library to pass instructions to a model and coordinate context compaction. Pi users get it with the extensions that need it.",
-		"paths": ["pi/extensions/codex-wire"],
-		"chapter": "models"
+		"paths": ["pi/extensions/codex-wire"]
 	},
 	{
 		"title": "Google Interactions (Beta)",
@@ -176,8 +174,7 @@
 	{
 		"title": "GPT Switcher",
 		"summary": "Switch between GPT models with a short name and set a preferred reasoning level for each one.",
-		"paths": ["pi/extensions/gpt-switcher"],
-		"chapter": "context"
+		"paths": ["pi/extensions/gpt-switcher"]
 	},
 	{
 		"title": "Cache Hit Predictor",
@@ -248,20 +245,18 @@
 	{
 		"title": "Agent Comms Core",
 		"summary": "The library behind Board and Notes. Use it when building an integration that needs to read the same SQLite archives as Agent Comms.",
-		"paths": ["mcp/comms/core"],
-		"chapter": "mcp"
+		"paths": ["mcp/comms/core"]
 	},
 	{
 		"title": "Herdr MCP",
 		"summary": "Let an assistant outside Pi send a job to an agent in a Herdr terminal and collect its reply. The standalone server works without Agent Bridge and grants terminal access.",
-		"paths": ["mcp/herdr"],
-		"chapter": "mcp"
+		"paths": ["mcp/herdr"]
 	},
 	{
 		"title": "Better Skills Server",
 		"summary": "Browse local skills over MCP or from the command line without running Pi. You can read a single reference without loading the rest of the skill.",
 		"paths": ["mcp/skills"],
-		"chapter": "mcp"
+		"chapter": "skills"
 	},
 	{
 		"title": "Agent Bridge",
@@ -293,8 +288,7 @@
 	{
 		"title": "Nested AGENTS.md",
 		"summary": "Give the agent a folder's own instructions when it starts working there. If you change the instructions, it gets the new version too.",
-		"paths": ["pi/extensions/subdir-agents", "roam/plugins/subdir-agents"],
-		"chapter": "skills"
+		"paths": ["pi/extensions/subdir-agents", "roam/plugins/subdir-agents"]
 	},
 	{
 		"title": "Chrome CDP Skill",
@@ -323,8 +317,7 @@
 	{
 		"title": "Omarchy Help",
 		"summary": "Troubleshoot an Omarchy Quattro desktop through your own settings while leaving the installed system files alone.",
-		"paths": ["skills/omarchy-help"],
-		"chapter": "skills"
+		"paths": ["skills/omarchy-help"]
 	},
 	{
 		"title": "Cursor: h-stack",
@@ -335,7 +328,6 @@
 	{
 		"title": "Cursor: h-pi-stuff-stack",
 		"summary": "Give Cursor agents the rules for contributing to this repository, including how to change Pi tools and prepare releases. This plugin is unlisted.",
-		"paths": ["cursor/plugins/h-pi-stuff-stack"],
-		"chapter": "skills"
+		"paths": ["cursor/plugins/h-pi-stuff-stack"]
 	}
 ]

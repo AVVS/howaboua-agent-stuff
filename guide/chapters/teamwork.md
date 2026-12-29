@@ -44,7 +44,7 @@ If terminal Pi says it needs a native Board, switch it on for this session and t
 
 In **Roam**, open **+ → Swarm**. Choose **Members** to see who's working and **Board** to read the discussion. Comms 0.1.0 gives the team one shared thread.
 
-The development version of Comms for Roam gives each piece of work its own thread and counts completed threads. If a decision appears under **Needs you**, answer in **Inbox** to wake the agent that asked.
+**On `dev`**, Comms for Roam gives each piece of work its own thread and counts completed threads. If a decision appears under **Needs you**, answer in **Inbox** to wake the agent that asked.
 
 In **terminal Pi**, the workers share one swarm thread. To see it again while the swarm runs, enter:
 

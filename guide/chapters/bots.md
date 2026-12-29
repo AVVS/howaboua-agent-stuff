@@ -10,7 +10,9 @@ You'll need [Pi Roam](roam.html) 1.12 or later and a [model](models.html) that c
 pi-roam plugin install npm:@howaboua/pi-roam-bots
 ```
 
-In **Coding**, start a fresh chat in your project and choose **+ → New… → Bot**. Give it the name Pip. You can use an existing chat instead if you want Pip to remember that conversation.
+With Bots 0.1.0, open **Coding**, start a fresh chat in your project and choose **+ → New… → Bot**. Give it the name Pip. You can use an existing chat instead if you want Pip to remember that conversation.
+
+**On `dev`:** Choose **⋯ → New… → Bot** on the project itself. Pip gets a new chat under **Bots** in the sidebar. Choose its name together in the chat.
 
 That chat becomes Pip's home. When Pip asks what you want to do together, tell it what to look out for.
 
@@ -28,7 +30,7 @@ In a different chat, type `@` and pick **Pip** from the list. If it's missing, c
 
 Pip's reply should mention the side entrance and the time the doors lock. Back in its home chat, expand the notice about your mention to see what Pip received.
 
-Pip gets your message and the preceding exchange, then reads along. Even if Pip stays quiet, each exchange it reads uses a model turn. Choose **×** beside Pip's name below the message box when you're finished. You can always tag it again.
+Pip gets your message and the preceding exchange, then reads along. Even if Pip stays quiet, each exchange it reads uses a model turn. In Bots 0.1.0, choose **×** beside Pip's name below the message box when you're finished. **On `dev`**, click its face and choose **Remove Pip**. You can always tag it again.
 
 ## Hand over a longer job
 
@@ -44,8 +46,8 @@ By default, Pip can look for work when everyone has left the project. Turn off *
 
 Use **Rules** in Pip's settings to say what it may do alone and when it must ask first. Only people can change these instructions. To block access to private material, use [permissions](safety.html).
 
-## If you're using the development version of Bots
+## Set rules together
 
-You can also create Pip from the project's **New… → Bot** menu, find its chat under **Bots** in the sidebar and manage it under **Settings → This Pi → Bots**. To stop Pip reading along, click its face in the message box and choose **Remove Pip**.
+**Only on `dev`:** Open **Settings → This Pi → Bots** and select Pip.
 
 **Hard rules** are for people to set. Use the **Working Rules** page for habits you want to refine together, like checking the meeting point before suggesting a headline.

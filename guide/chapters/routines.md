@@ -34,7 +34,9 @@ Pi tries the script before saving it. This first check gives it a list of names 
 
 **Run now** is a real run. It can post a message and update the list of names under **Remembers**. If you see **Needs a fix**, expand the routine and check the latest error. If someone renamed the folder, give Pi the new location and ask it to update the existing routine.
 
-To check several chats at once, use **Everywhere** in the pane. The development version of Routines also has a sidebar overview, shown above. Select a chat name there to jump back to the conversation.
+Routines 0.1.0 retries a failed run after five minutes and pauses after a second failure. **On `dev`**, the first failure alerts the agent. The routine keeps its normal schedule.
+
+To check several chats at once, use **Everywhere** in the pane. **Only on `dev`:** Open **Routines** in the sidebar for the overview, shown above. Select a chat name there to jump back to the conversation.
 
 ## Decide when to involve Pi
 
@@ -42,6 +44,23 @@ The filename check runs without using a model turn. A weekly editorial report ta
 
 > Set up a Friday roundup. Every Friday at 16:00 Europe/London, compare this week's recording filenames in the Recordings folder with the episode plan in our project notes. Tell me which interviews still seem to be missing. Flag any guesses.
 
-This costs a model turn each Friday and needs access to the [project notes](vault.html). If you leave out the time zone, the server's time zone applies.
+This costs a model turn each Friday and needs access to your project notes. If you leave out the time zone, the server's time zone applies.
 
 Use **Pause** to stop checks temporarily. **Resume** skips missed runs. Once the series ends, choose **Delete** to remove the routine and its memory. The recordings stay in the folder.
+
+## Schedule a check in terminal Pi
+
+[Pulses](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/pi/extensions/pulses#run-from-a-checkout) is a separate, source-only extension. Follow its checkout instructions first. To run a check you need a worker service such as [Shepherdr](teamwork.html) with Herdr. Keep the main Pi terminal session open for the schedule to work.
+
+Create `.pi/pulses/recordings.md` in the project containing `Recordings`:
+
+```markdown
+---
+schedule: every 30m
+---
+
+List the .wav and .mp3 filenames in Recordings without opening the files.
+Report the names added since your last check. On the first run, report the count only.
+```
+
+In the main Pi session, enter `/pulses recordings` to start a worker now. Check its count, then add a test recording and wait for the next scheduled check. To stop scheduling without deleting the task, add `enabled: false` beneath `schedule: every 30m` inside the two lines of dashes.

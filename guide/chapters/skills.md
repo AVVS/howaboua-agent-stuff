@@ -40,6 +40,28 @@ For just one of those jobs, install the corresponding package with `pi install`,
 
 Choose `@howaboua/pi-stuff` if you also want the general-purpose extensions. `@howaboua/pi-extensions` alone doesn't include the skills bundle. [Omarchy workstation help](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/skills/omarchy-help) is a separate install.
 
+## Let Pi find a skill by topic
+
+If you have just a few skills, Pi's usual list is enough. With [Better Skills Tool](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/pi/extensions/better-skills-tool), Pi sees the categories first. It can look inside one category and read just the skill or reference it needs.
+
+In terminal Pi, the Extensions and Stuff bundles already include the tool. Otherwise, install it and restart Pi:
+
+```sh
+pi install npm:@howaboua/pi-better-skills-tool
+```
+
+In [Roam](roam.html), the owner can install [Better Skills Tool for Roam](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/roam/plugins/better-skills-tool):
+
+```sh
+pi-roam plugin install npm:@howaboua/pi-roam-better-skills-tool
+```
+
+The tool doesn't supply the skills. In a trusted project, group your own skills under `.pi/skills/<topic>/<skill>/SKILL.md`. For example, with `.pi/skills/editing/signs/SKILL.md` in place, try:
+
+> List the editing skills available in this project. Read the signs skill and use it to review the library notice.
+
+**Only on `dev`:** To include skills from connected MCP servers in Roam's list, you need both Better Skills Tool and MCP Client from `dev`. Roam still asks before Pi reads a server skill.
+
 ## Try the same review in Cursor
 
 Use [h-stack](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/cursor/plugins/h-stack) for Cursor. You don't need Pi. If local plugin imports are allowed, copy the whole `cursor/plugins/h-stack` directory from the repository to `~/.cursor/plugins/local/h-stack`, including its hidden files. Reload the window and look for **h-stack** in **Customize**. If it doesn't appear, check that you copied the files rather than linking to the original directory.

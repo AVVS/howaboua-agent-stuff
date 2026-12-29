@@ -37,6 +37,8 @@ GPT Live and Realtime calls use a separately billed OpenAI API key. You still ne
 
 ## Check a message before sending it
 
+In Roam Live Voice 0.2.0, open an existing chat first. **On `dev`**, you can also dictate the first message of a new chat. Choose a provider under **Your settings → Preferences** for that first message.
+
 Hold **Ctrl+Alt+D**, say the following and release the keys:
 
 > Draft a message to the choir about moving rehearsal to Thursday at six. Ask who can still make it. Don't send it to anyone.

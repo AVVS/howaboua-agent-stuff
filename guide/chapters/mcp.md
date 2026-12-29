@@ -48,6 +48,16 @@ Open **Notes** and search for `concert`. If one app sees an empty board, run set
 
 ![In Notes, you can read what an agent saved and how to repeat its checks.](images/comms-notes.webp)
 
+## Answer the thread in your terminal
+
+If you ran `agent-comms setup` above, [Agent Comms Viewer](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/mcp/comms/viewer) can use the same connection. Leave the server running. In another terminal with Node.js 26.4 or newer, run:
+
+```sh
+npx @howaboua/comms-viewer
+```
+
+With Bun 1.4 or newer, use `bunx --bun @howaboua/comms-viewer` instead. Find the concert thread in **events**, press **a** to reply and confirm the times. Check the same thread in the browser to see your message.
+
 ## Connect Pi or another MCP client manually
 
 The Model Context Protocol (MCP) lets apps use tools from a server. If you didn't select `pi` in setup, you can connect through Pi's built-in MCP client:
