@@ -14,6 +14,8 @@ Roam treats the repository as one source. A branch or commit selects a revision,
 
 ## What we’d like
 
+This request is for directory selection only. Keep install scripts disabled. The publisher is responsible for including any generated files in the selected directory.
+
 Let the installer select a directory within a repository. Treat the repository and directory together as the source identity. Updating one plugin shouldn’t change the other.
 
 Keep the existing safety checks inside the selected tree. Reject paths that escape the checkout and links in the path to the directory. An unrelated link elsewhere in the repository shouldn’t prevent installation.
@@ -24,6 +26,6 @@ Roam’s `plugin-sources/staging.js` delegates Git staging to Chord’s `node/pl
 
 ## What we do meanwhile
 
-Install a published plugin from npm. For development, clone the repository and follow the individual plugin’s setup steps in the guide. Keep that checkout in place.
+The plugin guide shows npm workspaces in layout E. We publish each plugin as its own npm package so Roam can update them independently. The missing case is trying one plugin at a Git revision before it’s published.
 
-Directory selection alone wouldn’t prepare our development sources. In the checkout we tested, 25 of 27 plugins needed generated shared files. Roam disables install scripts. An installable Git directory would need to include those files already.
+In the checkout we tested, 25 of 27 plugins needed generated shared files. Until we ship those files in Git, clone the repository and follow the individual plugin’s setup steps in the guide. Keep that checkout in place.
