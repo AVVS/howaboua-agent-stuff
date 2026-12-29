@@ -277,6 +277,7 @@ async function normalizeMessage(
 			replyToMessageId: message.id,
 			reply: replies?.reply ?? discordReply(message),
 			body: prepared.body,
+			...(!message.guild && actor === "owner" ? { ownerDmText: content } : {}),
 			receivedAt: message.createdAt.toISOString(),
 			context: context?.lines ?? [],
 			attachments: prepared.attachments,

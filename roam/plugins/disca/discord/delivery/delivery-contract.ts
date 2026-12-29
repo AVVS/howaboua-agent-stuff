@@ -31,7 +31,10 @@ type DiscordPollInput = NonNullable<DiscordToolInput["poll"]>;
 // Delivery receives resolved Discord IDs instead of tool destinations and message handles.
 type Loose<T> = { [K in keyof T]: T[K] | undefined };
 export type DiscordDeliveryRequest = Loose<
-	Omit<DiscordToolInput, "channel" | "replyTo" | "files" | "reaction">
+	Omit<
+		DiscordToolInput,
+		"channel" | "ownerRequest" | "replyTo" | "files" | "reaction"
+	>
 > & {
 	channelId: string;
 	replyToMessageId?: string | undefined;

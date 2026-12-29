@@ -130,16 +130,22 @@ export function bindResidentTools(options: Options) {
 		if (!transport || !options.accepting())
 			throw new Error("Discord is not connected.");
 		const { turns } = transport.inbox;
-		if (
-			!options.foreground() ||
-			turns.active()?.requestId !== requestId ||
-			turns.final(requestId)
-		) {
-			throw new Error(
-				"Only the originating Discord turn can authorize this send.",
-			);
-		}
-		return transport.output.sendFromTool(input, taskId, signal);
+		const checkOrigin = () => {
+			if (
+				options.workshop() ||
+				!options.accepting() ||
+				options.transport() !== transport ||
+				!options.foreground() ||
+				turns.active()?.requestId !== requestId ||
+				turns.final(requestId)
+			) {
+				throw new Error(
+					"Only the originating Discord turn can authorize this send.",
+				);
+			}
+		};
+		checkOrigin();
+		return transport.output.sendFromTool(input, taskId, signal, checkOrigin);
 	});
 	const reporter = options.opsReport;
 	const report =

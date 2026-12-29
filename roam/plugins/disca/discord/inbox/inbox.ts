@@ -453,6 +453,7 @@ export class DiscordInbox {
 	): boolean {
 		const revise = (turn: DiscordInboundTurn) => {
 			if (turn.sourceMessageId === messageId) {
+				delete turn.ownerDmText;
 				turn.body = body;
 				turn.attachments = attachments;
 				if (siblingName && turn.actor === "sibling")
@@ -613,6 +614,7 @@ export class DiscordInbox {
 			...turn,
 			context: turn.context.filter((item) => item.kind === "reply"),
 		};
+		delete transcript.ownerDmText;
 		if (turn.actor === "sibling") {
 			transcript.handles = {
 				...transcript.handles,

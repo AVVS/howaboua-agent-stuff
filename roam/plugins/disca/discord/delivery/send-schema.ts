@@ -44,10 +44,11 @@ const button = obj({
 });
 
 const discordToolSchema = obj({
+	ownerRequest: opt(str()),
 	channel: opt(
 		described(
 			str(),
-			"current (default), #name, channel ID, dm or dm:<user-id>. Stay in the current channel from a DM",
+			"current (default), #name, channel ID, dm or dm:<user-id>",
 		),
 	),
 	replyTo: opt(described(str(), "mN message handle")),
@@ -96,6 +97,7 @@ const discordToolSchema = obj({
 /** Compact standing parameter shape; `{}` returns the full rich-attachment guide. */
 export const discordSendParameters = obj({
 	channel: opt(str()),
+	ownerRequest: opt(str()),
 	replyTo: opt(str()),
 	message: opt(str()),
 	reaction: opt(obj({ to: str(), emoji: str() })),
@@ -110,6 +112,7 @@ export const discordSendParameters = obj({
 
 export const DISCORD_SEND_USAGE = [
 	"discord_send(args) — rich Discord post, reaction, or DM.",
+	"Only for a verified owner DM explicitly asking for a server post: { ownerRequest: 'mN' (their current request), channel: '#name' or ID they specified, message: plain text up to 2000 characters }. One post, no mentions or extras.",
 	"Common: { channel?: 'current'|'#name'|id|'dm'|'dm:<id>', replyTo?: 'mN', message?: string, reaction?: { to: 'mN', emoji: '👍'|':name:' } }",
 	"Rich: { title?: string, card?: boolean, spec?: '<json-render JSON>', files?: [{ path, description?, spoiler? }] (<=10) }",
 	"Controls: { buttons?: [{ label, prompt?, style?: 'primary'|'secondary'|'success'|'danger', url?, modal?: { title, label, prompt?, placeholder?, required? } }] (<=5), select?: { placeholder, options: [{ label, prompt?, description? }] (1..25), minValues?, maxValues? }, poll?: { question, answers: string[] (2..10), durationHours? (1..768), allowMultiselect? } }",
@@ -138,6 +141,9 @@ export function parseDiscordToolInput(
 	raw: Static<typeof discordSendParameters>,
 ): DiscordToolInput {
 	const out: DiscordToolInput = {
+		...(raw.ownerRequest !== undefined
+			? { ownerRequest: raw.ownerRequest }
+			: {}),
 		...(raw.channel !== undefined ? { channel: raw.channel } : {}),
 		...(raw.replyTo !== undefined ? { replyTo: raw.replyTo } : {}),
 		...(raw.message !== undefined ? { message: raw.message } : {}),

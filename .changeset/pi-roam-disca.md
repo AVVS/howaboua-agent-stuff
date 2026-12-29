@@ -4,6 +4,8 @@
 
 **FEATURES**
 
+- In a DM, the verified owner can ask Disca to post a plain message to a specific allowed server channel or public thread without a second confirmation.
+
 - With Feed installed, Disca can respond to mentions, replies and quotes.
 
 - Call Disca with Live Voice.

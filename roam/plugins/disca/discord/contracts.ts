@@ -72,6 +72,8 @@ export interface DiscordInboundTurn {
 	sourceMessageId: string;
 	replyToMessageId: string;
 	body: string;
+	/** Owner's own DM text before previews, humanized mentions or file notices. */
+	ownerDmText?: string;
 	interactionPrompt?: string;
 	receivedAt: string;
 	context: DiscordContextLine[];
