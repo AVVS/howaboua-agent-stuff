@@ -140,6 +140,7 @@ function VaultPaneInner({
 				}
 			} catch (err) {
 				if (!cancelled) {
+					setOverview(null);
 					setError(err instanceof Error ? err.message : "Could not load slice");
 				}
 			}
@@ -378,6 +379,7 @@ function VaultPaneInner({
 
 					<div className={styles["sideNoteBody"]} ref={noteBodyRef}>
 						<MarkdownView
+							revision={revision}
 							content={activeNote.content}
 							onOpenLink={(raw, id, subpath, fromId) => {
 								if (!raw && subpath) {

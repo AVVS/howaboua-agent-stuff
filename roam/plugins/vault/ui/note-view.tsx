@@ -1,5 +1,9 @@
 // Roam-native note view: native collaborative DocumentView (Comment, Edit, Done) + non-destructive wikilink overlay + Knowledge Inspector.
-import type { ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	isChordError,
+	type ThingId,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
 import { DocumentView } from "@earendil-works/pi-roam/v1/markdown-documents";
 import {
 	DockToRightIcon,
@@ -71,6 +75,14 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 				setLoading(false);
 			} catch (err) {
 				if (cancelled) return;
+				// A deleted or no longer readable note must not leave its links behind.
+				// Keep the native editor mounted on transient connection errors.
+				if (
+					isChordError(err, "invalid") ||
+					isChordError(err, "forbidden") ||
+					isChordError(err, "gone")
+				)
+					setNote(null);
 				setError(err instanceof Error ? err.message : "Note not found");
 				setLoading(false);
 			}
@@ -282,16 +294,18 @@ export function NoteView({ noteId }: { readonly noteId: string }) {
 		return source.length - body.replace(/^(?:[ \t]*\n)+/, "").length;
 	}, [note]);
 
+	const workspaceId = note?.workspaceId;
+	const thingId = note?.thingId;
 	const docTarget = useMemo(
 		() =>
-			note?.workspaceId && note?.thingId
+			workspaceId && thingId
 				? {
 						kind: "thing" as const,
-						workspace: note.workspaceId as WorkspaceId,
-						thing: note.thingId as ThingId,
+						workspace: workspaceId as WorkspaceId,
+						thing: thingId as ThingId,
 					}
 				: null,
-		[note],
+		[thingId, workspaceId],
 	);
 
 	if (loading && !note) {
