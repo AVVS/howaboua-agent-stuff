@@ -44,10 +44,18 @@ export class DiscordReplyHistory {
 	): DiscordContextLine[] {
 		const parent =
 			turn.reply && "parentId" in turn.reply ? turn.reply.parentId : undefined;
-		const context = turn.context.filter((item) => {
+		const context = turn.context.filter((item, index) => {
 			const handle = routes.messageHandlesById.get(item.messageId);
 			if (!handle || item.kind !== "reply") return true;
 			const direct = item.messageId === parent;
+			// Older shared-gateway payloads have only adjacent quotes, no reply edges.
+			// Keep that association; their 1,000-character previews are not full copies.
+			const child = turn.context[index + 1]?.reply;
+			if (
+				!direct &&
+				!(child && "parentId" in child && child.parentId === item.messageId)
+			)
+				return true;
 			const previous = this.copies.get(handle);
 			if (
 				previous &&
