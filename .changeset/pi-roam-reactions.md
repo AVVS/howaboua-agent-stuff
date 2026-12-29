@@ -2,6 +2,10 @@
 "@howaboua/pi-roam-reactions": patch
 ---
 
+**FEATURES**
+
+- In **Preferences → Reactions**, reorder or hide reactions and choose your own keyboard shortcuts. Your choices follow you across chats with the same reactions.
+
 **CHANGES**
 
 - An agent’s single-emoji answer now appears on the corner of the message it answers. It no longer has a separate timestamp or reply actions.
