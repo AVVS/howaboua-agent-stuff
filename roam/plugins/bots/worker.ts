@@ -56,7 +56,7 @@ import { folderUse } from "./bot/folder.ts";
 import { jobsTool, keepsGoing } from "./bot/jobs.ts";
 import { quietTurns } from "./bot/quiet.ts";
 import { resting } from "./bot/rest.ts";
-import { skillsSection } from "./bot/skills.ts";
+import { skillsSection } from "./shared/roam-resident/skills.ts";
 import { botTools, directBotTools, suggestTool } from "./bot/tools.ts";
 import { startTurn, tell } from "./bot/turn.ts";
 import { listen } from "./chat/listen.ts";

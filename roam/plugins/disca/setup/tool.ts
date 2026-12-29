@@ -1,5 +1,3 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
 import {
 	agentTool,
 	arr,
@@ -34,33 +32,12 @@ import {
 } from "../contract.ts";
 import { CHANNEL_POLICIES } from "../discord/config.ts";
 import { defaults } from "../defaults.ts";
-import { GUIDE, STARTER } from "../shared/starter.ts";
+import { GUIDE } from "../shared/starter.ts";
 import { discordRequest } from "../turns/origin.ts";
 import { missing, problems } from "./check.ts";
 
 export const SETUP = agentTool(DiscaKind.name, "setup");
 const Id = str({ max: 20 });
-
-/** Adds missing starter skills to the working folder; existing skills stay untouched. */
-async function addStarterSkills(home: string, name: string) {
-	const added: string[] = [];
-	const kept: string[] = [];
-	for (const [path, text] of Object.entries(STARTER)) {
-		if (!path.startsWith(".pi/skills/")) continue;
-		const target = join(home, path);
-		await mkdir(dirname(target), { recursive: true });
-		try {
-			await writeFile(target, text.replaceAll("{{name}}", name), {
-				flag: "wx",
-			});
-			added.push(path);
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-			kept.push(path);
-		}
-	}
-	return { added, kept };
-}
 
 type Here = {
 	objects: SessionObjects | undefined;
@@ -71,7 +48,6 @@ type Here = {
 	hardRules: string | undefined;
 	pages: DiscaPages | undefined;
 	session: SessionId;
-	folder(): Promise<string | undefined>;
 	status(): ConnectionStatus | null;
 };
 
@@ -263,12 +239,9 @@ export const setupTool = (here: () => Here): HarnessTool =>
 					const ref = await getThingWith(DiscaKind, thing, "use", ctx);
 					return ref.ensurePages({ session: now.session, name }, ctx);
 				}, context);
-				const home = await now.folder();
-				const skills = home ? await addStarterSkills(home, name) : undefined;
 				return answer(
 					JSON.stringify({
 						pages,
-						...(skills ? { skills } : {}),
 						next: "Edit your Identity and Working Rules Pages with pi__markdown_documents__document__edit/write. Your owner sets Hard Rules during connect or in Settings.",
 					}),
 				);

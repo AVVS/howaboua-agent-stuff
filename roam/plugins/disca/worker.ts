@@ -58,6 +58,7 @@ import { serveSession } from "./session-remote.ts";
 import { SETUP, setupTool } from "./setup/tool.ts";
 import { GuardianActionClassifiers } from "./shared/roam-guardian-policy/policy.ts";
 import { MemoryOwners } from "./shared/roam-resident/memory.ts";
+import { skillsSection } from "./shared/roam-resident/skills.ts";
 import { BotPresent, RestOwners } from "./shared/roam-resident/resident.ts";
 import { VoicePersonas } from "./shared/roam-voice/personas.ts";
 import { PccToolPresentation } from "./shared/roam-pcc/tool-presentation.ts";
@@ -382,7 +383,6 @@ export default defineFacet((host, self) => {
 			hardRules: use?.hardRules.value,
 			pages: use?.pages.value,
 			status: status.current,
-			folder: async () => workingFolder(),
 		};
 	});
 	thingHarness(self, DiscaKind, (things, given) => {
@@ -420,6 +420,10 @@ export default defineFacet((host, self) => {
 			],
 			prompt: [
 				...sections,
+				skillsSection(
+					() => (checkBotPresent() ? undefined : sessionId),
+					"disca_skills",
+				),
 				...(agent
 					? [
 							{

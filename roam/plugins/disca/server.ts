@@ -51,6 +51,7 @@ import {
 	lookAround,
 } from "./setup/bot-account.ts";
 import { problems } from "./setup/check.ts";
+import { ensureDiscaSkills } from "./setup/skills.ts";
 import { readBotEnv } from "./setup/env.ts";
 import {
 	applyTune,
@@ -510,6 +511,7 @@ export default defineFacet((host, self) => {
 						by,
 						ctx,
 					);
+					await ensureDiscaSkills(things, session, by, ctx);
 					await stored.update((draft) => ({ ...draft, pages: next }), ctx);
 					return next;
 				},

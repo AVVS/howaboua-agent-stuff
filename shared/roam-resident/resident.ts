@@ -2,6 +2,9 @@
 import { contribute, plugin } from "@earendil-works/pi-roam/v1";
 import type { EntryRecord } from "@earendil-works/pi-roam/v1/worker";
 
+/** A resident's own skills are Markdown documents in its chat. */
+export const SKILL_PREFIX = "Skill: ";
+
 export type ChatAgent = {
 	/** What people call it. Saying it calls the agent, as @Pi does. */
 	readonly name: string;

@@ -112,11 +112,6 @@ export const hardRules = (
 export const workingRulesSection = (text: string) =>
 	`Working rules (operating habits you and people can refine; Hard Rules always take precedence):\n\n${text}`;
 
-export const skillsOf = (
-	skills: readonly { id: string; name: string; when: string }[],
-) =>
-	`Your own skills, documents in this chat. One fits→read it before you start:\n${skills.map(({ id, name, when }) => `- ${name} (${id}): ${when}`).join("\n")}`;
-
 export const JOBS =
 	"What you've taken on. Working→you get turn after turn until you say otherwise. Sleeping→until a time. Waiting→a person has to answer, asks them in their Inbox. Done, failed→over";
 export const JOB_ACTION =

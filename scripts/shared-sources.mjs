@@ -308,8 +308,27 @@ const imageReaderOnlyWorkspaces = new Set([
 
 const residentFilesByWorkspace = new Map([
 	["roam/plugins/agent-comms", new Set(["memory.ts"])],
-	["roam/plugins/disca", new Set(["resident.ts", "memory.ts"])],
-	["roam/plugins/bots", new Set(["resident.ts"])],
+	[
+		"roam/plugins/disca",
+		new Set([
+			"resident.ts",
+			"memory.ts",
+			"skills.ts",
+			"profile.ts",
+			"pages.ts",
+			"page-contract.ts",
+		]),
+	],
+	[
+		"roam/plugins/bots",
+		new Set([
+			"resident.ts",
+			"skills.ts",
+			"profile.ts",
+			"pages.ts",
+			"page-contract.ts",
+		]),
+	],
 	["roam/plugins/guests", new Set(["resident.ts"])],
 ]);
 
