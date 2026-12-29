@@ -120,7 +120,6 @@ export async function openCodexSSE<TApi extends Api>(
 			if (response) {
 				const retryAfter = codexRetryAfterDeadline(
 					response.headers.get("retry-after"),
-					response.headers.get("retry-after-ms"),
 				);
 				if (response.ok) {
 					timeout?.clear();

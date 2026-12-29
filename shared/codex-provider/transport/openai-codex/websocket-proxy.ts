@@ -77,7 +77,6 @@ export async function createWebSocket(
 			const status = response.statusCode ?? 0;
 			const retryAfter = codexRetryAfterDeadline(
 				firstHeaderValue(response.headers["retry-after"]),
-				firstHeaderValue(response.headers["retry-after-ms"]),
 			);
 			const normalizedHeaders = normalizeNodeHeaders(response.headers);
 			const chunks: Buffer[] = [];

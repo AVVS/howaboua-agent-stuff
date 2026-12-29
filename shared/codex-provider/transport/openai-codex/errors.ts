@@ -81,13 +81,7 @@ function headerValue(value: string | null | undefined): string | undefined {
 
 export function codexRetryAfterDeadline(
 	header: string | null | undefined,
-	headerMs?: string | null,
 ): number | undefined {
-	const valueMs = headerValue(headerMs);
-	if (valueMs && /^\d+(?:\.\d+)?$/.test(valueMs)) {
-		const deadline = performance.now() + Number(valueMs);
-		if (deadline <= Number.MAX_SAFE_INTEGER) return deadline;
-	}
 	const value = headerValue(header);
 	if (!value) return undefined;
 	const delayMs = /^\d+$/.test(value)
