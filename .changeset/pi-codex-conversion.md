@@ -4,6 +4,8 @@
 
 **CHANGES**
 
+- Before writing a cell, agents now see that `eval` and `new Function` are unavailable.
+- Psychoscript cells support `AbortController` and give clearer errors for unescaped backticks.
 - Agents are prompted to check available evidence before asking you to resolve an uncertainty.
 
 - A single `store()` result can now use all the space left in the notebook.

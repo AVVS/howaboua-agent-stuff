@@ -11,6 +11,8 @@
 
 **CHANGES**
 
+- Before writing a cell, agents now see that `eval` and `new Function` are unavailable.
+- Psychoscript cells support `AbortController` and give clearer errors for unescaped backticks.
 - Time reminders read less chat history between tool calls.
 
 - Agents are prompted to check available evidence before asking you to resolve an uncertainty.
