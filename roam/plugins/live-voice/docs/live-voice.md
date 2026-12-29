@@ -14,7 +14,7 @@ Voice calls and dictation in Roam using OpenAI, Grok, or Gemini providers.
 
 ## Dictating before the first message
 
-In **Your settings → Preferences → Dictation in new chats**, choose a Global provider you manage. With Feed installed, the setting is called **Dictation in new chats and Feed**. The choice follows you across browsers. The provider uses its current sign-in, so someone else who manages it can change which account pays.
+Select the grey microphone to choose a Global provider you manage. Setup won’t start recording. You can change the same choice in **Your settings → Preferences → Dictation in new chats**. With Feed installed, look for **Dictation in new chats and Feed**. The choice follows you across browsers. The provider uses its current sign-in, so someone else who manages it can change which account pays.
 
 Open **New** or a project, select the microphone and finish dictating. The text goes into your draft. Review it and press **Send** to start the chat. Neither **Send on finish** nor **Dictate recordings** applies to these drafts. Changing the destination cancels dictation.
 
