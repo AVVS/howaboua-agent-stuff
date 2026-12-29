@@ -221,23 +221,24 @@ export function serveStore(
 				const over = done || row.nextAt === NEVER;
 				const next = over ? NEVER : following(rest, row.anchor, at);
 				// Event schedules share NEVER, and two saves can share a millisecond.
-				const same =
-					row.nextAt === before.nextAt &&
-					rest.saveId === restOf(before.rest).saveId;
+				const sameSave = rest.saveId === restOf(before.rest).saveId;
+				const same = sameSave && row.nextAt === before.nextAt;
 				const stopEvent =
 					same && done === true && isEventSchedule(rest.schedule);
 				tx.update(
 					rows,
 					{ id: row.id },
 					{
-						failures,
+						...(sameSave ? { failures } : {}),
 						...(stopEvent ? { paused: true } : {}),
 						...(same ? { nextAt: next } : {}),
 						rest: JSON.stringify({
 							...rest,
 							...(memory === undefined || !same ? {} : { memory }),
 							runs: rest.runs + 1,
-							quiet: ending === "quiet" ? rest.quiet + 1 : 0,
+							...(sameSave
+								? { quiet: ending === "quiet" ? rest.quiet + 1 : 0 }
+								: {}),
 							recent: remember(rest.recent, {
 								at,
 								ending,
