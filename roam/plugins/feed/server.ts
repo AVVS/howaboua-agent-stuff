@@ -131,8 +131,8 @@ export default defineFacet((host, self) => {
 					requireService().search(caller, viewerId, args, ctx),
 				notifications: async (args, ctx) =>
 					requireService().notifications(viewerId, args, ctx),
-				markNotificationsRead: async ({ upTo }, ctx) =>
-					requireService().markNotificationsRead(viewerId, upTo, ctx),
+				markNotificationsRead: (args, ctx) =>
+					requireService().markNotificationsRead(viewerId, args, ctx),
 				bookmarks: async (args, ctx) =>
 					requireService().bookmarks(caller, viewerId, args, ctx),
 				actors: async (args, ctx) => {

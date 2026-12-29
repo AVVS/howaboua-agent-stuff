@@ -316,6 +316,10 @@ export const Notification = obj({
 	createdAt: EpochMs,
 });
 export type Notification = Static<typeof Notification>;
+export const MarkNotificationsRead = obj({
+	upTo: str(),
+	includeOlder: opt(bool()),
+});
 
 export const TrendingTag = obj({
 	tag: str(),
@@ -390,7 +394,7 @@ export const UploadMediaInput = obj({
 export type UploadMediaInput = Static<typeof UploadMediaInput>;
 
 export const FeedApi = feedPlugin.remote("api", {
-	version: 4,
+	version: 5,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId, name: str() }),
@@ -444,7 +448,7 @@ export const FeedApi = feedPlugin.remote("api", {
 				nextCursor: nullable(str()),
 			}),
 		),
-		markNotificationsRead: method(obj({ upTo: opt(str()) }), nul()),
+		markNotificationsRead: method(MarkNotificationsRead, nul()),
 		bookmarks: method(
 			obj({
 				before: opt(str()),

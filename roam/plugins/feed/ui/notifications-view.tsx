@@ -20,6 +20,7 @@ import {
 } from "./icons.tsx";
 import { webMessages } from "./messages.ts";
 import { EmbeddedNavActions } from "./nav.tsx";
+import { TipIconButton } from "./tooltip-button.tsx";
 import styles from "./feed.module.css";
 import { messages } from "../messages.ts";
 
@@ -50,28 +51,27 @@ export function NotificationsView() {
 		pending: loadPending,
 		error: loadError,
 	} = useAction(apiHeld);
-	const { overlap: syncOverlap } = useAction(apiHeld);
-	const { overlap: markOverlap, pending: markPending } = useAction(apiHeld);
+	const {
+		overlap: markOverlap,
+		pending: markPending,
+		error: markError,
+	} = useAction(apiHeld);
 
 	const [items, setItems] = useState<Notification[]>([]);
 	const [nextCursor, setNextCursor] = useState<string | null>(null);
 	const [loaded, setLoaded] = useState(false);
-	const autoMarkedRevRef = useRef<number>(-1);
-
-	const clearAllUnread = useCallback(async () => {
-		const res = await markOverlap((ctx) => api.markNotificationsRead({}, ctx));
-		if (res.kind === "done") {
-			setItems((prev) => prev.map((item) => ({ ...item, read: true })));
-		}
-	}, [api, markOverlap]);
+	const request = useRef(0);
+	const error = markError ?? loadError;
+	const newest = items[0];
+	const hasUnread = unreadCount > 0 || items.some((item) => !item.read);
 
 	const fetchPage = useCallback(
-		async (cursor: string | null, silent = false) => {
-			const runner = silent ? syncOverlap : loadOverlap;
-			const res = await runner((ctx) =>
+		async (cursor: string | null) => {
+			const current = cursor ? request.current : ++request.current;
+			const res = await loadOverlap((ctx) =>
 				api.notifications({ ...(cursor ? { before: cursor } : {}) }, ctx),
 			);
-			if (res.kind !== "done") return;
+			if (res.kind !== "done" || current !== request.current) return;
 			setItems((prev) =>
 				cursor
 					? [
@@ -85,25 +85,12 @@ export function NotificationsView() {
 			setNextCursor(res.value.nextCursor);
 			setLoaded(true);
 		},
-		[api, loadOverlap, syncOverlap],
+		[api, loadOverlap],
 	);
 
 	useEffect(() => {
-		void fetchPage(null, loaded);
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [unreadCount, liveRevision]);
-
-	// Opening Notifications clears the unread badge immediately (like X).
-	useEffect(() => {
-		const hasUnread = unreadCount > 0 || items.some((item) => !item.read);
-		if (!loaded || !hasUnread) return;
-		const revKey = liveRevision ?? 0;
-		if (autoMarkedRevRef.current === revKey && unreadCount === 0) return;
-		autoMarkedRevRef.current = revKey;
-		void clearAllUnread();
-	}, [clearAllUnread, items, liveRevision, loaded, unreadCount]);
-
-	const markAllRead = () => clearAllUnread();
+		void fetchPage(null);
+	}, [fetchPage, unreadCount, liveRevision]);
 
 	const labelFor = (kind: Notification["kind"]) => {
 		switch (kind) {
@@ -128,25 +115,30 @@ export function NotificationsView() {
 				<div className={styles["headerSplitRow"]}>
 					<h1 className={styles["headerTitle"]}>{coreT("notifications")}</h1>
 					<div className={styles["headerRightGroup"]}>
-						{items.some((item) => !item.read) ? (
-							<Button
-								density="compact"
+						{newest && hasUnread ? (
+							<TipIconButton
+								label={t("markAllRead")}
 								disabled={markPending}
-								hierarchy="tertiary"
-								iconStart={<CheckIcon />}
-								onClick={() => void markAllRead()}
+								onClick={() =>
+									void markOverlap((ctx) =>
+										api.markNotificationsRead(
+											{ upTo: newest.id, includeOlder: true },
+											ctx,
+										),
+									)
+								}
 							>
-								{t("markAllRead")}
-							</Button>
+								<CheckIcon />
+							</TipIconButton>
 						) : null}
 						<EmbeddedNavActions />
 					</div>
 				</div>
 			</header>
 
-			{loadError ? (
+			{error ? (
 				<div className={styles["stateBox"]}>
-					<ErrorLine text={loadError} />
+					<ErrorLine text={error} />
 				</div>
 			) : null}
 
@@ -163,11 +155,6 @@ export function NotificationsView() {
 							key={item.id}
 							onClick={() => {
 								if (!item.read) {
-									setItems((prev) =>
-										prev.map((n) =>
-											n.id === item.id ? { ...n, read: true } : n,
-										),
-									);
 									void markOverlap((ctx) =>
 										api.markNotificationsRead({ upTo: item.id }, ctx),
 									);
@@ -190,6 +177,9 @@ export function NotificationsView() {
 									<span className={styles["notifAction"]}>
 										{labelFor(item.kind)}
 									</span>
+									{!item.read ? (
+										<span className={styles["unreadLabel"]}>{t("unread")}</span>
+									) : null}
 									<span className={styles["notifTime"]}>
 										{formatRelativeTime(item.createdAt)}
 									</span>
@@ -200,7 +190,6 @@ export function NotificationsView() {
 									</div>
 								) : null}
 							</div>
-							{!item.read ? <span className={styles["unreadDot"]} /> : null}
 						</button>
 					))}
 				</div>

@@ -5,6 +5,7 @@ import {
 	eq,
 	invalid,
 	lt,
+	lte,
 	ne,
 	or,
 	query,
@@ -15,6 +16,7 @@ import {
 	type Actor,
 	DEFAULT_PAGE_LIMIT,
 	type LinkAttachment,
+	type MarkNotificationsRead,
 	MAX_PAGE_LIMIT,
 	type MediaRef,
 	type MuteItem,
@@ -504,32 +506,37 @@ export async function queryNotifications(
 export async function markNotificationsRead(
 	env: StoreEnv,
 	personId: string,
-	upTo: string | undefined,
+	{ upTo, includeOlder }: Static<typeof MarkNotificationsRead>,
 	ctx: RoamContext,
 ): Promise<null> {
-	const changed = await env.tx(async (tx) => {
-		if (upTo) {
-			const one = await tx.get(env.tables.notifs, { id: upTo });
-			if (one && one.recipientId === personId && !one.read) {
-				tx.put(env.tables.notifs, { ...one, read: true });
-				return 1;
-			}
-			return 0;
+	const marked = await env.tx(async (tx) => {
+		const boundary = await tx.get(env.tables.notifs, { id: upTo });
+		if (!boundary || boundary.recipientId !== personId) return false;
+		if (!includeOlder) {
+			if (boundary.read) return false;
+			tx.update(env.tables.notifs, { id: upTo }, { read: true });
+		} else {
+			// Match the list's order, including ties. New arrivals stay unread.
+			tx.updateWhere(
+				env.tables.notifs,
+				(r) =>
+					and(
+						eq(r.recipientId, personId),
+						eq(r.read, false),
+						or(
+							lt(r.createdAt, boundary.createdAt),
+							and(eq(r.createdAt, boundary.createdAt), lte(r.id, boundary.id)),
+						),
+					),
+				{ read: true },
+			);
 		}
-		const { items } = await tx.page(
-			env.tables.notifs,
-			query(NotificationsTable)
-				.where((r) => and(eq(r.recipientId, personId), eq(r.read, false)))
-				.orderBy((r) => r.createdAt, "desc"),
-			500,
-		);
-		for (const item of items) {
-			tx.put(env.tables.notifs, { ...item, read: true });
-		}
-		return items.length;
+		return true;
 	}, ctx);
-	await env.emitUnread(personId, ctx);
-	if (changed > 0) env.bumpRevision();
+	if (marked) {
+		await env.emitUnread(personId, ctx);
+		env.bumpRevision();
+	}
 	return null;
 }
 

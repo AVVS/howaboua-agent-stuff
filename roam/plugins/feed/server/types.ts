@@ -15,6 +15,7 @@ import type {
 	Actor,
 	ComposeInput,
 	LinkAttachment,
+	MarkNotificationsRead,
 	MediaRef,
 	MentionGroup,
 	MuteItem,
@@ -231,7 +232,7 @@ export interface FeedService {
 	): Promise<{ items: Notification[]; nextCursor: string | null }>;
 	markNotificationsRead(
 		personId: string,
-		upTo: string | undefined,
+		args: Static<typeof MarkNotificationsRead>,
 		ctx: RoamContext,
 	): Promise<null>;
 	bookmarks(

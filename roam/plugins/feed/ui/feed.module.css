@@ -738,13 +738,15 @@
 	margin-inline-start: auto;
 }
 
-.unreadDot {
-	inline-size: 8px;
-	block-size: 8px;
-	border-radius: 50%;
-	background: var(--semantic-color-background-fill-primary-information);
-	flex-shrink: 0;
-	margin-block-start: 8px;
+.unreadLabel {
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: 700;
+	color: var(--semantic-color-text-information);
+}
+
+.notifRow[data-unread="true"] .notifExcerpt {
+	color: var(--semantic-color-text-primary);
+	font-weight: 600;
 }
 
 /* Explore & directory */
