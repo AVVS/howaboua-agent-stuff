@@ -11,7 +11,6 @@ import {
 	RowList,
 	RowNote,
 	useAction,
-	useLinks,
 	useMessages,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
@@ -20,7 +19,10 @@ import { useState } from "react";
 import { DISCA_PAGES, type DiscaPages } from "../contract.ts";
 import { settingsMessages } from "../messages.ts";
 import { hasPages } from "../pages.ts";
-import type { BotProfileData } from "../shared/roam-resident/profile.ts";
+import {
+	type BotProfileData,
+	useResidentPage,
+} from "../shared/roam-resident/profile.ts";
 import type { DocumentId } from "@earendil-works/pi-roam/v1/markdown-documents";
 import type { Configure } from "./surroundings.ts";
 
@@ -67,14 +69,15 @@ export function PagesSection({
 	readonly configure: Configure | undefined;
 }) {
 	const { t } = useMessages(settingsMessages);
-	const links = useLinks();
 	const me = useMe();
 	const action = useAction(configure);
 	const place = (home as unknown as WorkspaceId) ?? workspace;
-	const link = (id: DocumentId, label: string) => (
-		<ActionRow
+	const pageLink = useResidentPage(place, !!home);
+	const link = (id: DocumentId, label: string, description: string) => (
+		<ValueRow
 			Icon={DescriptionIcon}
-			href={links.href({ kind: "thing", workspace: place, thing: id })}
+			{...pageLink(id)}
+			description={description}
 			key={id}
 			label={label}
 		/>
@@ -82,14 +85,15 @@ export function PagesSection({
 	const rows = DISCA_PAGES.flatMap((page) => {
 		const id = pages[page];
 		const name = t(`page_${page}`);
+		const description = t(`about_${page}`);
 		if (!bot || page === "emoji" || page === "wakeWords")
-			return id ? [link(id, name)] : [];
+			return id ? [link(id, name, description)] : [];
 		const other = bot.pages[page];
 		if (!other || !id || other === id)
-			return id || other ? [link(id || other, name)] : [];
+			return id || other ? [link(id || other, name, description)] : [];
 		const pair = [
-			link(other, t("botPage", name)),
-			link(id, t("discaPage", name)),
+			link(other, t("botPage", name), description),
+			link(id, t("discaPage", name), description),
 		];
 		if (!locked && home && configure && me?.kind === "person" && me.owner) {
 			pair.push(
@@ -124,7 +128,9 @@ export function PagesSection({
 		return pair;
 	});
 	if (bot?.pages.decisions)
-		rows.push(link(bot.pages.decisions, t("page_decisions")));
+		rows.push(
+			link(bot.pages.decisions, t("page_decisions"), t("about_decisions")),
+		);
 	return (
 		<>
 			{rows.length ? (
@@ -132,7 +138,6 @@ export function PagesSection({
 					<RowHeading>{t("pagesHeading")}</RowHeading>
 					<RowList>{rows}</RowList>
 					{action.error ? <ErrorLine text={action.error} /> : null}
-					<RowNote>{t("pagesNote")}</RowNote>
 				</Stack>
 			) : null}
 			{!hasPages(pages) && !locked && home && configure ? (

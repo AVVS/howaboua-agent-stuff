@@ -1,4 +1,5 @@
 import { botsPlugin } from "./plugin.ts";
+import { pageDescriptions } from "./shared/roam-resident/page-contract.ts";
 
 export const messages = botsPlugin.messages({
 	en: {
@@ -24,11 +25,18 @@ export const messages = botsPlugin.messages({
 		pictureDraw: "Let it draw an animated picture",
 		pictureDrawing: "Drawing its picture…",
 		rules: "Hard rules",
-		inheritedHardRules: "Inherited hard rules",
+		inheritedHardRules: "Inherited rules · Read only",
+		additionalRules: "Additional rules for this bot",
+		defaultRules: "Default hard rules",
+		botRules: "Hard rules for this bot",
+		openSource: "Open rule source",
+		editRules: "Edit rules for this bot",
+		resetDefault: "Reset to default",
+		editReview: "Edit review instructions",
+		defaultReview: "Default review instructions",
+		customReview: "Custom review instructions",
 		globalHardRules: "Global hard rules",
 		addGlobalHardRules: "Add global hard rules",
-		rulesNote:
-			"Applied after inherited hard rules. Changes take effect immediately. Leave blank to use inherited or default rules.",
 		placeHardRulesNote:
 			"Applies to every bot in this place and below. Only people can edit these. Changes take effect immediately.",
 		may: "What it may do",
@@ -41,26 +49,25 @@ export const messages = botsPlugin.messages({
 		decisions: "Decisions",
 		curious: "Curious",
 		workingRules: "Working Rules",
-		pagesNote:
-			"The bot keeps these up to date. You can edit them, or select something and comment on it.",
+		about_me: pageDescriptions.identity,
+		about_people: pageDescriptions.members,
+		about_workingRules: pageDescriptions.workingRules,
+		about_decisions: pageDescriptions.decisions,
+		about_curious: pageDescriptions.curious,
 		shareBot:
 			"People with edit access can tag this bot into shared chats and read or edit its pages.",
 		sharePlaceBots:
 			"People with edit access can tag bots in this place into shared chats and read or edit their pages.",
 		rest: "When it’s quiet",
 		restNote:
-			"After about two hours without anybody needing it, the bot writes itself a note and starts fresh, so the next chat doesn’t pay for all of today again.",
-		away: "Tidies up first",
-		awayNote:
-			"Its pages, decisions and loose ends, when nobody is using the project. Counts towards your usage.",
-		awayPrompt: "What it does then",
-		awayPromptNote:
-			"What matters and what it may do without you. A bot for your budget needs other rules than one for a live app. Empty: the text above.",
-		wakesUp: "Works by itself once you’ve left",
+			"After 105 quiet minutes, the bot writes itself a note and starts fresh.",
+		away: "Review pages and open jobs before starting fresh",
+		awayNote: "Only when nobody is using the project.",
+		wakesUp: "Work while nobody is using the project",
 		wokeUp: "Everybody has left, so it looks for something to do",
 		freshAt: "Starts fresh at",
 		freshAtNote:
-			"In tokens. Then it writes the note right after the reply, quiet or not. Lower costs less.",
+			"At this token limit, the bot writes its note after the reply without waiting for quiet.",
 		quietTime: "Nobody around. It takes some time for itself and starts fresh.",
 		fullTime: "A lot was said. It writes itself a note and starts fresh.",
 		jobs: "Jobs",
@@ -73,8 +80,8 @@ export const messages = botsPlugin.messages({
 		stateSleeping: "Sleeping",
 		over: "Ended",
 		couldNot: "Couldn’t",
-		usuallyHere: "You’re usually here",
-		findsOut: "It finds out",
+		usuallyHere: "Usual project hours",
+		findsOut: "Learn from activity",
 		weekdays: "Weekdays",
 		weekends: "Weekends",
 		everyDay: "Every day",

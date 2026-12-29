@@ -1,10 +1,5 @@
-import { Stack, TextArea } from "@earendil-works/elanor-react";
-import {
-	compareNames,
-	idOf,
-	type ThingListRow,
-	type WorkspaceId,
-} from "@earendil-works/pi-roam/v1";
+import { Stack } from "@earendil-works/elanor-react";
+import { idOf } from "@earendil-works/pi-roam/v1";
 import {
 	ActionRow,
 	CheckIcon,
@@ -12,17 +7,12 @@ import {
 	EditIcon,
 	ErrorLine,
 	InputRow,
-	PolicyIcon,
 	RowHeading,
 	RowList,
 	RowNote,
 	type ThingSettingsProps,
 	useAction,
-	useHeldEach,
-	useLinks,
-	useLocate,
 	useMessages,
-	useNames,
 	useThings,
 	useRegistry,
 	useThing,
@@ -31,9 +21,10 @@ import {
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
 import { useRef, useState } from "react";
-import { BotKind, BotRulesKind, FACE_SIZE, PAGES } from "../contract.ts";
+import { BotKind, FACE_SIZE, PAGES } from "../contract.ts";
 import {
 	ResidentProfile,
+	useResidentPage,
 	type ProfileProps,
 } from "../shared/roam-resident/profile.ts";
 import { placeOf } from "../place.ts";
@@ -43,7 +34,7 @@ import { DrawPicture } from "./draw.tsx";
 import { Face } from "./face.tsx";
 import { MaySettings } from "./may.tsx";
 import { RestSettings } from "./rest.tsx";
-import { RulesSettings } from "./rules.tsx";
+import { ResidentRules } from "./rules.tsx";
 
 const fits = (handle: string) => /^[^\s@]{0,32}$/u.test(handle);
 
@@ -113,7 +104,7 @@ function BotFields({
 	profile?: ProfileProps;
 }) {
 	const { t } = useMessages(messages);
-	const links = useLinks();
+	const pageLink = useResidentPage(workspace);
 	const { configure } = held.can;
 	const handle = useWatch(configure?.handle);
 	const about = useWatch(configure?.about);
@@ -199,8 +190,8 @@ function BotFields({
 				)}
 			</RowList>
 			{action.error ? <ErrorLine text={action.error} /> : null}
-			<InheritedHardRules workspace={workspace} />
-			<RulesSettings
+			<ResidentRules
+				workspace={workspace}
 				busy={action.pending}
 				rules={rules}
 				save={
@@ -237,18 +228,14 @@ function BotFields({
 					<RowHeading>{t("pages")}</RowHeading>
 					<RowList>
 						{PAGES.filter((page) => pages[page]).map((page) => (
-							<ActionRow
+							<ValueRow
 								Icon={DescriptionIcon}
-								href={links.href({
-									kind: "thing",
-									workspace,
-									thing: pages[page],
-								})}
+								{...pageLink(pages[page])}
+								description={t(`about_${page}`)}
 								key={page}
 								label={t(page)}
 							/>
 						))}
-						<RowNote>{t("pagesNote")}</RowNote>
 					</RowList>
 				</>
 			)}
@@ -263,81 +250,6 @@ function BotFields({
 								void action.run(async (ctx) => configure.setRest(next, ctx))
 				}
 			/>
-		</Stack>
-	);
-}
-
-const RULE_FIELDS = ["rules"] as const;
-
-function InheritedHardRules({ workspace }: { workspace: WorkspaceId }) {
-	const { t } = useMessages(messages);
-	const list = useThings(workspace, { kind: BotRulesKind });
-	const rows =
-		list.kind === "ready"
-			? list.rows
-					.filter((row) => row.available && !row.hidden && row.letIn)
-					.sort((a, b) => a.level - b.level || compareNames(a, b))
-			: [];
-	const holds = useHeldEach(
-		BotRulesKind.contract,
-		rows.map((row) => ({ workspace, thing: row.thing })),
-		RULE_FIELDS,
-	);
-	if (!rows.length) return null;
-	return (
-		<Stack align="stretch" gap="xxSmall">
-			<RowHeading>{t("inheritedHardRules")}</RowHeading>
-			{rows.map((row, index) => (
-				<InheritedRulesRow
-					key={row.thing}
-					owner={row.from ?? workspace}
-					row={row}
-					rules={
-						holds[index]?.kind === "ready"
-							? holds[index].held.data.rules
-							: undefined
-					}
-				/>
-			))}
-		</Stack>
-	);
-}
-
-function InheritedRulesRow({
-	owner,
-	row,
-	rules,
-}: {
-	owner: WorkspaceId;
-	row: ThingListRow;
-	rules: string | undefined;
-}) {
-	const links = useLinks();
-	const names = useNames();
-	const located = useLocate({ kind: "workspace", workspace: owner });
-	const place = located.kind === "ready" ? located.path.at(-1) : undefined;
-	const description = place ? names.place(place.kind, place.name) : undefined;
-	return (
-		<Stack align="stretch" gap="xxSmall">
-			<RowList>
-				<ValueRow
-					Icon={PolicyIcon}
-					description={description}
-					href={links.href(
-						{ kind: "thing", workspace: owner, thing: row.thing },
-						{ kind: "settings" },
-					)}
-					label={row.name}
-				/>
-			</RowList>
-			{rules?.trim() ? (
-				<TextArea
-					aria-label={row.name}
-					readOnly
-					rows={Math.min(6, Math.max(2, rules.split("\n").length))}
-					value={rules}
-				/>
-			) : null}
 		</Stack>
 	);
 }

@@ -47,10 +47,16 @@ export function ProfileLink({
 			<ValueRow
 				Icon={SmartToyIcon}
 				label={t("profile")}
-				href={links.href(
-					{ kind: "thing", workspace: row.from ?? workspace, thing: row.thing },
-					{ kind: "settings" },
-				)}
+				onChoose={() =>
+					links.open(
+						{
+							kind: "thing",
+							workspace: row.from ?? workspace,
+							thing: row.thing,
+						},
+						{ kind: "settings" },
+					)
+				}
 			/>
 		</RowList>
 	);

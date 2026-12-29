@@ -1,3 +1,23 @@
+.wrap {
+	white-space: normal;
+}
+
+.instructions {
+	font: var(--semantic-typography-ui-secondary);
+	overflow-wrap: anywhere;
+	padding-inline: var(--semantic-dimension-space-gap-small);
+}
+
+.instructions summary {
+	cursor: pointer;
+	padding-block: var(--semantic-dimension-space-gap-small);
+}
+
+.instructions > div {
+	white-space: pre-wrap;
+	padding-block-end: var(--semantic-dimension-space-gap-small);
+}
+
 .following {
 	display: inline-flex;
 	align-items: center;

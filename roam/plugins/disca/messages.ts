@@ -1,4 +1,5 @@
 import { discaPlugin } from "./plugin.ts";
+import { pageDescriptions } from "./shared/roam-resident/page-contract.ts";
 
 export const messages = discaPlugin.messages({
 	en: {
@@ -103,14 +104,14 @@ export const settingsMessages = discaPlugin.messages(
 				"After a long quiet the agent writes a private journal and starts the next conversation fresh.",
 			dreams: "Dreams",
 			dreamsNote:
-				"Each nap also runs one private turn to tidy the agent’s files. Counts towards your usage.",
+				"During a nap, the agent reviews its pages and creates a dream.",
 			afterNap: "Run after a nap",
 			afterNapNote:
 				"A shell command, run in the working folder. Leave empty for none.",
 			contextHeading: "Context",
 			contextMain: "Main conversation starts fresh at",
 			contextNote: (save: string, wrapUp: string, full: string) =>
-				`In tokens. At ${save} it’s told to save notes and at ${wrapUp} to wrap up. At ${full} it saves them on its own after the reply and starts fresh. A lower limit costs less, because every reply sends the whole conversation again.`,
+				`At ${save} tokens the agent gets a reminder to save notes. At ${wrapUp} it starts wrapping up. At ${full} it saves its notes after the reply and starts fresh.`,
 			threadsHeading: "Threads",
 			threadsSeparate: "Threads think for themselves",
 			threadsSeparateNote:
@@ -134,8 +135,6 @@ export const settingsMessages = discaPlugin.messages(
 			reasoning_high: "High",
 			reasoning_xhigh: "Extra high",
 			reasoning_max: "Max",
-			sideNote:
-				"A different model can’t reuse what the main conversation already has cached, so its first reply in a thread costs more.",
 			discordHeading: "Discord",
 			enabled: "Connect to Discord",
 			connection: "Connection",
@@ -199,8 +198,14 @@ export const settingsMessages = discaPlugin.messages(
 			hardRulesNote:
 				"Owner-locked standing rules read live every turn. Only an admin can change these; they override Working Rules and chat instructions.",
 			pagesHeading: "Roam Pages",
-			pagesNote:
-				"The agent reads and curates these Pages itself. Hard Rules stay locked above.",
+			about_identity: pageDescriptions.identity,
+			about_members: pageDescriptions.members,
+			about_workingRules: pageDescriptions.workingRules,
+			about_decisions: pageDescriptions.decisions,
+			about_curious: pageDescriptions.curious,
+			about_emoji: "What the server’s custom emoji mean and when to use them.",
+			about_wakeWords:
+				"Names and phrases that call the bot into a Discord conversation.",
 			page_identity: "Identity",
 			page_workingRules: "Working Rules",
 			page_members: "Members",
