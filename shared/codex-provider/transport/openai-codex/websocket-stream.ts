@@ -27,7 +27,6 @@ import {
 import {
 	assertSuccessfulCodexOutput,
 	assertSuccessfulCodexStatus,
-	guardToolArgumentProgress,
 	mapCodexEvents,
 	processMappedCodexResponsesStream,
 } from "./stream-events.ts";
@@ -223,13 +222,8 @@ export async function processWebSocketStream<TApi extends Api>(
 		await processMappedCodexResponsesStream(
 			startWebSocketOutputOnFirstEvent(
 				mapCodexEvents(
-					guardToolArgumentProgress(
-						(signal) =>
-							parseWebSocket(socket, signal, idleTimeoutMs, (value) =>
-								turnState?.capture(value),
-							),
-						options?.signal,
-						idleTimeoutMs,
+					parseWebSocket(socket, options?.signal, idleTimeoutMs, (value) =>
+						turnState?.capture(value),
 					),
 					output,
 					(event) => {
