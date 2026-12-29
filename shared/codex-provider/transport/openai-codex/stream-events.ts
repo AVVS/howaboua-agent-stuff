@@ -123,6 +123,16 @@ export function isCodexApiError(error: unknown): boolean {
 	return error instanceof CodexApiError;
 }
 
+export function isCodexConnectionLimitError(error: unknown): boolean {
+	return (
+		error instanceof CodexApiError &&
+		(error.code === WEBSOCKET_CONNECTION_LIMIT_REACHED_CODE ||
+			/^(?:Codex error: )?Responses websocket connection limit reached \(60 minutes\)/i.test(
+				error.message,
+			))
+	);
+}
+
 export function codexAudioRejection(
 	error: unknown,
 ): AudioRejection | undefined {

@@ -37,6 +37,7 @@ import {
 	codexStreamRetryAfterDeadline,
 	guardToolArgumentProgress,
 	isCodexApiError,
+	isCodexConnectionLimitError,
 	isCodexServerDirectedError,
 	isRetryableCodexStreamError,
 	processCodexResponsesStream,
@@ -177,6 +178,11 @@ export function createCodexTransportStream<TApi extends Api>(
 			await recovery.waitForServerAdvice(error);
 			// The host drops the failed answer, proposals included, before it asks again. It knows a
 			// failure is worth retrying by its text: "overloaded", "connection lost".
+			if (isCodexConnectionLimitError(error))
+				throw new Error(
+					"Connection lost at Codex’s 60-minute limit. This tool call didn’t run. Ask me to continue.",
+					{ cause: error },
+				);
 			throw new Error(
 				`${isCodexServerDirectedError(error) ? "Codex is overloaded and stopped" : "Connection lost"} while writing a tool call. No tool was run. ${reason}`,
 				{ cause: error },
