@@ -72,13 +72,15 @@ Pi lacks Codex history sequence numbers. Use assistant answers and tool calls to
 
 ### Retry and fallback
 
-Pi 1.12.0 and Codex at `b758c4ec54` use transport-level idle limits. Our WebSocket and SSE streams also stop after 30 seconds without tool progress, or sooner for a shorter positive idle limit. An item can finish before the response does. Keep the deadline through that gap, including a complete item sent without an opening event. Heartbeats do not extend it.
+Use the transport idle limit (normally five minutes) through HTTP setup and error-body reads, and while waiting for stream events. SSE comments don't count as events. Don't shorten the wait when a tool proposal starts or finishes.
 
 Once the host sees a tool proposal, never retry inside that response or switch transports. The provider discards the proposed calls. Only the host can start a fresh attempt. Pi checks the error wording as well as its retry settings and budget. Keep `Connection lost` for an expired connection and a recognised overload message for transient overloads. Do not forward instructions to create a WebSocket.
 
 Stock Pi has a dedicated retry for a WebSocket that expires before a response starts. Its default SSE retry count is zero. The adapter follows [Codex recovery policy](../../../shared/codex-provider/transport/openai-codex/transport/recovery-budget.ts):
 
-- Default to five retries, capped at 100. Ignore malformed dates and overflowing delays in retry headers. Convert valid advice to a monotonic deadline before running hooks. Wait until that deadline for an allowed retry unless cancelled. There is no separate elapsed time budget.
+- Separate HTTP request retries from stream retries. Allow up to four request retries for eligible transport failures and HTTP 5xx, not 429. Stream retries default to five, capped at 100. Required V2 uses the stream budget. Cap optional or unidentified compaction at two retries.
+- On confirmed connection failures, wait 5, 10, 20, 40 and then 60 seconds between attempts until connectivity returns or the caller cancels. Only do this for cancellable responses and known required compaction with retries enabled. Never infer a connection failure from error text, a stalled stream or a dropped socket.
+- Read `Retry-After`, not `retry-after-ms`. Ignore malformed dates and overflowing delays. Convert valid advice to a monotonic deadline before running hooks. Wait until that deadline for an allowed retry unless cancelled. There is no separate elapsed time budget.
 - Honour a supplied `maxRetryDelayMs`. Zero disables the limit. Terminal Pi passes `retry.provider.maxRetryDelayMs`, including its default of `60000`. The provider cannot tell that default from a one-minute limit chosen by the user. Roam normally supplies no limit. In that case follow Codex and do not impose one.
 - For `server_is_overloaded`, `policy_capacity_unavailable` and non-quota HTTP 429, retry only with `Retry-After`. Without it, stop without switching transports. Check handshake rejections and wrapped error frames too.
 - For `slow_down` and statusless `rate_limit_exceeded`, prefer headers, then message advice, then exponential backoff starting at 200 ms with jitter.

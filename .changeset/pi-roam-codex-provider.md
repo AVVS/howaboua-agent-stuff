@@ -17,10 +17,12 @@
 - Show or hide the Codex usage line in **Preferences → Howaboua Codex**. You no longer need access to account settings.
 - Persistent now asks the agent to finish independent work before a step likely to need your approval.
 - The infinity button beside the model picker replaces Persistent in the thinking level menu.
-- The **Daybreak** toggle in account settings replaces Daybreak Blue and Daybreak Red. Choose a regular model for chats and defaults that used either name.
+- Choose **Automatic**, **On** or **Off** for Daybreak in account settings. Automatic follows your account default. Choose a regular model for chats and defaults that used Daybreak Blue or Daybreak Red.
+- If an HTTP connection is refused, Codex can keep trying until it connects or you cancel. Background compaction still has a retry limit.
 
 **FIXES**
 
+- A pause while Codex prepares a tool call no longer cuts the response short after 30 seconds.
 - With Suggestions on, Codex can send just your next message instead of resending the whole conversation. Thanks @Serali-Nerri.
 - Queuing a message no longer ends a Persistent wait. Use **Steer** to interrupt it.
 - An in-chat routine can interrupt a Persistent wait without resetting the task’s deadline.
