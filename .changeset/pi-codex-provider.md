@@ -10,5 +10,6 @@
 
 - Persistent mode names the model it needs without directing you to a separate extension.
 - **Daybreak** now checks access as a current Codex version. It asked as an old one, which could leave out GPT-6.2 and GPT-6.3 Astra.
-- When Codex drops the connection or is overloaded while an agent is writing a tool call, the agent can retry the call.
+- If Codex drops the connection or reports an overload while the agent prepares a tool call, Pi can try again. At the 60-minute connection limit, the error confirms that the interrupted call didn't run.
+- When a delay exceeds Pi's automatic retry limit, you see how long Codex asked you to wait and when to try again.
 - When Codex refuses halfway through a tool call, the error says why, such as its cybersecurity filter.

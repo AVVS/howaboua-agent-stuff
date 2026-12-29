@@ -22,6 +22,7 @@
 - **Daybreak** now checks access as a current Codex version. It asked as an old one, which could leave out GPT-6.2 and GPT-6.3 Astra.
 - Codex usage sits closer to the model picker and no longer makes the message box jump when you switch chats.
 - Persistent waits for your saved choice before showing On or Off and checks the main conversation again before saving. Thanks @PurpleMyst.
-- When Codex drops the connection or is overloaded while an agent is writing a tool call, the agent can retry the call.
+- If Codex drops the connection or reports an overload while the agent prepares a tool call, Roam can try again. At the 60-minute connection limit, the error confirms that the interrupted call didn't run.
+- Roam can now wait longer than a minute when Codex asks for a pause before retrying.
 - When Codex refuses halfway through a tool call, the error says why, such as its cybersecurity filter.
 - The Codex dashboard now reflects the session’s Fast mode override instead of showing only the account default.
