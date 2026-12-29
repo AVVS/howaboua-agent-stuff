@@ -339,6 +339,33 @@ summary::-webkit-details-marker {
 .installs .guide-link {
 	color: var(--lime);
 }
+.changes nav {
+	display: flex;
+	margin: 1.5rem 0 1rem;
+	border-bottom: 1px solid var(--rule);
+}
+.changes nav a {
+	text-decoration: none;
+	padding: 0.85rem 1.6rem;
+	font-weight: bold;
+}
+.changes nav [aria-current] {
+	color: var(--lime);
+	border-bottom: 3px solid;
+}
+.changes summary {
+	grid-template-columns: minmax(0, 1fr) auto auto;
+	overflow-wrap: anywhere;
+}
+.changes summary .arrow {
+	grid-column: 3;
+}
+.changes .prose {
+	padding-bottom: 1.5rem;
+}
+.changes .prose > p:first-child {
+	margin-top: 0;
+}
 @media (max-width: 70rem) {
 	.masthead .jump {
 		display: inline-flex;
@@ -371,13 +398,16 @@ summary::-webkit-details-marker {
 		grid-template-columns: 1fr auto;
 		gap: 0.7rem;
 	}
-	.directory summary > span {
+	.directory:not(.changes) summary > span {
 		grid-column: 1/-1;
 		display: flex;
 		align-items: baseline;
 		justify-content: space-between;
 		flex-wrap: wrap;
 		gap: 0.45rem;
+	}
+	.changes summary {
+		grid-template-columns: minmax(0, 1fr) auto auto;
 	}
 	.installs {
 		padding-left: 0;

@@ -90,16 +90,17 @@ function setupDirectory() {
 	if (!filters) return;
 	const input = filters.querySelector("input");
 	const select = filters.querySelector("select");
+	const changes = filters.closest(".changes");
 	const tools = Array.from(
 		document.querySelectorAll(".directory details"),
 		(element) => ({
 			element,
 			text: (
-				element.querySelector("summary").textContent +
+				(changes ? element : element.querySelector("summary")).textContent +
 				" " +
 				element.dataset.names
 			).toLowerCase(),
-			hosts: element.dataset.hosts.split(" "),
+			hosts: element.dataset.hosts?.split(" "),
 		}),
 	);
 	function filter() {
@@ -107,19 +108,19 @@ function setupDirectory() {
 		let n = 0;
 		for (const { element, text, hosts } of tools) {
 			element.hidden =
-				(select.value && !hosts.includes(select.value)) ||
+				(select?.value && !hosts.includes(select.value)) ||
 				!terms.every((t) => text.includes(t));
 			if (!element.hidden) n++;
 		}
 		filters.querySelector("[role=status]").textContent =
-			n === 1 ? "1 tool" : n + " tools";
+			n + (changes ? " package" : " tool") + (n === 1 ? "" : "s");
 	}
 	function reveal() {
 		const target = document.getElementById(location.hash.slice(1));
 		if (!target?.matches("details")) return;
 		if (target.hidden) {
 			input.value = "";
-			select.value = "";
+			if (select) select.value = "";
 			filter();
 		}
 		target.open = true;

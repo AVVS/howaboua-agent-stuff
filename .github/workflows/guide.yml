@@ -2,9 +2,11 @@ name: Publish the user guide
 
 on:
   push:
-    branches: [dev]
+    branches: [dev, main]
     paths:
       - "guide/**"
+      - ".changeset/*.md"
+      - "CHANGELOG.md"
       - ".github/workflows/guide.yml"
       - "package.json"
       - "pi/**/package.json"
@@ -23,12 +25,15 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/dev'
+    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: dev
           persist-credentials: false
+      - name: Read the latest package changelogs from main
+        run: git fetch --depth=1 --no-tags origin +refs/heads/main:refs/remotes/origin/main
       - uses: oven-sh/setup-bun@v2
       - run: bun guide/build.mjs
       - uses: actions/upload-pages-artifact@v5.0.1

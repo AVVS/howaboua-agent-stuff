@@ -5,6 +5,7 @@ import { icon } from "./icons.mjs";
 import catalog from "./catalog.json";
 import { published, checkedOn } from "./releases.mjs";
 import { sourceInstall } from "./source-install.mjs";
+import { changeLinks } from "./changelogs.mjs";
 
 const esc = Bun.escapeHTML;
 const hosts = {
@@ -74,19 +75,20 @@ export function chapterVersions(slug, related, markdown) {
 	<ul>${rows.join("")}</ul></details>`;
 }
 
-function links(sources) {
+function links(sources, changes) {
 	return sources
 		.map(
 			(project) => `
     <div>
       <a href="${repo}/tree/dev/${project.path}">${releaseLabel(project)} · Package guide ${icon("out")}</a>
       ${project.command ? `<pre><code>${esc(project.command)}</code></pre>` : !project.version && project.group === "roam" ? sourceInstall(project.path) : ""}
+      <div>${changeLinks(project.name, changes)}</div>
     </div>`,
 		)
 		.join("");
 }
 
-export function directory(search) {
+export function directory(search, changes) {
 	const rows = catalog
 		.toSorted((a, b) => a.title.localeCompare(b.title, "en"))
 		.map((item) => {
@@ -105,7 +107,7 @@ export function directory(search) {
 			});
 			return `<details id="${id}" data-names="${esc(names)}" data-hosts="${sources.map((s) => s.group).join(" ")}">
       <summary><span><strong>${esc(title)}</strong><span>${labels}</span></span>${esc(summary)}${icon("arrow")}</summary>
-      <div class="installs">${links(sources)}
+      <div class="installs">${links(sources, changes)}
       ${chapter ? `<a class="guide-link" href="${chapter}.html">${topics[chapter]} ${icon("arrow")}</a>` : ""}</div>
     </details>`;
 		});

@@ -11,6 +11,7 @@ import catalog from "./catalog.json";
 import { topics } from "./contents.mjs";
 import { home, article, figure, site } from "./templates.mjs";
 import { directory, chapterVersions } from "./directory.mjs";
+import { changelogs } from "./changelogs.mjs";
 
 const root = import.meta.dir;
 process.chdir(resolve(root, ".."));
@@ -84,7 +85,8 @@ function chapter(slug) {
 const pages = new Map([["index.html", home(images)]]);
 for (const slug of Object.keys(topics))
 	pages.set(slug + ".html", chapter(slug));
-pages.set("directory.html", directory(search));
+const changes = changelogs(pages, search);
+pages.set("directory.html", directory(search, changes));
 
 for (const [path, html] of pages) {
 	const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);

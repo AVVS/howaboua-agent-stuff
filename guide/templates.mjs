@@ -53,6 +53,7 @@ export function layout({ slug, title, description, body }) {
   ${navItem("./#guides", "Guides", slug === "index")}
   ${topics[slug] ? `<button class="jump square" title="Sections and chapters" aria-label="Sections and chapters" aria-haspopup="dialog" hidden>${icon("list")}</button>` : ""}
   ${navItem("directory.html", "Directory", slug === "directory")}
+  <a class="change-link" href="changelog.html" aria-label="Changelog" title="Changelog" ${slug.startsWith("changelog") ? 'aria-current="true"' : ""}>${icon("history")}<span>Changelog</span></a>
   <button type="button" class="search-toggle" title="Search the guide (/)" aria-label="Search the guide" hidden>${icon("search")}<span>Search</span><kbd>/</kbd></button>
   <a class="github" href="${repo}" aria-label="GitHub repository" title="GitHub repository">GitHub ${icon("out")}</a>
 </nav>
