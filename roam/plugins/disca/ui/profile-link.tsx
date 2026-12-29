@@ -5,7 +5,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
-	inEffectOf,
+	type WholeHold,
 	RowList,
 	SmartToyIcon,
 	useLinks,
@@ -19,28 +19,41 @@ import type { ReactNode } from "react";
 import { DiscaKind } from "../contract.ts";
 import { settingsMessages } from "../messages.ts";
 
-export function ProfileLink({
-	workspace,
-	sessionName,
-	children,
-}: {
+type ProfileProps = {
 	workspace: WorkspaceId;
 	sessionName?: string;
 	children?: ReactNode;
-}) {
+};
+type ProfileRow =
+	ReturnType<typeof useThings> extends WholeHold<infer Row> ? Row : never;
+
+export function ProfileLink(props: ProfileProps) {
+	const list = useThings(props.workspace, { kind: DiscaKind });
+	if (list.kind !== "ready") return props.children;
+	// Mirror worker.ts: the nearest readable home wins, even under a blank override.
+	return list.rows.reduce<ReactNode>(
+		(fallback, row) =>
+			row.letIn && !row.hidden && row.kind === DiscaKind.name ? (
+				<HomeLink {...props} key={row.thing} row={row}>
+					{fallback}
+				</HomeLink>
+			) : (
+				fallback
+			),
+		props.children,
+	);
+}
+
+function HomeLink({
+	workspace,
+	sessionName,
+	children,
+	row,
+}: ProfileProps & { row: ProfileRow }) {
 	const { t } = useMessages(settingsMessages);
 	const links = useLinks();
-	const list = useThings(workspace, { kind: DiscaKind });
-	const row =
-		list.kind === "ready" ? inEffectOf(list.rows, DiscaKind.name) : undefined;
-	const hold = useThing(
-		DiscaKind,
-		workspace,
-		row ? idOf(DiscaKind, row) : undefined,
-		["home"],
-	);
+	const hold = useThing(DiscaKind, workspace, idOf(DiscaKind, row), ["home"]);
 	if (
-		!row ||
 		hold.kind !== "ready" ||
 		!hold.held.can.read ||
 		hold.held.data.home !== (workspace as unknown as SessionId)
@@ -67,11 +80,16 @@ export function ProfileLink({
 	);
 }
 
-// Only direct child chats can own a local override for this project.
-// Check the effective Thing and its home before offering navigation.
 export function ProjectProfiles({ workspace }: { workspace: WorkspaceId }) {
 	const places = useRolePlaces(workspace, {});
 	if (places.kind !== "ready") return null;
+	if (
+		places.rows.some(
+			(row) =>
+				row.workspace === workspace && row.kind === SessionWorkspace.name,
+		)
+	)
+		return <ProfileLink workspace={workspace} />;
 	return places.rows
 		.filter(
 			(row) =>
