@@ -58,7 +58,12 @@ function VaultShellBody({ route }: { readonly route: VaultRoute }) {
 	const shell = useRef<HTMLDivElement>(null);
 	const [narrow, setNarrow] = useState(false);
 	const [sidebarOpen, setSidebarOpen] = useState(true);
-	const [drawerOpen, setDrawerOpen] = useState(false);
+	const routeKey = route.kind === "note" ? `note:${route.noteId}` : route.kind;
+	const [drawerRoute, setDrawerRoute] = useState<string | null>(null);
+	const drawerOpen = drawerRoute !== null;
+	if (drawerOpen && (!narrow || drawerRoute !== routeKey)) {
+		setDrawerRoute(null);
+	}
 	const explorerOpen = narrow ? drawerOpen : sidebarOpen;
 
 	useLayoutEffect(() => {
@@ -71,11 +76,6 @@ function VaultShellBody({ route }: { readonly route: VaultRoute }) {
 		observer.observe(el);
 		return () => observer.disconnect();
 	}, []);
-
-	const noteId = route.kind === "note" ? route.noteId : undefined;
-	useEffect(() => {
-		setDrawerOpen(false);
-	}, [narrow, route.kind, noteId]);
 
 	useEffect(() => {
 		const onKeyDown = (e: KeyboardEvent) => {
@@ -104,7 +104,9 @@ function VaultShellBody({ route }: { readonly route: VaultRoute }) {
 					className={styles["ribbonBtn"]}
 					data-active={explorerOpen ? "true" : undefined}
 					onClick={() =>
-						narrow ? setDrawerOpen(!drawerOpen) : setSidebarOpen(!sidebarOpen)
+						narrow
+							? setDrawerRoute(drawerOpen ? null : routeKey)
+							: setSidebarOpen(!sidebarOpen)
 					}
 					title={t("explorer")}
 					type="button"
@@ -116,7 +118,7 @@ function VaultShellBody({ route }: { readonly route: VaultRoute }) {
 					className={styles["ribbonBtn"]}
 					data-active={route.kind === "graph" ? "true" : undefined}
 					onClick={() => {
-						setDrawerOpen(false);
+						setDrawerRoute(null);
 						go({ kind: "graph" });
 					}}
 					title={t("graph")}
@@ -145,7 +147,7 @@ function VaultShellBody({ route }: { readonly route: VaultRoute }) {
 			</nav>
 
 			{explorerOpen ? (
-				<VaultExplorer onPicked={() => setDrawerOpen(false)} />
+				<VaultExplorer onPicked={() => setDrawerRoute(null)} />
 			) : null}
 
 			<main className={styles["vaultStage"]}>
