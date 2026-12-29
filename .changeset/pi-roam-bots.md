@@ -20,6 +20,7 @@
 
 **CHANGES**
 
+- Bots now get the same instructions to handle routine decisions and keep working whether you’re watching or away. When you’re watching, they also give brief progress updates.
 - Settings shows where each rule comes from. You can edit the instructions for quiet-time reviews or restore the default.
 
 - The default rules now cover any kind of work. Bots still ask before finalizing changes to shared work. Your own rules stay as you wrote them.
