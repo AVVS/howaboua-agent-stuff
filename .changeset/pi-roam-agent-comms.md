@@ -4,6 +4,7 @@
 
 **FEATURES**
 
+- When a new context window starts, Notes can show the main agent up to four contacts from the previous window and remind it to check who’s still reachable.
 - The Swarm overview tracks completed Board threads automatically. Agents no longer have to report progress separately.
 - The Swarm graph draws who talks to whom. The newest lines light up, and you can replay how it went.
 - What only you can decide now also lands in your **Inbox** as well as under **Needs you** in the Swarm pane.
