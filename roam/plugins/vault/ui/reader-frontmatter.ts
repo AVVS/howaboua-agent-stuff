@@ -10,7 +10,8 @@ export function useReaderFrontmatter(
 ) {
 	useLayoutEffect(() => {
 		const container = stage.current;
-		if (!container || !content?.startsWith("---")) return;
+		const marker = styles["boundary"];
+		if (!container || !marker || !content?.startsWith("---")) return;
 		const source = content.replaceAll("\r\n", "\n");
 		const { body, hasFrontmatter } = parseFrontmatter(source);
 		if (!hasFrontmatter) return;
@@ -21,9 +22,9 @@ export function useReaderFrontmatter(
 		const sync = () => {
 			const next = container.querySelector(selector);
 			if (next === boundary) return;
-			boundary?.classList.remove(styles["boundary"]);
+			boundary?.classList.remove(marker);
 			boundary = next;
-			boundary?.classList.add(styles["boundary"]);
+			boundary?.classList.add(marker);
 		};
 		// HostedView loads independently and remounts the reader after editing.
 		const observer = new MutationObserver(sync);
@@ -35,7 +36,7 @@ export function useReaderFrontmatter(
 		sync();
 		return () => {
 			observer.disconnect();
-			boundary?.classList.remove(styles["boundary"]);
+			boundary?.classList.remove(marker);
 		};
 	}, [stage, content]);
 }
