@@ -420,6 +420,8 @@ export function NoteView({
 
 			{inspectorOpen ? (
 				<NoteInspector
+					stageRef={docStageRef}
+					onEdit={() => setDrawerOpen(false)}
 					note={note}
 					diagnostics={diagnostics}
 					unlinkedMentions={unlinkedMentions}
