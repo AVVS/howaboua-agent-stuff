@@ -6,6 +6,7 @@ import {
 	epochOf,
 	eq,
 	invalid,
+	lte,
 	type PersonId,
 	type PiPersonRow,
 	query,
@@ -38,12 +39,45 @@ import {
 	type StoreEnv,
 } from "./types.ts";
 
+const READ_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+// Inbox refreshes and notification lists drain a recipient's backlog in small batches.
+export async function maintainNotifications(
+	env: StoreEnv,
+	tx: Tx,
+	personId: string,
+) {
+	const now = epochNow();
+	const cutoff = now - READ_RETENTION_MS;
+	const { items } = await tx.page(
+		env.tables.notifs,
+		query(NotificationsTable)
+			.where((r) =>
+				and(
+					eq(r.recipientId, personId),
+					eq(r.read, true),
+					lte(r.readAt, cutoff),
+				),
+			)
+			.orderBy((r) => r.readAt, "asc")
+			.orderBy((r) => r.id, "asc"),
+		50,
+	);
+	for (const { id, readAt } of items) {
+		// Legacy read rows lack a timestamp. Give them a full week from first maintenance.
+		if (readAt === 0) tx.update(env.tables.notifs, { id }, { readAt: now });
+		else tx.delete(env.tables.notifs, { id });
+	}
+	return cutoff;
+}
+
 export async function countUnread(
 	env: StoreEnv,
 	personId: string,
 	ctx: RoamContext,
 ): Promise<number> {
 	return env.tx(async (tx) => {
+		await maintainNotifications(env, tx, personId);
 		const { items } = await tx.page(
 			env.tables.notifs,
 			query(NotificationsTable)
@@ -439,6 +473,7 @@ export async function createNotification(
 			postId: postId ?? "",
 			postExcerpt: excerpt(postExcerpt, 140),
 			read: false,
+			readAt: 0,
 			createdAt: epochNow(),
 		});
 	}, ctx);

@@ -1,8 +1,10 @@
 // Read queries: timeline, thread, search, mentions, notifications, bookmarks, mutes, media.
 import {
 	and,
+	epochNow,
 	epochOf,
 	eq,
+	gt,
 	invalid,
 	lt,
 	lte,
@@ -25,7 +27,12 @@ import {
 } from "../contract.ts";
 import type { RoamContext } from "../plugin.ts";
 import { AccessChecker, type FeedCaller } from "./access.ts";
-import { actorMutes, allKnownActors, resolveMutes } from "./actors.ts";
+import {
+	actorMutes,
+	allKnownActors,
+	maintainNotifications,
+	resolveMutes,
+} from "./actors.ts";
 import { hydratePosts, threadDescendants } from "./hydrate.ts";
 import { readMediaFile } from "./media.ts";
 import { decodeCursor, encodeCursor } from "./parse.ts";
@@ -334,7 +341,11 @@ export async function queryThread(
 			let count = 0;
 			for (const item of items) {
 				if (item.postId && viewedIds.has(item.postId)) {
-					tx.put(env.tables.notifs, { ...item, read: true });
+					tx.update(
+						env.tables.notifs,
+						{ id: item.id },
+						{ read: true, readAt: epochNow() },
+					);
 					count += 1;
 				}
 			}
@@ -475,10 +486,13 @@ export async function queryNotifications(
 			or(lt(r.createdAt, at), and(eq(r.createdAt, at), lt(r.id, cursor.id))),
 		);
 	}
-	const items = await env.tx(
-		async (tx) => (await tx.page(env.tables.notifs, q, limit + 1)).items,
-		ctx,
-	);
+	const items = await env.tx(async (tx) => {
+		const cutoff = await maintainNotifications(env, tx, personId);
+		const visible = q.where((r) =>
+			or(eq(r.read, false), eq(r.readAt, 0), gt(r.readAt, cutoff)),
+		);
+		return (await tx.page(env.tables.notifs, visible, limit + 1)).items;
+	}, ctx);
 	const hasMore = items.length > limit;
 	const page = hasMore ? items.slice(0, limit) : items;
 	const last = page[page.length - 1];
@@ -514,7 +528,11 @@ export async function markNotificationsRead(
 		if (!boundary || boundary.recipientId !== personId) return false;
 		if (!includeOlder) {
 			if (boundary.read) return false;
-			tx.update(env.tables.notifs, { id: upTo }, { read: true });
+			tx.update(
+				env.tables.notifs,
+				{ id: upTo },
+				{ read: true, readAt: epochNow() },
+			);
 		} else {
 			// Match the list's order, including ties. New arrivals stay unread.
 			tx.updateWhere(
@@ -528,7 +546,7 @@ export async function markNotificationsRead(
 							and(eq(r.createdAt, boundary.createdAt), lte(r.id, boundary.id)),
 						),
 					),
-				{ read: true },
+				{ read: true, readAt: epochNow() },
 			);
 		}
 		return true;

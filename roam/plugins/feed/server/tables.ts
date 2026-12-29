@@ -108,7 +108,7 @@ export const MutesTable = feedPlugin.table("mutes", {
 	},
 });
 
-export const NotificationsTable = feedPlugin.table("notifications", {
+const NotificationsTableV1 = feedPlugin.table("notifications", {
 	version: 1,
 	columns: {
 		id: str(),
@@ -126,6 +126,13 @@ export const NotificationsTable = feedPlugin.table("notifications", {
 		by_recipient_read: ["recipientId", "read"],
 	},
 });
+
+export const NotificationsTable = evolveTable(NotificationsTableV1, (t) =>
+	t
+		.add("readAt", int({ default: 0 }))
+		.dropIndex("by_recipient_read")
+		.index("by_recipient_read_at", ["recipientId", "read", "readAt"]),
+);
 
 export const PersonProfilesTable = feedPlugin.table("person-profiles", {
 	version: 1,
