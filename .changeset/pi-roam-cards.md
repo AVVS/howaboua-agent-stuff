@@ -15,6 +15,7 @@
 
 **FIXES**
 
+- Cards no longer stay blank when the browser can’t read a stylesheet. Thanks @sounfury!
 - Showing a card no longer tells the agent to end its turn while it still has work to do.
 - Agents are told to use a widget for games and standalone pages only when widgets are available.
 - The agent can recover the card instructions if it missed them the first time.
