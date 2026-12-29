@@ -180,7 +180,7 @@ export function createCodexTransportStream<TApi extends Api>(
 			// failure is worth retrying by its text: "overloaded", "connection lost".
 			if (isCodexConnectionLimitError(error))
 				throw new Error(
-					"Connection lost at Codex’s 60-minute limit. This tool call didn’t run. Ask me to continue.",
+					"Connection lost at Codex’s 60-minute limit. This tool call didn’t run.",
 					{ cause: error },
 				);
 			throw new Error(
