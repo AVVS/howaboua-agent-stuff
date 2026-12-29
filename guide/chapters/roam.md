@@ -33,7 +33,7 @@ On **Connected**, choose **Continue**. Check the model under **Session defaults*
 
 In **Coding**, open **Settings** at the bottom of the sidebar. Under **This Pi**, choose **Plugins**.
 
-Plugins can access all the data on this Pi. Only install software you trust. In the [Roam plugin catalogue](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/roam), you can check what each plugin does and inspect its source.
+Plugins can access all the data on this Pi. Only install software you trust. In the [Roam plugin catalogue](directory.html?platform=roam), you can check what each plugin does and inspect its source.
 
 Choose **Add plugin** and paste this into **Source**:
 

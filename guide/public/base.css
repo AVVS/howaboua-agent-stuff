@@ -186,9 +186,6 @@ footer a {
 	border-left: 1px solid var(--rule);
 	padding-left: 0.85rem;
 }
-.change-link .icon {
-	display: none;
-}
 .github {
 	gap: 0.2rem;
 }
@@ -361,22 +358,6 @@ dialog form {
 	display: block;
 	margin-top: 0.18rem;
 	color: var(--muted);
-}
-@media (max-width: 55rem) {
-	.change-link span {
-		display: none;
-	}
-	.change-link .icon {
-		display: block;
-		font-size: 1.15rem;
-	}
-	.change-link {
-		min-width: 2rem;
-		justify-content: center;
-	}
-	.change-link[aria-current] {
-		box-shadow: inset 0 -2px var(--lime);
-	}
 }
 @media (max-width: 46rem) {
 	:root {

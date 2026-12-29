@@ -4,7 +4,7 @@ Use Guardian to make the agent wait for approval before running a command. If yo
 
 ## Make Roam ask before running commands
 
-In [Roam](roam.html), open **Plugins**, choose **Add plugin** and enter `npm:@howaboua/pi-roam-guardian`. [Guardian](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/roam/plugins/guardian/docs) starts with no rules. Installing it alone won't stop anything.
+In [Roam](roam.html), open **Plugins**, choose **Add plugin** and enter `npm:@howaboua/pi-roam-guardian`. [Guardian](package-pi-roam-guardian.html) starts with no rules. Installing it alone won't stop anything.
 
 1. Open **Guardian** in Settings for the project you want to protect. Choose **Add a rule**.
 2. Set **Applies to** to **Shell commands**. Leave **Only when it matches** empty to catch every command.

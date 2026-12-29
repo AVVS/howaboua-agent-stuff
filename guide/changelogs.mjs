@@ -135,7 +135,7 @@ export function legacyChangelogs(pages, urls) {
 				slug,
 				title,
 				description: title,
-				body: `<section class="prose"><h1>${title}</h1><ul>${links.sort().join("")}</ul></section>`,
+				body: `<section class="directory prose legacy"><h1>${title}</h1><ul>${links.sort().join("")}</ul></section>`,
 			}),
 		);
 	}

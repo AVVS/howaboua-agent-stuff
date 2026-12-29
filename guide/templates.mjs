@@ -12,12 +12,17 @@ export function slugify(value) {
 		.replace(/-$/, "");
 }
 
-function navItem(url, label, current) {
+export function navItem(url, label, current) {
 	return `<a href="${url}" ${current ? 'aria-current="page"' : ""}>${label}</a>`;
 }
 
 export function layout({ slug, title, description, body }) {
 	const url = site + (slug === "index" ? "" : slug + ".html");
+	const isPackage = slug.startsWith("package-");
+	const reader = isPackage || topics[slug];
+	const jumpLabel = isPackage
+		? "Sections and packages"
+		: "Sections and chapters";
 	const page =
 		slug === "index"
 			? "Howaboua Agent Stuff · User guide"
@@ -43,22 +48,23 @@ export function layout({ slug, title, description, body }) {
 <link rel="preload" href="fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="${slug === "index" ? "home" : "reading"}.css">
+${isPackage ? '<link rel="stylesheet" href="package.css">' : ""}
 <script defer src="guide.js"></script>
 </head>
 <body>
-<a class="skip" href="#${topics[slug] ? "chapter" : "main"}">Skip to content</a>
+<a class="skip" href="#${reader ? "chapter" : "main"}">Skip to content</a>
 <header class="masthead">
 <nav class="wrap" aria-label="Main">
   <a href="./" class="brand" aria-label="Howaboua Agent Stuff home"><span class="word">${brand}</span><span class="suffix">User guide</span></a>
   ${navItem("./#guides", "Guides", slug === "index")}
-  ${topics[slug] ? `<button class="jump square" title="Sections and chapters" aria-label="Sections and chapters" aria-haspopup="dialog" hidden>${icon("list")}</button>` : ""}
+  ${reader ? `<button class="jump square" title="${jumpLabel}" aria-label="${jumpLabel}" aria-haspopup="dialog" hidden>${icon("list")}</button>` : ""}
   ${navItem("directory.html", "Directory", slug === "directory")}
-  <a class="change-link" href="changelog.html" aria-label="Changelog" title="Changelog" ${slug.startsWith("changelog") ? 'aria-current="true"' : ""}>${icon("history")}<span>Changelog</span></a>
   <button type="button" class="search-toggle" title="Search the guide (/)" aria-label="Search the guide" hidden>${icon("search")}<span>Search</span><kbd>/</kbd></button>
   <a class="github" href="${repo}" aria-label="GitHub repository" title="GitHub repository">GitHub ${icon("out")}</a>
 </nav>
 </header>
 <main class="wrap" id="main" tabindex="-1">${body}</main>
+${reader ? `<dialog id="jump" aria-label="${jumpLabel}" closedby="any"><form method="dialog"><button class="square" title="Close navigation" aria-label="Close navigation" autofocus>${icon("close")}</button></form></dialog>` : ""}
 <footer class="wrap">
   <a class="pet-link" href="pet.html" title="Meet Clawa"><img alt="Clawa" width="46" height="43" src="images/clawa.webp" loading="lazy"></a>
   <a href="https://howaboua.dev">Howaboua</a>
@@ -188,15 +194,14 @@ export function article({
   <div class="reader">
     ${contents(slug)}
     <article id="chapter" tabindex="-1">
-      <dialog id="jump" aria-label="Sections and chapters" closedby="any"><form method="dialog"><button class="square" title="Close navigation" aria-label="Close navigation" autofocus>${icon("close")}</button></form></dialog>
       <h1>${esc(title)}</h1>
       ${versions}
       <div class="prose">${html}</div>
       ${
 				related.length
 					? `<section class="related">
-        <h2>In the directory</h2>
-        ${related.map((item) => `<a href="directory.html#${slugify(item.title)}">${esc(item.title)} ${icon("arrow")}</a>`).join("")}
+        <h2>Packages</h2>
+        ${related.map((item) => `<a href="${item.url}">${esc(item.title)} · ${item.host} ${icon("arrow")}</a>`).join("")}
       </section>`
 					: ""
 			}

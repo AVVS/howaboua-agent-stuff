@@ -6,7 +6,8 @@ on:
     paths:
       - "guide/**"
       - ".changeset/*.md"
-      - "CHANGELOG.md"
+      - "**/CHANGELOG.md"
+      - "**/README.md"
       - ".github/workflows/guide.yml"
       - "package.json"
       - "pi/**/package.json"

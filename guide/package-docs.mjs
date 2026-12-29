@@ -83,13 +83,14 @@ function render(markdown, path, urls, reference) {
 		.transform(html);
 }
 
-export function packageDocs(project, urls, references) {
+export function packageDocuments(project, urls) {
+	const references = new Map();
 	const { path, slug } = project;
 	const markdown =
 		path === "pi/extensions/codex-wire"
 			? wire
 			: readFileSync(resolve(root, path, "README.md"), "utf8");
-	return render(markdown, path, urls, (file) => {
+	const docs = render(markdown, path, urls, (file) => {
 		if (!file.startsWith(path + "/")) return;
 		if (file === path + "/CHANGELOG.md") return slug + "-main.html";
 		if (file.endsWith("-CHANGELOG.md")) return;
@@ -97,20 +98,16 @@ export function packageDocs(project, urls, references) {
 			.slice(path.length + 1)
 			.replace(/(\/README)?\.md$/, "");
 		const url = slug + "-ref-" + slugify(relative) + ".html";
-		references?.set(file, url);
+		references.set(file, url);
 		return url;
 	});
-}
 
-export function packageReferences(project, urls) {
-	const references = new Map();
-	packageDocs(project, urls, references);
 	const links = new Map(urls);
 	for (const [path, url] of references) {
 		links.set(path, url);
 		if (path.endsWith("/README.md")) links.set(dirname(path), url);
 	}
-	return Array.from(references, ([path, url]) => {
+	const pages = Array.from(references, ([path, url]) => {
 		const markdown = readFileSync(resolve(root, path), "utf8").replace(
 			/^---\n[\s\S]*?\n---\n/,
 			"",
@@ -123,4 +120,5 @@ export function packageReferences(project, urls) {
 		const html = render(markdown, dirname(path), links);
 		return { path, url, title, html };
 	});
+	return { docs, references: pages };
 }

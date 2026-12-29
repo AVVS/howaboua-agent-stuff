@@ -76,7 +76,7 @@ That ends the trial. If you want to keep [Ask](ask.html) on its own, run:
 pi install npm:@howaboua/pi-ask
 ```
 
-If you want several [extensions and skills](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/pi/bundles), skip the standalone install and choose one bundle instead.
+If you want several [extensions and skills](directory.html?platform=pi), skip the standalone install and choose one bundle instead.
 
 **Extensions** adds tools, including Ask and [Live Voice](voice.html):
 

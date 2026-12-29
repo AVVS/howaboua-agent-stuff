@@ -90,51 +90,44 @@ function setupDirectory() {
 	if (!filters) return;
 	const input = filters.querySelector("input");
 	const select = filters.querySelector("select");
-	const changes = filters.closest(".changes");
+	const platform = new URLSearchParams(location.search).get("platform");
+	if (
+		platform &&
+		[...select.options].some((option) => option.value === platform)
+	)
+		select.value = platform;
 	const tools = Array.from(
-		document.querySelectorAll(".directory details"),
+		document.querySelectorAll(".package-row"),
 		(element) => ({
 			element,
-			text: (
-				(changes ? element : element.querySelector("summary")).textContent +
-				" " +
-				element.dataset.names
-			).toLowerCase(),
-			hosts: element.dataset.hosts?.split(" "),
+			text: (element.textContent + " " + element.dataset.names).toLowerCase(),
 		}),
 	);
 	function filter() {
 		const terms = input.value.toLowerCase().trim().split(/\s+/);
 		let n = 0;
-		for (const { element, text, hosts } of tools) {
+		for (const { element, text } of tools) {
 			element.hidden =
-				(select?.value && !hosts.includes(select.value)) ||
+				(select.value && element.dataset.host !== select.value) ||
 				!terms.every((t) => text.includes(t));
 			if (!element.hidden) n++;
 		}
 		filters.querySelector("[role=status]").textContent =
-			n + (changes ? " package" : " tool") + (n === 1 ? "" : "s");
-	}
-	function reveal() {
-		const target = document.getElementById(location.hash.slice(1));
-		if (!target?.matches("details")) return;
-		if (target.hidden) {
-			input.value = "";
-			if (select) select.value = "";
-			filter();
-		}
-		target.open = true;
-		target.scrollIntoView();
+			n + " package" + (n === 1 ? "" : "s");
 	}
 	filters.hidden = false;
 	filters.addEventListener("input", filter);
-	window.addEventListener("hashchange", reveal);
-	document.querySelector(".results").addEventListener("click", (event) => {
-		if (event.target.closest("a")?.href === location.href) reveal();
-	});
 	filter();
-	reveal();
 }
+
+// Old directory and changelog bookmarks now open the package itself.
+function followBookmark() {
+	const target = document.getElementById(location.hash.slice(1));
+	if (target?.matches(".package-row, .legacy a[id]"))
+		location.replace(target.href);
+}
+window.addEventListener("hashchange", followBookmark);
+followBookmark();
 
 function setupSearch() {
 	const trigger = document.querySelector(".search-toggle");
@@ -257,7 +250,9 @@ function setupReading() {
 	setupNavigation(nav);
 	nav.scrollTop = current.offsetTop - nav.clientHeight / 2;
 	const links = [...document.querySelectorAll(".outline a")];
-	const headings = [...document.querySelectorAll(".prose h2")];
+	const headings = links.map((link) =>
+		document.getElementById(decodeURIComponent(link.hash.slice(1))),
+	);
 	const bar = document.querySelector(".masthead");
 	function update() {
 		const top = bar.offsetHeight + 50;

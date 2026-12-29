@@ -4,8 +4,7 @@ import { layout, slugify, repo } from "./templates.mjs";
 import { icon } from "./icons.mjs";
 import catalog from "./catalog.json";
 import { published, checkedOn } from "./releases.mjs";
-import { sourceInstall } from "./source-install.mjs";
-import { changeLinks } from "./changelogs.mjs";
+import { resolve } from "node:path";
 
 const esc = Bun.escapeHTML;
 const hosts = {
@@ -17,29 +16,47 @@ const hosts = {
 	cursor: "Cursor",
 };
 
-function source(path) {
+function source(item, path, index) {
+	const dir = resolve(import.meta.dir, "..", path);
 	const [group] = path.split("/");
-	if (!hosts[group] || !existsSync(path))
+	if (!hosts[group] || !existsSync(dir))
 		throw new Error("Unknown project: " + path);
-	const file = path + "/package.json";
+	const file = dir + "/package.json";
 	const manifest = existsSync(file)
 		? JSON.parse(readFileSync(file, "utf8"))
 		: null;
 	const version = published(path);
-	const cli = group === "roam" ? "pi-roam plugin" : manifest?.pi ? "pi" : null;
-	const command = cli && version ? cli + " install npm:" + manifest.name : null;
-	return { group, path, name: manifest?.name, command, version };
-}
-function releaseLabel({ group, version }) {
-	return (
-		hosts[group] + " · " + (version ? "npm " + esc(version) : "Source only")
-	);
+	const title = item.title;
+	const id = slugify(title) + (index ? "-" + group : "");
+	const slug =
+		"package-" + slugify(manifest?.name?.replace(/^@howaboua\//, "") || path);
+	const description =
+		item.paths.length > 1 && manifest?.description
+			? manifest.description
+			: item.summary;
+	return {
+		item,
+		group,
+		path,
+		name: manifest?.name,
+		version,
+		slug,
+		id,
+		title,
+		description,
+		url: slug + ".html",
+		host: hosts[group],
+	};
 }
 
-const packages = new Map();
-function projects(item) {
-	if (!packages.has(item)) packages.set(item, item.paths.map(source));
-	return packages.get(item);
+export const packages = catalog
+	.toSorted((a, b) => a.title.localeCompare(b.title, "en"))
+	.flatMap((item) =>
+		item.paths.map((path, index) => source(item, path, index)),
+	);
+
+export function releaseLabel({ host, version }) {
+	return host + " · " + (version ? "npm " + esc(version) : "Source only");
 }
 
 export function chapterVersions(slug, related, markdown) {
@@ -50,22 +67,21 @@ export function chapterVersions(slug, related, markdown) {
 	};
 	const rows = [];
 	let label;
-	for (const item of catalog) {
-		for (const project of projects(item)) {
-			const installed = commands.delete(project.name);
-			if (installed && !project.version)
-				throw new Error(slug + ": unpublished install " + project.name);
-			if (
-				!installed &&
-				!related.includes(item) &&
-				!extras[slug]?.includes(item.title)
-			)
-				continue;
-			label = releaseLabel(project);
-			rows.push(
-				`<li><a href="directory.html#${slugify(item.title)}">${esc(item.title)}</a> · ${label}</li>`,
-			);
-		}
+	for (const project of packages) {
+		const { item } = project;
+		const installed = commands.delete(project.name);
+		if (installed && !project.version)
+			throw new Error(slug + ": unpublished install " + project.name);
+		if (
+			!installed &&
+			!related.includes(project) &&
+			!extras[slug]?.includes(item.title)
+		)
+			continue;
+		label = releaseLabel(project);
+		rows.push(
+			`<li><a href="${project.url}">${esc(item.title)}</a> · ${label}</li>`,
+		);
 	}
 	if (commands.size)
 		throw new Error(slug + ": unknown installs " + [...commands].join(", "));
@@ -75,44 +91,17 @@ export function chapterVersions(slug, related, markdown) {
 	<ul>${rows.join("")}</ul></details>`;
 }
 
-function links(sources, changes) {
-	return sources
-		.map(
-			(project) => `
-    <div>
-      <a href="${repo}/tree/dev/${project.path}">${releaseLabel(project)} · Package guide ${icon("out")}</a>
-      ${project.command ? `<pre><code>${esc(project.command)}</code></pre>` : !project.version && project.group === "roam" ? sourceInstall(project.path) : ""}
-      <div>${changeLinks(project.name, changes)}</div>
-    </div>`,
-		)
-		.join("");
-}
-
-export function directory(search, changes) {
-	const rows = catalog
-		.toSorted((a, b) => a.title.localeCompare(b.title, "en"))
-		.map((item) => {
-			const { title, summary, chapter } = item;
-			const id = slugify(title);
-			const sources = projects(item);
-			const labels = sources.map((s) => hosts[s.group]).join(" · ");
-			const names = sources.map((s) => s.name).join(" ");
-			if (chapter && !topics[chapter])
-				throw new Error("Missing chapter for " + title);
-			search.push({
-				title,
-				section: "Directory · " + labels,
-				text: names + " " + summary,
-				url: "directory.html#" + id,
-			});
-			return `<details id="${id}" data-names="${esc(names)}" data-hosts="${sources.map((s) => s.group).join(" ")}">
-      <summary><span><strong>${esc(title)}</strong><span>${labels}</span></span>${esc(summary)}${icon("arrow")}</summary>
-      <div class="installs">${links(sources, changes)}
-      ${chapter ? `<a class="guide-link" href="${chapter}.html">${topics[chapter]} ${icon("arrow")}</a>` : ""}</div>
-    </details>`;
-		});
+export function directory() {
+	const rows = packages.map((project) => {
+		const { title, description, item, id, group, name, url } = project;
+		if (item.chapter && !topics[item.chapter])
+			throw new Error("Missing chapter for " + title);
+		return `<a class="package-row" id="${id}" href="${url}" data-names="${esc(name ?? "")}" data-host="${group}">
+			<span><strong>${esc(title)}</strong><span>${releaseLabel(project)}</span></span>
+			<span>${esc(description)}</span>${icon("arrow")}</a>`;
+	});
 	const description =
-		"Find a tool by name or by what you want to do. Open it for installation instructions and package documentation.";
+		"Browse package documentation, installation commands and release history.";
 	return layout({
 		slug: "directory",
 		title: "Tool directory",
@@ -120,8 +109,7 @@ export function directory(search, changes) {
 		body: `
     <section class="directory">
     <h1>Tool directory</h1>
-    <p class="lede">${description}</p>
-    <p>These guides follow <a href="${repo}/tree/dev">dev</a>. The npm releases shown here were checked on ${checkedOn} and may lack newer features. Only install tools you trust.</p>
+    <p>These docs follow dev. Some features may be newer than the npm releases checked on ${checkedOn}.</p>
     <div class="filters" hidden>
       <label>${icon("search")}<input type="search" aria-label="Filter tools" placeholder="Filter tools"></label>
       <select aria-label="Filter by platform">

@@ -7,11 +7,10 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
-import catalog from "./catalog.json";
+import { packagePages, localPackageLinks } from "./packages.mjs";
 import { topics } from "./contents.mjs";
 import { home, article, figure, site } from "./templates.mjs";
-import { directory, chapterVersions } from "./directory.mjs";
-import { changelogs } from "./changelogs.mjs";
+import { directory, chapterVersions, packages } from "./directory.mjs";
 
 const root = import.meta.dir;
 process.chdir(resolve(root, ".."));
@@ -36,23 +35,24 @@ function plain(html) {
 }
 
 const search = [];
-function chapter(slug) {
+function chapter(slug, urls) {
 	const source = readFileSync(join(root, "chapters", slug + ".md"), "utf8");
 	const [, title, body] = source.match(/^# (.+)\n\n([\s\S]+)/);
-	const html = Bun.markdown
-		.html(body, { headings: { ids: true } })
-		.replace(
-			/<p><img src="images\/([\w-]+)\.webp" alt="([^"]*)" \/><\/p>/g,
-			(_, file, alt) => {
-				if (!images.has(file)) throw new Error("Missing image: " + file);
-				return figure({
-					file,
-					alt: plain(alt),
-					caption: alt,
-					...images.get(file),
-				});
-			},
-		);
+	const html = localPackageLinks(
+		Bun.markdown.html(body, { headings: { ids: true } }),
+		urls,
+	).replace(
+		/<p><img src="images\/([\w-]+)\.webp" alt="([^"]*)" \/><\/p>/g,
+		(_, file, alt) => {
+			if (!images.has(file)) throw new Error("Missing image: " + file);
+			return figure({
+				file,
+				alt: plain(alt),
+				caption: alt,
+				...images.get(file),
+			});
+		},
+	);
 	const description = plain(html.split("</p>")[0]);
 	const url = slug + ".html";
 	search.push({ title, section: topics[slug], text: description, url });
@@ -69,7 +69,7 @@ function chapter(slug) {
 		});
 	}
 	if (!headings.length) throw new Error("No sections found for " + slug);
-	const related = catalog.filter((item) => item.chapter === slug);
+	const related = packages.filter(({ item }) => item.chapter === slug);
 	const versions = chapterVersions(slug, related, source);
 	return article({
 		slug,
@@ -83,10 +83,12 @@ function chapter(slug) {
 }
 
 const pages = new Map([["index.html", home(images)]]);
+const packageSearch = [];
+const chapterUrls = packagePages(pages, packageSearch, plain);
 for (const slug of Object.keys(topics))
-	pages.set(slug + ".html", chapter(slug));
-const changes = changelogs(pages, search);
-pages.set("directory.html", directory(search, changes));
+	pages.set(slug + ".html", chapter(slug, chapterUrls));
+pages.set("directory.html", directory());
+search.push(...packageSearch);
 
 for (const [path, html] of pages) {
 	const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
@@ -98,7 +100,8 @@ for (const [path, html] of pages) {
 			(href !== "./" && existsSync(join(root, "public", href)))
 		)
 			continue;
-		const [file, hash] = href.split("#");
+		const [location, hash] = href.split("#");
+		const [file] = location.split("?");
 		const target = pages.get(file === "./" ? "index.html" : file || path);
 		if (!target || (hash && !target.includes(` id="${hash}"`)))
 			throw new Error(`${path}: broken link to ${href}`);
