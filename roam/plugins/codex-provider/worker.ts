@@ -601,7 +601,7 @@ export default defineFacet((host, self) => {
 						const { usage, window } = await compactCodex(
 							model,
 							transcript,
-							{ ...options, ...prepared },
+							{ ...options, ...prepared, requiredCompaction: job.required },
 							responsesLite,
 							{ tokens: keepTokens, skip: isSummary },
 						);

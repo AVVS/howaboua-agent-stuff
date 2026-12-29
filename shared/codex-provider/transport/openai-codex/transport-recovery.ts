@@ -212,7 +212,14 @@ export function createCodexTransportStream<TApi extends Api>(
 			const newOutput = () =>
 				createInitialAssistantMessage(model, providerThinkingLevel);
 			const lane = request.lane;
-			const streamMaxRetries = codexStreamMaxRetries(effectiveOptions);
+			// A trigger identifies V2, not whether a turn depends on it. Unknown
+			// phases stay on the bounded post-turn policy.
+			const optionalCompaction =
+				lane === "compaction" && !effectiveOptions.requiredCompaction;
+			const configuredRetries = codexStreamMaxRetries(effectiveOptions);
+			const streamMaxRetries = optionalCompaction
+				? Math.min(2, configuredRetries)
+				: configuredRetries;
 			const callerSignal = effectiveOptions.signal;
 			const recovery = new CodexRecoveryBudget(effectiveOptions);
 			let body = initialBody;
@@ -567,7 +574,7 @@ export function createCodexTransportStream<TApi extends Api>(
 					// policy. Optional work and unclassified compactions stay bounded.
 					if (
 						error instanceof CodexConnectionFailed &&
-						lane === "response" &&
+						!optionalCompaction &&
 						callerSignal &&
 						streamMaxRetries > 0
 					) {
