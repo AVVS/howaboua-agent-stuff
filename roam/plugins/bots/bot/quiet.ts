@@ -67,7 +67,9 @@ export function quietTurns(waits: ReturnType<typeof persistentWaits>) {
 				run?.first &&
 				input &&
 				waits(api.conversationId, run.first)?.takeInterruption(input) &&
-				!(await api.snapshot(InboxDoc, api.conversationId, ctx))?.items.length
+				!(await api.snapshot(InboxDoc, api.conversationId, ctx))?.items.some(
+					(item) => item.mode !== "followUp",
+				)
 			)
 				throw new Error(CHECK_WAIT);
 			kept = note ?? "";

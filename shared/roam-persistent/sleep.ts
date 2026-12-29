@@ -17,7 +17,8 @@ export function persistentSleep(
 ) {
 	return defineTool({
 		name: "sleep",
-		description: SLEEP_DESCRIPTION,
+		description:
+			SLEEP_DESCRIPTION + ". Queued replies wait until this turn ends.",
 		direct: true,
 		scope: "main",
 		callers: ["model"],
@@ -51,8 +52,12 @@ export function persistentSleep(
 			};
 			listeners.add(retire);
 			try {
+				// Durable places follow-ups only after a final answer. Waking for one
+				// would interrupt every subsequent sleep on the same queued message.
+				const wakeItems = () =>
+					inbox.value.items.filter((item) => item.mode !== "followUp");
 				const check = () => {
-					if (inbox.value.items.length) resolve();
+					if (wakeItems().length) resolve();
 				};
 				inbox.start(async () => check());
 				check();
@@ -63,7 +68,7 @@ export function persistentSleep(
 				const closed = await Promise.race([promise, inbox.closed]);
 				signal?.throwIfAborted();
 				if (closed) throw new Error("Conversation unavailable");
-				const items = inbox.value.items;
+				const items = wakeItems();
 				const routine =
 					active() &&
 					items.length > 0 &&
@@ -85,9 +90,7 @@ export function persistentSleep(
 									: "Timer expired",
 						},
 					],
-					control: {
-						terminate: !active() || items.some((i) => i.mode === "followUp"),
-					},
+					control: { terminate: !active() },
 				};
 			} finally {
 				listeners.delete(retire);
