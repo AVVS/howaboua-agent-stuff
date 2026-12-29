@@ -2,6 +2,7 @@ import { gallery, platforms, sections, topics } from "./contents.mjs";
 import { icon } from "./icons.mjs";
 
 export const repo = "https://github.com/IgorWarzocha/howaboua-agent-stuff";
+export const site = "https://igorwarzocha.github.io/howaboua-agent-stuff/";
 const esc = Bun.escapeHTML;
 
 export function slugify(value) {
@@ -16,6 +17,7 @@ function navItem(url, label, current) {
 }
 
 export function layout({ slug, title, description, body }) {
+	const url = site + (slug === "index" ? "" : slug + ".html");
 	const page =
 		slug === "index"
 			? "Howaboua Agent Stuff · User guide"
@@ -28,6 +30,12 @@ export function layout({ slug, title, description, body }) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(page)}</title>
 <meta name="description" content="${esc(description)}">
+<link rel="canonical" href="${url}">
+<meta property="og:url" content="${url}">
+<meta property="og:type" content="website">
+<meta property="og:image" content="${site}preview.png">
+<meta property="og:image:alt" content="Howaboua Agent Stuff user guide">
+<meta name="twitter:card" content="summary_large_image">
 <meta property="og:title" content="${esc(page)}">
 <meta property="og:description" content="${esc(description)}">
 <meta name="theme-color" content="#1b2119">
@@ -43,6 +51,7 @@ export function layout({ slug, title, description, body }) {
 <nav class="wrap" aria-label="Main">
   <a href="./" class="brand" aria-label="Howaboua Agent Stuff home"><span class="word">${brand}</span><span class="suffix">User guide</span></a>
   ${navItem("./#guides", "Guides", slug === "index")}
+  ${topics[slug] ? `<button class="jump square" title="Sections and chapters" aria-label="Sections and chapters" aria-haspopup="dialog" hidden>${icon("list")}</button>` : ""}
   ${navItem("directory.html", "Directory", slug === "directory")}
   <button type="button" class="search-toggle" title="Search the guide (/)" aria-label="Search the guide" hidden>${icon("search")}<span>Search</span><kbd>/</kbd></button>
   <a class="github" href="${repo}" aria-label="GitHub repository" title="GitHub repository">GitHub ${icon("out")}</a>
@@ -157,7 +166,15 @@ function contents(slug) {
 		.join("")}</nav>`;
 }
 
-export function article({ slug, title, description, html, headings, related }) {
+export function article({
+	slug,
+	title,
+	description,
+	html,
+	headings,
+	related,
+	versions,
+}) {
 	const ids = Object.keys(topics);
 	const i = ids.indexOf(slug);
 	const next = ids[i + 1],
@@ -170,8 +187,9 @@ export function article({ slug, title, description, html, headings, related }) {
   <div class="reader">
     ${contents(slug)}
     <article id="chapter" tabindex="-1">
-      <a class="back" href="./#guides">${icon("list")} All guides</a>
+      <dialog id="jump" aria-label="Sections and chapters" closedby="any"><form method="dialog"><button class="square" title="Close navigation" aria-label="Close navigation" autofocus>${icon("close")}</button></form></dialog>
       <h1>${esc(title)}</h1>
+      ${versions}
       <div class="prose">${html}</div>
       ${
 				related.length

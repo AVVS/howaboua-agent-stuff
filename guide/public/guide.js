@@ -230,10 +230,30 @@ function setupSearch() {
 	});
 }
 
+function setupNavigation(chapters) {
+	const trigger = document.querySelector(".jump");
+	const dialog = document.querySelector("#jump");
+	const outline = document.querySelector(".outline");
+	trigger.hidden = false;
+	trigger.onclick = () => {
+		dialog.replaceChildren(
+			dialog.querySelector("form"),
+			outline.cloneNode(true),
+			chapters.cloneNode(true),
+		);
+		dialog.showModal();
+		dialog.scrollTop = 0;
+	};
+	dialog.addEventListener("click", (event) => {
+		if (event.target.closest("a")) dialog.close();
+	});
+}
+
 function setupReading() {
 	const current = document.querySelector(".chapters [aria-current]");
 	if (!current) return;
 	const nav = current.parentElement;
+	setupNavigation(nav);
 	nav.scrollTop = current.offsetTop - nav.clientHeight / 2;
 	const links = [...document.querySelectorAll(".outline a")];
 	const headings = [...document.querySelectorAll(".prose h2")];

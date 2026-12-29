@@ -70,8 +70,7 @@ export const topics = Object.assign(
 
 // Where the walkthrough works, which may be narrower than package availability.
 export function platforms(slug) {
-	if (["roam", "bots", "feed", "routines", "vault"].includes(slug))
-		return "roam";
+	if (["roam", "bots", "feed", "vault"].includes(slug)) return "roam";
 	if (["terminal", "workspace", "pet", "charts"].includes(slug))
 		return "terminal";
 	if (["mcp", "skills"].includes(slug)) return "terminal other";

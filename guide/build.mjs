@@ -9,8 +9,8 @@ import {
 import { join, resolve } from "node:path";
 import catalog from "./catalog.json";
 import { topics } from "./contents.mjs";
-import { home, article, figure } from "./templates.mjs";
-import { directory } from "./directory.mjs";
+import { home, article, figure, site } from "./templates.mjs";
+import { directory, chapterVersions } from "./directory.mjs";
 
 const root = import.meta.dir;
 process.chdir(resolve(root, ".."));
@@ -69,7 +69,16 @@ function chapter(slug) {
 	}
 	if (!headings.length) throw new Error("No sections found for " + slug);
 	const related = catalog.filter((item) => item.chapter === slug);
-	return article({ slug, title, description, html, headings, related });
+	const versions = chapterVersions(slug, related, source);
+	return article({
+		slug,
+		title,
+		description,
+		html,
+		headings,
+		related,
+		versions,
+	});
 }
 
 const pages = new Map([["index.html", home(images)]]);
@@ -99,6 +108,31 @@ cpSync(join(root, "public"), dist, { recursive: true });
 for (const [path, html] of pages)
 	writeFileSync(join(dist, path), html.replace(/[\t ]+$/gm, ""));
 writeFileSync(join(dist, "search.json"), JSON.stringify(search));
+const urls = [...pages.keys()].map(
+	(path) => site + (path === "index.html" ? "" : path),
+);
+writeFileSync(
+	join(dist, "sitemap.xml"),
+	`<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.map((url) => `  <url><loc>${url}</loc></url>`).join("\n")}
+</urlset>\n`,
+);
+writeFileSync(
+	join(dist, "404.html"),
+	`<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Page not found · Howaboua Agent Stuff</title>
+<link rel="stylesheet" href="${site}base.css">
+<link rel="stylesheet" href="${site}reading.css">
+</head><body><main class="wrap"><section class="directory">
+<h1>Page not found</h1>
+<p class="lede">This link may be out of date. <a href="${site}#guides">Browse the guides</a> or <a href="${site}directory.html">find a tool in the directory</a>.</p>
+</section></main></body></html>\n`,
+);
 console.log(
 	`Built ${pages.size} pages and ${search.length} search entries in guide/dist.`,
 );

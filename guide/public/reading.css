@@ -43,8 +43,47 @@
 	color: var(--lime);
 	border-left: 2px solid;
 }
-.back {
+.masthead .jump {
 	display: none;
+}
+#jump {
+	width: min(92vw, 26rem);
+	max-height: 85dvh;
+	padding: 0 1rem 1rem;
+}
+#jump form {
+	position: sticky;
+	top: 0;
+	background: var(--paper);
+	justify-content: end;
+}
+#jump nav {
+	display: block;
+	position: static;
+	max-height: none;
+	overflow: visible;
+}
+#jump a {
+	padding-block: 0.7rem;
+}
+#jump .chapters {
+	margin-top: 1rem;
+}
+.versions {
+	color: var(--muted);
+	margin-top: 1rem;
+	line-height: 1.5;
+}
+.versions summary {
+	width: fit-content;
+	color: var(--blue);
+}
+.versions ul {
+	padding-left: 1.2rem;
+}
+.installs {
+	overflow-wrap: anywhere;
+	line-height: 1.5;
 }
 .reader h1,
 .directory h1 {
@@ -182,14 +221,14 @@ figcaption {
 }
 .related a,
 .pager a,
-.back,
+.versions a,
 .installs a {
 	color: var(--blue);
 	text-decoration: none;
 }
 .related a:hover,
 .pager a:hover,
-.back:hover,
+.versions a:hover,
 .installs a:hover {
 	color: var(--peach);
 }
@@ -301,6 +340,12 @@ summary::-webkit-details-marker {
 	color: var(--lime);
 }
 @media (max-width: 70rem) {
+	.masthead .jump {
+		display: inline-flex;
+	}
+	.masthead:has(.jump:not([hidden])) a[href="./#guides"] {
+		display: none;
+	}
 	.reader {
 		grid-template-columns: 13rem minmax(0, 1fr);
 	}
@@ -318,12 +363,7 @@ summary::-webkit-details-marker {
 	.chapters {
 		display: none;
 	}
-	.back {
-		display: inline-flex;
-		gap: 0.45rem;
-		align-items: center;
-		margin-bottom: 1.4rem;
-	}
+
 	.directory {
 		margin-top: 2.5rem;
 	}

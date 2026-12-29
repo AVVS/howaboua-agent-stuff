@@ -1,5 +1,7 @@
 # Howaboua Agent Stuff
 
+**[User guide](https://igorwarzocha.github.io/howaboua-agent-stuff/)** · [Start with Pi Roam](https://igorwarzocha.github.io/howaboua-agent-stuff/roam.html) · [Start in the terminal](https://igorwarzocha.github.io/howaboua-agent-stuff/terminal.html) · [Tool directory](https://igorwarzocha.github.io/howaboua-agent-stuff/directory.html)
+
 Plugins for Pi Roam, terminal extensions for Pi, and tools for working with agents across chats, projects and machines.
 
 ## Pi Roam
