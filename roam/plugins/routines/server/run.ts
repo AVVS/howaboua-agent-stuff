@@ -31,7 +31,7 @@ export function runRoutine(
 		if (state.archived)
 			return { ending: "quiet", text: "Skipped: the session is archived" };
 		const request = `routine:${routine.id}:${slot}`;
-		const outcome = await attempt(routine, request, root, event);
+		const { outcome, runner } = await attempt(routine, request, root, event);
 		const explicitFeed =
 			outcome.feedText !== undefined || outcome.feedCard !== undefined;
 		const shouldPublishFeed =
@@ -110,14 +110,13 @@ export function runRoutine(
 			try {
 				const text = failed(name, outcome.text);
 				const requestId = request + ":failed";
-				// A worker failure can itself be the reason for this alert. Keep the server delivery fallback.
-				const steered = await root
-					.get(Runner, { session })
-					.then((runner) =>
-						runner.steerAlert({ name, text, request: requestId }, root),
-					)
-					.catch(() => false);
-				if (steered) return outcome;
+				// A failed connection goes straight to the fallback, without waiting for the same worker again.
+				if (
+					await runner
+						?.steerAlert({ name, text, request: requestId }, root)
+						.catch(() => false)
+				)
+					return outcome;
 				const control = await root.get(SessionControl, { session });
 				await control.send(
 					{
@@ -142,11 +141,11 @@ async function attempt(
 	request: string,
 	root: RoamContext,
 	event?: string,
-): Promise<Outcome> {
+) {
 	const { conversation, inChat, memory, name, prompt, script, tool } = routine;
 	try {
 		const runner = await root.get(Runner, { session });
-		return await runner.run(
+		const outcome = await runner.run(
 			{
 				name,
 				script,
@@ -164,11 +163,13 @@ async function attempt(
 			},
 			root,
 		);
+		return { outcome, runner };
 	} catch (error) {
 		root.abortSignal?.throwIfAborted();
-		return {
+		const outcome: Outcome = {
 			ending: "failed",
 			text: error instanceof Error ? error.message : String(error),
 		};
+		return { outcome };
 	}
 }
