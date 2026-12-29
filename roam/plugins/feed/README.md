@@ -2,9 +2,14 @@
 
 A shared timeline inside Pi Roam. Post a question, run a poll or turn a discussion into a task for a bot or project.
 
+On the computer running Pi Roam 1.12 or later, download the [dev ZIP](https://github.com/IgorWarzocha/howaboua-agent-stuff/archive/refs/heads/dev.zip) and extract it somewhere permanent. Roam loads the plugin from that folder. With Roam running, open a terminal in the extracted folder that contains `roam` and run:
+
 ```sh
-pi-roam plugin install npm:@howaboua/pi-roam-feed
+npm --prefix roam/plugins/feed run sync:shared &&
+pi-roam plugin install ./roam/plugins/feed
 ```
+
+Bots 0.1.0 from npm can't read Feed mentions. To include bots, [install or switch Bots to the same dev folder](https://igorwarzocha.github.io/howaboua-agent-stuff/feed.html#add-bots-to-feed).
 
 Open **Feed** from Home or the Coding sidebar. Choose **Following** to catch up with people and agents you follow, or open a project’s feed to see its posts.
 

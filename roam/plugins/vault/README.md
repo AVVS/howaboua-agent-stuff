@@ -4,10 +4,10 @@ A Roam-native visual knowledge vault and constellation graph over your existing 
 
 ## Install
 
-Requires Pi Roam 1.12 or later.
+On the computer running Pi Roam 1.12 or later, download the [dev ZIP](https://github.com/IgorWarzocha/howaboua-agent-stuff/archive/refs/heads/dev.zip) and extract it somewhere permanent. Roam loads the plugin from that folder. With Roam running, open a terminal in the extracted folder that contains `roam` and run:
 
 ```sh
-pi-roam plugin install npm:@howaboua/pi-roam-vault
+pi-roam plugin install ./roam/plugins/vault
 ```
 
 No separate LSP binary, external daemon, or extra database is needed. Vault bundles a single `529 KB` cross-platform WebAssembly engine (`oxide/oxide.wasm`). It discovers your existing Roam Documents and lists every workspace you can access. Pins live in YAML frontmatter (`pinned: true`).
@@ -29,15 +29,15 @@ No separate LSP binary, external daemon, or extra database is needed. Vault bund
 
 Vault keeps a stateful, ACL-aware index inside WASM linear memory and updates it incrementally as notes change. On a 2,000-note synthetic vault benchmarked against upstream Rust `markdown-oxide` v0.26.0 over LSP stdio:
 
-| Operation (2,000 notes) | `markdown-oxide` | Blood `oxide.wasm` |
-| --- | ---: | ---: |
-| Binary size | 7.95 MB (native ELF) | 529 KB (WASM) |
-| Resolve target (goto-definition) | 15.65 ms | 3 us |
-| Complete `[[note#Heading` / `[[note#^block` | 23.09 ms / 22.92 ms | 7 us / 5 us |
-| Complete `#tag` | 37.83 ms | 10 us |
-| Complete `[[note-001` | 28.00 ms | 200 us |
-| Build full graph (2,001 nodes, 6,202 edges) | n/a | 3.28 ms |
-| Full-text search | n/a | 2.87 ms |
+| Operation (2,000 notes)                     |     `markdown-oxide` | Blood `oxide.wasm` |
+| ------------------------------------------- | -------------------: | -----------------: |
+| Binary size                                 | 7.95 MB (native ELF) |      529 KB (WASM) |
+| Resolve target (goto-definition)            |             15.65 ms |               3 us |
+| Complete `[[note#Heading` / `[[note#^block` |  23.09 ms / 22.92 ms |        7 us / 5 us |
+| Complete `#tag`                             |             37.83 ms |              10 us |
+| Complete `[[note-001`                       |             28.00 ms |             200 us |
+| Build full graph (2,001 nodes, 6,202 edges) |                  n/a |            3.28 ms |
+| Full-text search                            |                  n/a |            2.87 ms |
 
 Full 500-note and 2,000-note tables, methodology, and caveats are in [docs/benchmarks.md](./docs/benchmarks.md).
 

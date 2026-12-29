@@ -48,7 +48,7 @@ To check a whole project at once, ask Pi:
 
 ## Add Vault to Roam
 
-The owner can install [Vault](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/roam/plugins/vault) on [Pi Roam](roam.html) 1.12 or later. On the [dev branch](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/), choose **Code → Download ZIP**. Extract it on the computer running Roam. Keep the folder in place, as Roam loads Vault from it. Open a terminal there and run:
+On the computer running Pi Roam 1.12 or later, download the [dev ZIP](https://github.com/IgorWarzocha/howaboua-agent-stuff/archive/refs/heads/dev.zip) and extract it somewhere permanent. Roam loads the plugin from that folder. With Roam running, open a terminal in the extracted folder that contains `roam` and run:
 
 ```sh
 pi-roam plugin install ./roam/plugins/vault
