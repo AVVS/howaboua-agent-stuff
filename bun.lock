@@ -1236,6 +1236,7 @@
         "tsrs": "7.1.0",
       },
       "peerDependencies": {
+        "@earendil-works/chord": "^1.12.0",
         "@earendil-works/pi-roam": "^1.12.0",
       },
     },
