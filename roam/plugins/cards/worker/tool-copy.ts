@@ -13,7 +13,7 @@ export const STANDING = `cards: answer with an interactive card in the chat, dra
 First call {parts: ["Table", "Badge"]}, everything the card needs → how to write it. Second call {card} → drawn. Call state to read back live shared checklist/choice/number values. Always included: Col Row Card Title Text Button. Others: Box Grid Carousel Divider Spacer Caption Label Badge Icon Link Image Markdown Quote Code Math List IconButton Pressable Form Input TextArea Select RadioGroup SegmentedControl Checkbox Slider DatePicker Timer Table Chart Flashcard Celebration HtmlView Drawing. Also ask for Entity → chat mentions and attached files, Shared → checklist, choice or number everyone sees, lists → card adds, removes, ticks, filters or sorts items. stats → groups, averages, percentages, finance, units. dates → date maths. text → plurals, durations, splitting.`;
 
 export const DRAWN =
-	"Added to chat. End your turn without repeating the card. Only @ToAssistant sends a user reply";
+	"Added to chat. Don’t repeat the card. Only @ToAssistant sends a reply, queued for after this turn.";
 
 export const refused = (problems: readonly string[], unread: boolean) =>
 	`Not shown, fix and send the whole card again:\n${problems.map((problem) => `- ${problem}`).join("\n")}${unread ? "\nYou haven't asked for any parts yet. Do that first" : ""}`;

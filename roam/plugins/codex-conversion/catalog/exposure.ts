@@ -1,6 +1,7 @@
 import type { Agent } from "@earendil-works/pi-roam/v1/worker";
 import type { CatalogueRow, ToolExposure } from "../contract.ts";
 import { PSYCHOSCRIPT_ENVIRONMENT } from "../shared/execution-copy.ts";
+import { REPORTS } from "./agent-guidance.ts";
 import {
 	cellReferences,
 	directSignature,
@@ -210,7 +211,7 @@ export function discovery(
 				". Known full names (tools.mcp__server__tool) wait for registration. Don’t guess aliases."
 			: "",
 		send && send + " steers the next step.",
-		(spawn || send) && "End your turn for automatic reports; never poll.",
+		(spawn || send) && REPORTS,
 		peer && peer + " steers across sessions; no report.",
 		"Call known signatures directly. All callable names: text(api()). Search ALL_TOOLS by name or description. Deferred: text(api(name)); tools marked ({})→await tools.NAME({}) for actions+args. Groups: text(api(group)) or text(api(group,action))",
 	]

@@ -41,7 +41,13 @@ import { Steering, steer, waitForAnswer, withdraw } from "./inbox/delivery.ts";
 import { askPlugin } from "./plugin.ts";
 import { askParameters, prepare } from "./inbox/request.ts";
 import { supervise, supervisor } from "./inbox/supervision.ts";
-import { ASK_DESCRIPTION, ASK_USAGE } from "./shared/tool-copy.ts";
+import { ASK_USAGE } from "./shared/tool-copy.ts";
+
+const delivery =
+	'Inbox questions (blocking by default): use delivery:"steer" only for independent, reversible work.';
+const wait = "Respect explicit waits. Always wait for approvals and handoffs.";
+const usage =
+	"Use Ask for blocking decisions, /grill or /fold, and Inbox handoffs; use an interactive Card (when available) for non-blocking visual exploration, tables, calculators, or live forms in chat.";
 
 const instructions = {
 	grill:
@@ -168,7 +174,7 @@ export default defineFacet((host, _self) => {
 
 			const askTool = defineTool({
 				name: agentTool(AskSettingsKind.name, "ask"),
-				description: `${ASK_DESCRIPTION} via Inbox. Use Ask for blocking decisions, /grill or /fold, and Inbox handoffs; use an interactive Card (when available) for non-blocking visual exploration, tables, calculators, or live forms in chat. Subagent questions also reach main. {} for usage`,
+				description: `${delivery} ${wait} ${usage} Subagent questions also reach main. {} for usage`,
 				parameters: askParameters,
 				structuredOutputSchema: unknown(),
 				executionMode: "sequential",
@@ -177,7 +183,7 @@ export default defineFacet((host, _self) => {
 					if (!Object.keys(args).length)
 						return answered(
 							ASK_USAGE +
-								"\nUse Ask for blocking decisions, /grill or /fold, and Inbox handoffs; use an interactive Card (when available) for non-blocking visual or live forms in chat." +
+								`\n${wait} With steer, continue only independent work until answered.\n${usage}` +
 								"\nMain only: {pending:true} or {reply:{id,responses:[{selections,other?,comment?}]}}. Prompt order, exact labels. Leave human decisions in Inbox",
 						);
 					if (args.pending !== undefined || args.reply)
@@ -220,8 +226,7 @@ export default defineFacet((host, _self) => {
 			});
 
 			return {
-				description:
-					"Ask the user structured questions, or hand them a manual step.",
+				description: delivery,
 				tools: [askTool, statusTool],
 				hooks: enabled.grill || enabled.fold ? [commands] : [],
 				again,

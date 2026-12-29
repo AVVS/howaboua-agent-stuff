@@ -3,6 +3,9 @@ import { arr, lit, obj, opt, str } from "@earendil-works/pi-roam/v1";
 
 type Native = Agent["callable"][number];
 
+export const REPORTS =
+	"Subagent reports arrive automatically, even mid-turn. Never poll.";
+
 // Project only the cell contract. Roam keeps its own declarations for native calls.
 function without(tool: Native, ...ignored: string[]) {
 	const parameters: { properties?: Record<string, unknown> } = tool.parameters;
@@ -26,8 +29,7 @@ export function agentGuidance(tool: Native): Native {
 				namespace: {
 					...tool.namespace,
 					description: "Delegate when work clearly splits or when asked.",
-					instructions:
-						"End your turn for automatic reports; never poll answer or list.",
+					instructions: REPORTS,
 				},
 			}
 		: tool;
