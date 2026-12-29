@@ -39,12 +39,15 @@ const readSkills = (session: SessionId, context: Context) =>
 		const things = await ctx.get(ThingsList, {
 			workspace: session as unknown as WorkspaceId,
 			kind: DocumentKind.name,
-			from: "",
+			from: "here",
 		});
 		const { rows } = await until(things.list, () => true, ctx);
 		const found = await Promise.all(
 			rows
-				.filter(({ name }) => name.startsWith(SKILL_PREFIX))
+				.filter(
+					({ name, available, hidden }) =>
+						available && !hidden && name.startsWith(SKILL_PREFIX),
+				)
 				.map(async (row) => {
 					const id = idOf(DocumentKind, row);
 					if (!id) return [];

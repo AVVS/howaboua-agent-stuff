@@ -1,5 +1,6 @@
 import { DISCA_PAGES, type DiscaPage, type DiscaPages } from "./contract.ts";
 import { STARTER } from "./shared/starter.ts";
+import type { ResidentPages } from "./shared/roam-resident/page-contract.ts";
 
 export const PAGE_TITLES: Readonly<Record<DiscaPage, string>> = {
 	identity: "Identity",
@@ -43,10 +44,14 @@ export function starterPageMarkdown(page: DiscaPage, name: string): string {
 	}
 }
 
-export function formatPageDirectory(pages: DiscaPages): string {
-	const lines = DISCA_PAGES.filter((page) => Boolean(pages[page])).map(
-		(page) => `- ${PAGE_TITLES[page]}: \`${pages[page]}\``,
-	);
+export function formatPageDirectory(
+	pages: DiscaPages,
+	listed?: ResidentPages,
+): string {
+	const links = new Set(Object.values(listed ?? {}));
+	const lines = DISCA_PAGES.filter(
+		(page) => pages[page] && !links.has(pages[page]),
+	).map((page) => `- ${PAGE_TITLES[page]}: \`${pages[page]}\``);
 	return [
 		"Your Roam Pages (read/edit with `pi__markdown_documents__document__read`, `edit`, `write`; Hard Rules are owner-locked in Settings):",
 		...lines,

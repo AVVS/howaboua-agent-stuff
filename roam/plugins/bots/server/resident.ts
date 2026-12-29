@@ -7,6 +7,7 @@ import {
 	type Static,
 	until,
 	Workspace,
+	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import {
 	makeThing,
@@ -49,6 +50,8 @@ import {
 } from "../tool-copy.ts";
 import { BotStore } from "./store.ts";
 import { Wakes } from "./wakes.ts";
+import { residentPages } from "../shared/roam-resident/pages.ts";
+import { botPage } from "../shared/roam-resident/page-contract.ts";
 
 const START = {
 	me: { key: "me", name: "Me", markdown: ME },
@@ -138,6 +141,21 @@ export function serveResidents(
 	currentGlobalRules: () => string = () => "",
 ) {
 	const ensuringWorkingRules = new Map<string, Promise<void>>();
+	const { peerPages, checkAdoption } = residentPages(
+		host,
+		"bots",
+		async (workspace, thing, ctx) => {
+			const ref = await ctx.get(BotKind.contract, { thing, workspace });
+			const read = withTicks(ref, "use") ?? withTicks(ref, "configure");
+			if (!read) return;
+			const { me, people, workingRules, curious } = await until(
+				read.pages,
+				() => true,
+				ctx,
+			);
+			return { identity: me, members: people, workingRules, curious };
+		},
+	);
 
 	thingServer(host, BotKind, {
 		values: [Resident],
@@ -162,6 +180,7 @@ export function serveResidents(
 				throw invalid("args", "Open the chat that should become a bot first");
 			const session = workspace as unknown as SessionId;
 			const pi = await (await ctx.get(Things, {})).pi({}, ctx);
+			const shared = await peerPages(session, ctx);
 			const page = (name: (typeof PAGES)[number]) =>
 				thingIdFor(pi, DocumentKind, pageKey(thing, START[name].key));
 			const bot = { session, about, face: "" };
@@ -174,11 +193,11 @@ export function serveResidents(
 					...bot,
 					handle,
 					pages: {
-						me: page("me"),
-						people: page("people"),
+						me: shared.identity ?? page("me"),
+						people: shared.members ?? page("people"),
 						decisions: page("decisions"),
-						curious: page("curious"),
-						workingRules: page("workingRules"),
+						curious: shared.curious ?? page("curious"),
+						workingRules: shared.workingRules ?? page("workingRules"),
 					},
 					rest: REST,
 					rules: "",
@@ -189,8 +208,15 @@ export function serveResidents(
 		},
 		made: async ({ thing, workspace, input, by }, ctx) => {
 			const things = await ctx.get(Things, {});
+			const pi = await things.pi({}, ctx);
+			const ref = await ctx.get(BotKind.contract, { thing, workspace });
+			const read = withTicks(ref, "use") ?? withTicks(ref, "configure");
+			if (!read) throw invalid("args", "Cannot read the new bot's pages.");
+			const pages = await until(read.pages, () => true, ctx);
 			for (const page of PAGES) {
 				const { key, name, markdown } = START[page];
+				if (pages[page] !== thingIdFor(pi, DocumentKind, pageKey(thing, key)))
+					continue;
 				await makeThing(
 					things,
 					DocumentKind,
@@ -254,18 +280,23 @@ export function serveResidents(
 								root,
 							);
 							if (!state || state.archived) return;
-							const { thing: docId } = await makeThing(
-								things,
-								DocumentKind,
-								{
-									workspace,
-									name: START.workingRules.name,
-									input: { markdown: START.workingRules.markdown },
-									by: { kind: "plugin", plugin: botsPlugin.name },
-									key: pageKey(thing, START.workingRules.key),
-								},
-								root,
-							);
+							const shared = await peerPages(now.session, root);
+							const docId =
+								shared.workingRules ??
+								(
+									await makeThing(
+										things,
+										DocumentKind,
+										{
+											workspace,
+											name: START.workingRules.name,
+											input: { markdown: START.workingRules.markdown },
+											by: { kind: "plugin", plugin: botsPlugin.name },
+											key: pageKey(thing, START.workingRules.key),
+										},
+										root,
+									)
+								).thing;
 							await resident.update(
 								(value) =>
 									value.pages.workingRules !== NO_PAGE
@@ -297,6 +328,24 @@ export function serveResidents(
 				about: () => self.derive([resident.value], ([value]) => value.about),
 				face: () => self.derive([resident.value], ([value]) => value.face),
 				pages: () => self.derive([resident.value], ([value]) => value.pages),
+				adoptPage: async (args, ctx) => {
+					await checkAdoption(args, ctx);
+					const key = botPage[args.page];
+					return resident.update((value) => {
+						if (
+							value.session !== args.session ||
+							value.pages[key] !== args.expected
+						)
+							throw invalid(
+								"args",
+								"The bot's pages changed. Reopen settings.",
+							);
+						return {
+							...value,
+							pages: { ...value.pages, [key]: args.replacement },
+						};
+					}, ctx);
+				},
 				rest: () => self.derive([resident.value], ([value]) => value.rest),
 				introduce: async (change, ctx) => {
 					const { session, handle, about, face, may } = {

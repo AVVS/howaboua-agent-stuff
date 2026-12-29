@@ -28,6 +28,7 @@ import { CHANNEL_POLICIES } from "./discord/config.ts";
 import { DISCORD_STATUS_TYPES, MAX_STATUS_LENGTH } from "./discord/presence.ts";
 import { messages } from "./messages.ts";
 import { discaPlugin } from "./plugin.ts";
+import { AdoptPage } from "./shared/roam-resident/page-contract.ts";
 
 const DiscordId = str({ max: 20 });
 const Ids = arr(DiscordId, { max: 200 });
@@ -251,7 +252,7 @@ const DiscaKindV2 = DiscaKindV1.evolve((e) =>
 		}),
 );
 /** Version 3 adds owner-locked Hard Rules, Roam Pages, disk import, and safe agent tuning. */
-export const DiscaKind = DiscaKindV2.evolve((e) =>
+const DiscaKindV3 = DiscaKindV2.evolve((e) =>
 	e
 		.addState("hardRules", DiscaRules)
 		.addState("pages", DiscaPages)
@@ -297,6 +298,24 @@ export const DiscaKind = DiscaKindV2.evolve((e) =>
 				"tune",
 			],
 		}),
+);
+export const DiscaKind = DiscaKindV3.evolve((e) =>
+	e.addMethod("adoptPage", AdoptPage, nul()).changeTick("configure", {
+		gives: [
+			"read",
+			"save",
+			"setSecret",
+			"importEnv",
+			"moveIn",
+			"lookAround",
+			"allowReading",
+			"setHardRules",
+			"ensurePages",
+			"importDiskPages",
+			"tune",
+			"adoptPage",
+		],
+	}),
 );
 export type DiscaId = IdOf<typeof DiscaKind>;
 export const DiscaId = str<DiscaId>();

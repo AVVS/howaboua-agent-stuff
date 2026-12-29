@@ -16,6 +16,7 @@ import {
 	shownText,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import type { DiscaPages } from "./contract.ts";
+import type { ResidentPages } from "./shared/roam-resident/page-contract.ts";
 import { ThreadMind } from "./memory/home.ts";
 import { newestFirst, Notes } from "./memory/notes.ts";
 import { formatPageDirectory, hasPages } from "./pages.ts";
@@ -84,6 +85,7 @@ export const identitySections = (
 	timeZone: () => string,
 	awake: (id: ConversationId) => boolean,
 	hasBot: () => boolean,
+	botPages: (id: ConversationId) => ResidentPages | undefined,
 ) => {
 	const personaFiles = () => files().filter((file) => !isRulesFile(file));
 	const rulesFiles = () => files().filter(isRulesFile);
@@ -91,7 +93,7 @@ export const identitySections = (
 		key: "who_you_are" | "disca_identity",
 		active: () => boolean,
 	) =>
-		section(key, async ({ agent, env, shown }, context) => {
+		section(key, async ({ agent, env, shown, conversationId }, context) => {
 			if (!active()) return;
 			const tools = [...agent.callable, ...agent.tools];
 			if (!hasMemory(tools)) return;
@@ -99,14 +101,23 @@ export const identitySections = (
 			if (kept !== undefined) return kept;
 			const currentPages = pages();
 			if (hasPages(currentPages)) {
+				const listed = botPages(conversationId);
 				const [identity, working] = await Promise.all([
-					readDiscaPage(currentPages.identity, context),
-					readDiscaPage(currentPages.workingRules, context),
+					listed?.identity === currentPages.identity
+						? undefined
+						: readDiscaPage(currentPages.identity, context),
+					listed?.workingRules === currentPages.workingRules
+						? undefined
+						: readDiscaPage(currentPages.workingRules, context),
 				]);
 				const identityText = (identity ?? "").trim();
 				const workingText = (working ?? "").trim();
-				if (!identityText && !workingText) return undefined;
-				return [identityText, workingText, formatPageDirectory(currentPages)]
+				if (!listed && !identityText && !workingText) return undefined;
+				return [
+					identityText,
+					workingText,
+					formatPageDirectory(currentPages, listed),
+				]
 					.filter(Boolean)
 					.join("\n\n");
 			}

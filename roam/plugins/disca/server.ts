@@ -16,6 +16,7 @@ import {
 	until,
 	untilAborted,
 	withAbortSignal,
+	withTicks,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import {
@@ -36,10 +37,12 @@ import {
 	DiscaPages,
 	DiscaRules,
 	DiscaSession,
+	DISCA_PAGES,
 	EMPTY_DISCA_PAGES,
 } from "./contract.ts";
 import { defaults, upgradeSettings } from "./defaults.ts";
 import { discaPlugin } from "./plugin.ts";
+import { residentPages } from "./shared/roam-resident/pages.ts";
 import {
 	FeedActors,
 	type FeedWakeEvent,
@@ -62,6 +65,11 @@ import {
 const MAX_ENV_BYTES = 64 * 1024;
 const RETRY_MS = 15_000;
 const DISCORD_MS = 20_000;
+
+function assertUnchanged(before: DiscaPages, after: DiscaPages) {
+	if (DISCA_PAGES.some((page) => before[page] !== after[page]))
+		throw invalid("args", "Pages changed. Reopen settings.");
+}
 
 export const EMPTY_STORED = {
 	settings: defaults,
@@ -168,6 +176,33 @@ const feedWakePrompt = (event: FeedWakeEvent) => {
 };
 
 export default defineFacet((host, self) => {
+	const { peerPages, checkAdoption } = residentPages(
+		host,
+		"disca",
+		async (workspace, thing, ctx) => {
+			const ref = await ctx.get(DiscaKind.contract, { thing, workspace });
+			const read = withTicks(ref, "use") ?? withTicks(ref, "read");
+			if (!read) return;
+			const home = await until(read.home, () => true, ctx);
+			if (home && String(home) !== workspace) return;
+			return until(read.pages, () => true, ctx);
+		},
+	);
+	async function reusePages(
+		session: SessionId,
+		pages: DiscaPages,
+		ctx: Parameters<typeof peerPages>[1],
+	) {
+		if (DISCA_PAGES.every((page) => pages[page])) return pages;
+		const shared = await peerPages(session, ctx);
+		const next = { ...pages };
+		for (const page of DISCA_PAGES) {
+			if (page === "emoji" || page === "wakeWords") continue;
+			const id = shared[page];
+			if (id && !next[page]) next[page] = id;
+		}
+		return next;
+	}
 	serveRequestTypes(self, [ConnectRequest]);
 	host.serve(AwakeSessions, (_params, self) => {
 		const documents = self.document(Awake);
@@ -482,6 +517,22 @@ export default defineFacet((host, self) => {
 				hardRules: () =>
 					self.derive([stored.value], ([value]) => value.hardRules),
 				pages: () => self.derive([stored.value], ([value]) => value.pages),
+				adoptPage: async (args, ctx) => {
+					if (!ctx.principal) throw forbidden("Missing owner.");
+					await assertPagesSession(args.session, ctx.principal, ctx);
+					await checkAdoption(args, ctx);
+					return stored.update((value) => {
+						if (value.pages[args.page] !== args.expected)
+							throw invalid(
+								"args",
+								"The Discord pages changed. Reopen settings.",
+							);
+						return {
+							...value,
+							pages: { ...value.pages, [args.page]: args.replacement },
+						};
+					}, ctx);
+				},
 				setHardRules: async ({ rules }, ctx) => {
 					await stored.update((draft) => ({ ...draft, hardRules: rules }), ctx);
 					return null;
@@ -507,12 +558,15 @@ export default defineFacet((host, self) => {
 						thing,
 						session,
 						name ?? settings.name,
-						pages,
+						await reusePages(session, pages, ctx),
 						by,
 						ctx,
 					);
 					await ensureDiscaSkills(things, session, by, ctx);
-					await stored.update((draft) => ({ ...draft, pages: next }), ctx);
+					await stored.update((draft) => {
+						assertUnchanged(pages, draft.pages);
+						return { ...draft, pages: next };
+					}, ctx);
 					return next;
 				},
 				importDiskPages: async ({ session, folder }, ctx) => {
@@ -527,12 +581,21 @@ export default defineFacet((host, self) => {
 						session,
 						folder,
 						settings.name,
-						{ pages, hardRules },
+						{ pages: await reusePages(session, pages, ctx), hardRules },
 						{ kind: "person", person: principal.person },
 						ctx,
 					);
-					await stored.update(
-						(draft) => ({
+					await ensureDiscaSkills(
+						things,
+						session,
+						{ kind: "person", person: principal.person },
+						ctx,
+					);
+					await stored.update((draft) => {
+						assertUnchanged(pages, draft.pages);
+						if (draft.hardRules !== hardRules)
+							throw invalid("args", "Hard Rules changed during import.");
+						return {
 							...draft,
 							pages: result.pages,
 							hardRules: result.hardRules,
@@ -540,9 +603,8 @@ export default defineFacet((host, self) => {
 								...draft.settings,
 								files: result.pages.identity ? [] : draft.settings.files,
 							},
-						}),
-						ctx,
-					);
+						};
+					}, ctx);
 					return { imported: result.imported, skipped: result.skipped };
 				},
 				tune: async (patch, ctx) => {

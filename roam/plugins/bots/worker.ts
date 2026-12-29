@@ -45,6 +45,10 @@ import {
 } from "./agent.ts";
 import { answers, catchUp } from "./bot/answers.ts";
 import {
+	BotPages,
+	type ResidentPages,
+} from "./shared/roam-resident/page-contract.ts";
+import {
 	introduceTool,
 	keepsItsName,
 	nameHome,
@@ -85,7 +89,9 @@ export default defineFacet((host, self) => {
 	let session: SessionId | undefined;
 	let changed = () => {};
 	let rest: (() => Rest) | undefined;
-	let home: { name: string; here: SessionObjects["here"] } | undefined;
+	let home:
+		| { name: string; here: SessionObjects["here"]; pages: () => ResidentPages }
+		| undefined;
 	let named = () => {};
 	let about = async (_ctx: RoamContext) => "";
 	let agent = (): ChatAgent | undefined => undefined;
@@ -153,6 +159,10 @@ export default defineFacet((host, self) => {
 	});
 	host.serve(BotPresent, {
 		compose: (table) => () => table.some(({ value }) => value()),
+	});
+	host.serve(BotPages, { compose: (table) => () => table[0]?.value() });
+	contribute(host, botsPlugin.id("page-ids"), (part) => {
+		part.contribute(BotPages, () => home?.pages());
 	});
 	contributeChatAgent(host, botsPlugin.id("resident"), resident);
 	contribute(host, botsPlugin.id("present"), (part) => {
@@ -333,7 +343,14 @@ export default defineFacet((host, self) => {
 		const own = things.at(-1);
 		const use = own && usable(own);
 		rest = use && (() => use.rest.value);
-		home = use && { name: use.handle.value, here };
+		home = use && {
+			name: use.handle.value,
+			here,
+			pages: () => {
+				const { me, people, workingRules, curious } = use.pages.value;
+				return { identity: me, members: people, workingRules, curious };
+			},
+		};
 		about = async (ctx) => (use ? readPageWith(use.pages.value.me, ctx) : "");
 		named();
 		if (!use) return {};

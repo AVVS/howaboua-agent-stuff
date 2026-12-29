@@ -60,6 +60,10 @@ import { GuardianActionClassifiers } from "./shared/roam-guardian-policy/policy.
 import { MemoryOwners } from "./shared/roam-resident/memory.ts";
 import { skillsSection } from "./shared/roam-resident/skills.ts";
 import { BotPresent, RestOwners } from "./shared/roam-resident/resident.ts";
+import {
+	BotPages,
+	type ResidentPages,
+} from "./shared/roam-resident/page-contract.ts";
 import { VoicePersonas } from "./shared/roam-voice/personas.ts";
 import { PccToolPresentation } from "./shared/roam-pcc/tool-presentation.ts";
 import {
@@ -217,6 +221,18 @@ export default defineFacet((host, self) => {
 	});
 
 	let checkBotPresent: () => boolean = () => false;
+	let botPages: () => ResidentPages | undefined = () => undefined;
+	contribute(host, discaPlugin.id("bot-pages"), (part) => {
+		const pages = part.registry(BotPages);
+		part.onLive(async (ctx) => {
+			botPages = () => pages.value?.();
+			try {
+				await untilAborted(ctx);
+			} finally {
+				botPages = () => undefined;
+			}
+		});
+	});
 	contribute(host, discaPlugin.id("bots-watch"), (part) => {
 		const present = part.registry(BotPresent);
 		const sync = () => {
@@ -338,6 +354,7 @@ export default defineFacet((host, self) => {
 		() => settings.timeZone,
 		onDiscord,
 		() => checkBotPresent(),
+		(id) => (id === main ? botPages() : undefined),
 	);
 	const wake = wakeSection(
 		() => open?.durable,

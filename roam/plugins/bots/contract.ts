@@ -26,6 +26,7 @@ import { DocumentId } from "@earendil-works/pi-roam/v1/markdown-documents";
 import { defineMentionType } from "@earendil-works/pi-roam/v1/mentions";
 import { messages } from "./messages.ts";
 import { botsPlugin } from "./plugin.ts";
+import { AdoptPage } from "./shared/roam-resident/page-contract.ts";
 
 /** One word, so "@Name" in an answer names exactly one bot. Empty until it has one. */
 export const BotName = str({ max: 32, pattern: "^[^\\s@]*$" });
@@ -194,13 +195,32 @@ const BotKindV8 = botsPlugin.thing("resident", {
 });
 
 /** Makes the chat it sits in a bot (v9: adds Working Rules page, drops sharedRules in favor of BotRulesKind). */
-export const BotKind = BotKindV8.evolve((e) =>
+const BotKindV9 = BotKindV8.evolve((e) =>
 	e
 		.state("pages", Pages)
 		.removeState("sharedRules")
 		.changeTick("use", {
 			gives: ["handle", "about", "pages", "rest", "rules", "may", "introduce"],
 		}),
+);
+
+export const BotKind = BotKindV9.evolve((e) =>
+	e.addMethod("adoptPage", AdoptPage, nul()).changeTick("configure", {
+		gives: [
+			"handle",
+			"about",
+			"face",
+			"pages",
+			"rest",
+			"rules",
+			"may",
+			"introduce",
+			"setMay",
+			"setRest",
+			"setRules",
+			"adoptPage",
+		],
+	}),
 );
 
 export const Bot = obj({ session: SessionId, name: str(), about: str() });
