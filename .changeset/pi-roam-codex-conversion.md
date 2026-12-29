@@ -11,6 +11,9 @@
 
 **CHANGES**
 
+- Agents are prompted to check available evidence before asking you to resolve an uncertainty.
+- Delegated tasks now distinguish existing permission from decisions that still need approval.
+
 - Persistent now asks the agent to finish independent work before a step likely to need your approval.
 - The Back arrow on the Plugins page moved out of PCC. Install Roam UI Tweaks to keep it.
 - Subagents report back automatically. `spawn` ignores `wait`, `once` and `schema`; `send` ignores `wait`.
