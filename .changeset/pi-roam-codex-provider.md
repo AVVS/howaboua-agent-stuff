@@ -20,6 +20,7 @@
 
 **FIXES**
 
+- With Suggestions on, Codex can send just your next message instead of resending the whole conversation. Thanks @Serali-Nerri.
 - Queuing a message no longer ends a Persistent wait. Use **Steer** to interrupt it.
 - An in-chat routine can interrupt a Persistent wait without resetting the task’s deadline.
 - **Daybreak** now checks access as a current Codex version. It asked as an old one, which could leave out GPT-6.2 and GPT-6.3 Astra.
