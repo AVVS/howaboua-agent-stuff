@@ -74,6 +74,18 @@ function notes(markdown, source) {
 	const base = repo + "/blob/" + source;
 	return Bun.markdown
 		.html(markdown)
+		.replace(
+			/<p><strong>(FEATURES|CHANGES|FIXES|BREAKING)<\/strong><\/p>/g,
+			(_, category) =>
+				"<h3>" +
+				{
+					FEATURES: "New features",
+					CHANGES: "Changes",
+					FIXES: "Fixes",
+					BREAKING: "Breaking changes",
+				}[category] +
+				"</h3>",
+		)
 		.replace(/<a href="([^"]*)"/g, (_, href) => {
 			const url = new URL(href.replaceAll("&amp;", "&"), base);
 			if (url.protocol === "http:") url.protocol = "https:";
@@ -123,16 +135,18 @@ export function packageChanges() {
 export function legacyChangelogs(pages, urls) {
 	for (const branch of ["dev", "main"]) {
 		const slug = branch === "dev" ? "changelog" : "changelog-main";
-		const title = "Package changelogs · " + branch;
+		const title = branch === "dev" ? "In development" : "Changelogs";
 		const links = [];
-		for (const [path, url] of urls) {
-			const name = allWorkspaces.get(path)?.pkg.name;
-			if (!name) continue;
-			const href = url.replace(/\.html$/, "-" + branch + ".html");
-			links.push(
-				`<li><a id="${packageId(name)}" href="${esc(href)}">${esc(name)}</a></li>`,
-			);
-		}
+		for (const item of catalog)
+			for (const path of item.paths) {
+				const url = urls.get(path);
+				const name = allWorkspaces.get(path)?.pkg.name;
+				if (!name) continue;
+				const href = url.replace(/\.html$/, "-" + branch + ".html");
+				links.push(
+					`<li><a id="${packageId(name)}" href="${esc(href)}">${esc(item.title)}${item.paths.length > 1 ? (path.startsWith("roam/") ? " · Pi Roam" : " · Terminal") : ""}</a></li>`,
+				);
+			}
 		pages.set(
 			slug + ".html",
 			layout({

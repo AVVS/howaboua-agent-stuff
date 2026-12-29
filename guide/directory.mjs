@@ -1,12 +1,16 @@
 import { existsSync, readFileSync } from "node:fs";
 import { topics } from "./contents.mjs";
-import { layout, slugify, repo } from "./templates.mjs";
+import { layout, slugify } from "./templates.mjs";
 import { icon } from "./icons.mjs";
 import catalog from "./catalog.json";
 import { published, checkedOn } from "./releases.mjs";
 import { resolve } from "node:path";
 
 const esc = Bun.escapeHTML;
+const releaseDate = new Date(checkedOn).toLocaleDateString("en-GB", {
+	timeZone: "UTC",
+	dateStyle: "long",
+});
 const hosts = {
 	pi: "Terminal",
 	roam: "Pi Roam",
@@ -30,15 +34,13 @@ function source(item, path, index) {
 	const id = slugify(title) + (index ? "-" + group : "");
 	const slug =
 		"package-" + slugify(manifest?.name?.replace(/^@howaboua\//, "") || path);
-	const description =
-		item.paths.length > 1 && manifest?.description
-			? manifest.description
-			: item.summary;
+	const description = item.summary;
 	return {
 		item,
 		group,
 		path,
 		name: manifest?.name,
+		manifest,
 		version,
 		slug,
 		id,
@@ -56,7 +58,7 @@ export const packages = catalog
 	);
 
 export function releaseLabel({ host, version }) {
-	return host + " · " + (version ? "npm " + esc(version) : "Source only");
+	return host + " · " + (version ? "Published " + esc(version) : "From source");
 }
 
 export function chapterVersions(slug, related, markdown) {
@@ -86,8 +88,8 @@ export function chapterVersions(slug, related, markdown) {
 	if (commands.size)
 		throw new Error(slug + ": unknown installs " + [...commands].join(", "));
 	if (!rows.length) throw new Error("No projects for " + slug);
-	return `<details class="versions"><summary>Dev guide · ${rows.length === 1 ? label : "Package versions"}</summary>
-	This guide follows <a href="${repo}/tree/dev">dev</a>. It can include changes missing from npm even when version numbers match. Checked ${checkedOn}.
+	return `<details class="versions"><summary>${rows.length === 1 ? label : "Tools and versions"}</summary>
+	Published versions as of ${releaseDate}. Steps marked “In development” need the development version, even if the version numbers match.
 	<ul>${rows.join("")}</ul></details>`;
 }
 
@@ -109,7 +111,7 @@ export function directory() {
 		body: `
     <section class="directory">
     <h1>Tool directory</h1>
-    <p>These docs follow dev. Some features may be newer than the npm releases checked on ${checkedOn}.</p>
+    <p>Published versions as of ${releaseDate}. Choose a tool for its guide, installation instructions and changelog.</p>
     <div class="filters" hidden>
       <label>${icon("search")}<input type="search" aria-label="Filter tools" placeholder="Filter tools"></label>
       <select aria-label="Filter by platform">

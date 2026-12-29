@@ -20,9 +20,7 @@ export function layout({ slug, title, description, body }) {
 	const url = site + (slug === "index" ? "" : slug + ".html");
 	const isPackage = slug.startsWith("package-");
 	const reader = isPackage || topics[slug];
-	const jumpLabel = isPackage
-		? "Sections and packages"
-		: "Sections and chapters";
+	const jumpLabel = isPackage ? "Sections and tools" : "Sections and chapters";
 	const page =
 		slug === "index"
 			? "Howaboua Agent Stuff · User guide"
@@ -68,7 +66,7 @@ ${reader ? `<dialog id="jump" aria-label="${jumpLabel}" closedby="any"><form met
 <footer class="wrap">
   <a class="pet-link" href="pet.html" title="Meet Clawa"><img alt="Clawa" width="46" height="43" src="images/clawa.webp" loading="lazy"></a>
   <a href="https://howaboua.dev">Howaboua</a>
-  <a href="${repo}/tree/dev">Development branch</a>
+  <a href="${repo}/tree/dev">Source code</a>
   <a href="${repo}/issues">Report an issue ${icon("out")}</a>
 </footer>
 <dialog id="search" aria-label="Search guides and tools" closedby="any">
@@ -200,7 +198,7 @@ export function article({
       ${
 				related.length
 					? `<section class="related">
-        <h2>Packages</h2>
+        <h2>Tools in this guide</h2>
         ${related.map((item) => `<a href="${item.url}">${esc(item.title)} · ${item.host} ${icon("arrow")}</a>`).join("")}
       </section>`
 					: ""

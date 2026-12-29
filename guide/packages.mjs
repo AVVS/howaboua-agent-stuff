@@ -1,6 +1,7 @@
 import { packages, releaseLabel } from "./directory.mjs";
 import { layout, navItem, repo } from "./templates.mjs";
 import { icon } from "./icons.mjs";
+import { installation } from "./install.mjs";
 import { topics } from "./contents.mjs";
 import { packageDocuments } from "./package-docs.mjs";
 import { packageChanges, legacyChangelogs } from "./changelogs.mjs";
@@ -19,7 +20,7 @@ export function localPackageLinks(html, urls) {
 
 function sidebar(project) {
 	const peers = packages.filter((p) => p.group === project.group);
-	return `<nav class="chapters" aria-label="Packages">
+	return `<nav class="chapters" aria-label="Tools">
 	<h2>${project.host}</h2>
 	${peers.map((p) => navItem(p.url, esc(p.title), p === project)).join("")}</nav>`;
 }
@@ -45,15 +46,15 @@ function header(project, section) {
 		? `<a href="${item.chapter}.html">${topics[item.chapter]} ${icon("arrow")}</a>`
 		: "";
 	const tabs = [
-		[url, "Docs"],
-		[slug + "-dev.html", "Dev changes"],
-		[slug + "-main.html", "Main releases"],
+		[url, "Guide"],
+		[slug + "-main.html", "Changelog"],
+		[slug + "-dev.html", "In development"],
 	];
 	return `<div class="package-meta"><a href="directory.html">Directory</a> / ${releaseLabel(project)}
 	<a class="source" href="${repo}/tree/dev/${path}" title="View source on GitHub" aria-label="View source on GitHub">${icon("out")}</a></div>
 	<h1>${esc(title)}</h1>
 	<div class="package-related">${walkthrough}${other}</div>
-	<nav class="package-tabs" aria-label="Package pages">${tabs.map(([href, label]) => navItem(href, label, section === label)).join("")}</nav>`;
+	<nav class="package-tabs" aria-label="Tool pages">${tabs.map(([href, label]) => navItem(href, label, section === label)).join("")}</nav>`;
 }
 
 function pagesFor(project, notes, urls, chapterUrls) {
@@ -64,18 +65,21 @@ function pagesFor(project, notes, urls, chapterUrls) {
 		chapterUrls.set(ref.path.replace(/\/README\.md$/, ""), ref.url);
 	}
 	return [
-		{ url, title: "Docs", html: docs },
-		{
-			url: slug + "-dev.html",
-			title: "Dev changes",
-			empty: !notes?.dev,
-			html: notes?.dev || "<p>No pending changes on dev.</p>",
-		},
+		{ url, title: "Guide", html: docs },
 		{
 			url: slug + "-main.html",
-			title: "Main releases",
-			empty: !notes?.main,
-			html: notes?.main || "<p>No releases recorded on main.</p>",
+			title: "Changelog",
+			empty: !project.version && !notes.main,
+			install: project.version ? installation(project, false) : "",
+			html: project.version
+				? notes.main || "<p>No release notes yet.</p>"
+				: `<p>This tool isn't on npm. <a href="${slug}-dev.html">Install it from Git</a>.</p>${notes.main}`,
+		},
+		{
+			url: slug + "-dev.html",
+			title: "In development",
+			install: installation(project, true),
+			html: notes.dev || "<p>No development notes yet.</p>",
 		},
 		...references,
 	];
@@ -96,18 +100,21 @@ export function packagePages(pages, search, plain) {
 		)) {
 			const { url, html } = page;
 			if (pages.has(url)) throw new Error("Duplicate package URL " + url);
-			const docs = page.title === "Docs";
-			const label = docs ? title : title + " · " + page.title;
-			const section = host + " · " + (docs ? "Package" : "Changelog");
+			const guide = url === project.url;
+			const label = guide ? title : title + " · " + page.title;
 			const reference = url.startsWith(project.slug + "-ref-");
 			if (!page.empty)
 				search.push({
 					title: label,
-					section: reference ? host + " · Reference" : section,
+					section: guide
+						? host + " · Guide"
+						: reference
+							? host + " · Reference"
+							: host,
 					text: [
 						name,
-						docs ? description : "",
-						plain(html).slice(0, docs ? 2500 : 800),
+						guide ? description : "",
+						plain(html).slice(0, guide ? 2500 : 800),
 					].join(" "),
 					url,
 				});
@@ -120,7 +127,8 @@ export function packagePages(pages, search, plain) {
 					body: `<div class="reader package">
 				${nav}
 				<article id="chapter" tabindex="-1">
-				${header(project, page.title)}
+				${header(project, reference ? "Guide" : page.title)}
+				${page.install ?? ""}
 				${reference ? `<h2 class="reference-title">${esc(page.title)}</h2>` : ""}
 				<div class="prose">${html}</div>
 				</article>

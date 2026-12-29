@@ -46,6 +46,20 @@
 	color: var(--lime);
 	box-shadow: inset 0 -3px;
 }
+.install {
+	border-bottom: 1px solid var(--rule);
+	padding-bottom: 0.5rem;
+	margin-bottom: 1.5rem;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+.install h2 {
+	font-size: 1.4rem;
+}
+.install p {
+	margin: 0.65rem 0;
+	text-wrap: pretty;
+}
 .package .prose > h2:first-child,
 .package .prose > p:first-child {
 	margin-top: 0;
@@ -97,6 +111,8 @@
 }
 @media (max-width: 24rem) {
 	.package-tabs {
-		font-size: 0.93rem;
+		font-size: clamp(0.875rem, 4.3vw, 1rem);
+		gap: 0.6rem;
+		justify-content: space-between;
 	}
 }

@@ -61,7 +61,11 @@ function setupCopy() {
 	for (const block of document.querySelectorAll("pre, .prose blockquote")) {
 		const value = block.textContent.trim();
 		const button = template.content.firstElementChild.cloneNode(true);
-		const label = block.matches("blockquote") ? "Copy prompt" : "Copy code";
+		const label = block.closest(".install")
+			? "Copy install command"
+			: block.matches("blockquote")
+				? "Copy prompt"
+				: "Copy code";
 		button.setAttribute("aria-label", label);
 		button.title = label;
 		const status = button.querySelector("span");
@@ -113,7 +117,7 @@ function setupDirectory() {
 			if (!element.hidden) n++;
 		}
 		filters.querySelector("[role=status]").textContent =
-			n + " package" + (n === 1 ? "" : "s");
+			n + " tool" + (n === 1 ? "" : "s");
 	}
 	filters.hidden = false;
 	filters.addEventListener("input", filter);

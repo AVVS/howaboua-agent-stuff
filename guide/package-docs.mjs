@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
-import { repo, slugify } from "./templates.mjs";
+import { repo, site, slugify } from "./templates.mjs";
 
 const root = resolve(import.meta.dir, "..");
 const raw = repo.replace("github.com", "raw.githubusercontent.com") + "/dev/";
@@ -15,6 +15,7 @@ const wire = [
 
 function destination(value, path, urls, reference, image = false) {
 	if (value.startsWith("#")) return value;
+	if (value.startsWith(site)) return value.slice(site.length) || "index.html";
 	// Some READMEs use absolute GitHub links so they also work on npm.
 	let relative = value;
 	if (value.startsWith(repo + "/")) {
@@ -83,14 +84,50 @@ function render(markdown, path, urls, reference) {
 		.transform(html);
 }
 
+function guideSource({ path, slug, group, description }) {
+	if (path === "pi/extensions/codex-wire") return wire;
+	const markdown = readFileSync(resolve(root, path, "README.md"), "utf8")
+		.replace("[dev ZIP]", "[development version (ZIP)]")
+		.replace(
+			"install or switch Bots to the same dev folder",
+			"use the development version of Bots from the same folder",
+		);
+	if (group === "cursor") {
+		// Keep the skill lists, not the instructions for submitting plugins to Cursor.
+		const skills = markdown.match(/^## Skills\n[\s\S]*?(?=^## Install$)/m)?.[0];
+		if (!skills) throw new Error("Missing Cursor skills in " + path);
+		return [
+			description,
+			"## Install",
+			`[Install the local plugin](${site}${slug}-dev.html) and reload Cursor.`,
+			skills.replace(/^Cursor discovers .*\n/m, ""),
+		].join("\n\n");
+	}
+	if (path === "roam/plugins/vault")
+		return markdown
+			.replace(/^[\s\S]*?(?=^## Install$)/m, description + "\n\n")
+			.replace(
+				/^No separate LSP binary.*$/m,
+				"Vault finds the Roam documents you can access. You don't need a separate database.",
+			)
+			.replace(
+				/^Vault keeps a stateful[\s\S]*?(?=^## Settings$)/m,
+				"[See how Vault performs with 500 and 2,000 notes](./docs/benchmarks.md).\n\n",
+			)
+			.replace(/^- To rebuild .*$/m, "");
+	if (path === "pi/extensions/pulses")
+		return markdown.replace(
+			/^This is a private,[\s\S]*?(?=^## Define a routine$)/m,
+			`## Install\n\n[Install the development version](${site}${slug}-dev.html) in terminal Pi. You can write routines straight away. To run them, connect a worker service such as [Shepherdr](../shepherdr) with Herdr. Restart Pi after installation.\n\n`,
+		);
+	return markdown;
+}
+
 export function packageDocuments(project, urls) {
 	const references = new Map();
 	const { path, slug } = project;
-	const markdown =
-		path === "pi/extensions/codex-wire"
-			? wire
-			: readFileSync(resolve(root, path, "README.md"), "utf8");
-	const docs = render(markdown, path, urls, (file) => {
+	const markdown = guideSource(project);
+	let docs = render(markdown, path, urls, (file) => {
 		if (!file.startsWith(path + "/")) return;
 		if (file === path + "/CHANGELOG.md") return slug + "-main.html";
 		if (file.endsWith("-CHANGELOG.md")) return;
@@ -101,6 +138,9 @@ export function packageDocuments(project, urls) {
 		references.set(file, url);
 		return url;
 	});
+	// Keep links to the old installation heading working.
+	if (path === "pi/extensions/pulses")
+		docs = docs.replace('id="install"', 'id="run-from-a-checkout"');
 
 	const links = new Map(urls);
 	for (const [path, url] of references) {
