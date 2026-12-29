@@ -11,6 +11,8 @@
 
 **CHANGES**
 
+- Time reminders read less chat history between tool calls.
+
 - Agents are prompted to check available evidence before asking you to resolve an uncertainty.
 - Delegated tasks now distinguish existing permission from decisions that still need approval.
 
