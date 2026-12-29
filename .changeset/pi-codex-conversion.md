@@ -4,6 +4,7 @@
 
 **CHANGES**
 
+- Agents are prompted to look up unfamiliar tool actions and copy IDs from results.
 - Before writing a cell, agents now see that `eval` and `new Function` are unavailable.
 - Psychoscript cells support `AbortController` and give clearer errors for unescaped backticks.
 - Agents are prompted to check available evidence before asking you to resolve an uncertainty.

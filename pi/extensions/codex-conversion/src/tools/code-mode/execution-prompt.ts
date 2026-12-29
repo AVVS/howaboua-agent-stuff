@@ -184,7 +184,7 @@ export function buildCodeModeToolsPrompt(
 			],
 		),
 		buildUsageSection(
-			"Empty-call discovery below. MUST NOT guess arg names or shapes (especially after compaction). Unknown args→call with {} first; known args→call directly",
+			"Empty-call discovery below. MUST NOT guess actions or arg names/shapes (especially after compaction). Unfamiliar→call with {} first; known signatures→call directly",
 			emptyCalls,
 		),
 		buildUsageSection(CUSTOM_TOOLS_HEADING, promotedCustom),
