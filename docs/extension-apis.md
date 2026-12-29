@@ -629,6 +629,7 @@ Roam plugins find each other through registries: one plugin declares a named lis
 
 | Registry              | Contribute it to                                    | Where                                                                           |
 | --------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `ContextMenuActions`  | Offer actions on right-click in Roam                | `@howaboua/pi-roam-ui-tweaks/contract`                                          |
 | `VoiceTools`          | Give the voice assistant functions of its own       | `@howaboua/pi-roam-live-voice/contract`                                         |
 | `VoicePersonas`       | Say who answers calls in a chat                     | `@howaboua/pi-roam-live-voice/contract`                                         |
 | `VoiceRing`           | Read it on the page to open a chat and call it      | [`ring.ts`](../roam/plugins/live-voice/ui/ring.ts)                              |
@@ -638,6 +639,12 @@ Roam plugins find each other through registries: one plugin declares a named lis
 | `Recordings`          | Let GPT-6.3 Astra hear recordings your plugin keeps | [`recordings.ts`](../roam/plugins/codex-provider/responses/recordings.ts)       |
 
 `VoiceRing` and the last three have no npm export. Declare the same registry in your plugin: same plugin id, name and version. Contribute from the session worker, and don't list our plugin under `requires`.
+
+### Right-click actions
+
+Contribute an array of [`ContextMenuAction`](../roam/plugins/ui-tweaks/contract.ts) items to `ContextMenuActions` from your web facet. Leave UI Tweaks out of `requires`. Give each item a plugin-scoped `id`, a translated `title` and an `order` (lower first, then by ID). The `icon` is optional.
+
+`appliesTo(target)` checks the clicked element synchronously. Use `target.closest(...)` to recognise your own content. A pick calls `run(target)` with the same element and handles its result like a Roam command. Check permissions and current state when the action runs. Existing menus, text selections, editors, links and media keep their own right-click behaviour.
 
 ### Persistent
 
