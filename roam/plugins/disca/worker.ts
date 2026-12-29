@@ -13,6 +13,7 @@ import type { DocumentId } from "@earendil-works/pi-roam/v1/markdown-documents";
 import {
 	type Conversation,
 	type ConversationId,
+	section,
 	WorkerBusy,
 	WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
@@ -39,11 +40,7 @@ import {
 import { defaults } from "./defaults.ts";
 import type { DiscordLife } from "./discord-host.ts";
 import { DISCA_GUARDIAN_CLASSIFIER } from "./guardian-policy.ts";
-import {
-	identitySections,
-	readDiscaPageWith,
-	withoutIntroduction,
-} from "./identity.ts";
+import { identitySections, readDiscaPageWith } from "./identity.ts";
 import { createLiveStatus } from "./live-status.ts";
 import { brainKickflip, freshStart } from "./memory/fresh-start.ts";
 import { recall } from "./memory/recall.ts";
@@ -51,7 +48,7 @@ import { remember } from "./memory/remember.ts";
 import { reminders } from "./memory/reminders.ts";
 import { createNaps } from "./naps/nap.ts";
 import { createNight } from "./naps/night.ts";
-import { hasPages } from "./pages.ts";
+import { residentPrompt } from "./turns/prompt.ts";
 import { discaPlugin } from "./plugin.ts";
 import { createResidency } from "./residency.ts";
 import { serveSession } from "./session-remote.ts";
@@ -353,7 +350,6 @@ export default defineFacet((host, self) => {
 		() => hardRules,
 		() => settings.timeZone,
 		onDiscord,
-		() => checkBotPresent(),
 		(id) => (id === main ? botPages() : undefined),
 	);
 	const wake = wakeSection(
@@ -422,6 +418,22 @@ export default defineFacet((host, self) => {
 		hardRules = use.hardRules.value;
 		pages = use.pages.value;
 		const agent = life?.resident.agent;
+		const { prompt, filter } = residentPrompt(
+			[
+				...sections,
+				skillsSection(
+					() => (checkBotPresent() ? undefined : sessionId),
+					"disca_skills",
+				),
+				section("discord", ({ conversationId: id }) =>
+					onDiscord(id) ? agent?.instructions : undefined,
+				),
+				wake,
+				naps.section,
+			],
+			(id) => id === main,
+			() => !!botPages(),
+		);
 		return {
 			description: "Your memory, your Discord life and fresh starts",
 			tools: [
@@ -435,33 +447,8 @@ export default defineFacet((host, self) => {
 					...(agent?.tools ?? []),
 				].map((tool) => (pcc ? forPcc(tool) : tool)),
 			],
-			prompt: [
-				...sections,
-				skillsSection(
-					() => (checkBotPresent() ? undefined : sessionId),
-					"disca_skills",
-				),
-				...(agent
-					? [
-							{
-								key: "discord",
-								render: ({
-									conversationId: id,
-								}: {
-									conversationId: ConversationId;
-								}) => (onDiscord(id) ? agent.instructions : undefined),
-							},
-						]
-					: []),
-				wake,
-				naps.section,
-			],
-			hooks: [
-				...hooks,
-				...(settings.files.length || hasPages(pages) || hardRules.trim()
-					? [withoutIntroduction]
-					: []),
-			],
+			prompt,
+			hooks: [...hooks, filter],
 			ready: () => decided.promise,
 			again: (again) => {
 				refresh = again;

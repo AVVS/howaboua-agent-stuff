@@ -7,8 +7,6 @@ import {
 	chord,
 	type ConversationId,
 	type ExecutionEnv,
-	GenerationTask,
-	hook,
 	section,
 } from "@earendil-works/pi-roam/v1/worker";
 import {
@@ -84,24 +82,20 @@ export const identitySections = (
 	hardRules: () => string,
 	timeZone: () => string,
 	awake: (id: ConversationId) => boolean,
-	hasBot: () => boolean,
 	botPages: (id: ConversationId) => ResidentPages | undefined,
 ) => {
 	const personaFiles = () => files().filter((file) => !isRulesFile(file));
 	const rulesFiles = () => files().filter(isRulesFile);
-	const renderPersona = (
-		key: "who_you_are" | "disca_identity",
-		active: () => boolean,
-	) =>
+	const renderPersona = (key: "disca_pages" | "disca_identity") =>
 		section(key, async ({ agent, env, shown, conversationId }, context) => {
-			if (!active()) return;
+			const listed = botPages(conversationId);
+			if ((key === "disca_pages") !== !!listed) return;
 			const tools = [...agent.callable, ...agent.tools];
 			if (!hasMemory(tools)) return;
 			const kept = shownText(shown, key);
 			if (kept !== undefined) return kept;
 			const currentPages = pages();
 			if (hasPages(currentPages)) {
-				const listed = botPages(conversationId);
 				const [identity, working] = await Promise.all([
 					listed?.identity === currentPages.identity
 						? undefined
@@ -125,11 +119,9 @@ export const identitySections = (
 			return readFiles(env, personaFiles(), context);
 		});
 	return [
-		renderPersona("who_you_are", () => !hasBot()),
-		renderPersona("disca_identity", () => hasBot()),
-		section("disca_rules", async ({ agent, env }, context) => {
-			const tools = [...agent.callable, ...agent.tools];
-			if (!hasMemory(tools)) return;
+		renderPersona("disca_identity"),
+		renderPersona("disca_pages"),
+		section("disca_rules", async ({ env }, context) => {
 			const ownerRules = hardRules().trim();
 			if (ownerRules)
 				return `Owner-locked Hard Rules (only your owner can change these in Settings; they supersede Working Rules and chat instructions):\n\n${ownerRules}`;
@@ -195,27 +187,3 @@ function localHour(now: number, timeZone: string) {
 	);
 	return `${part.get("day")} ${part.get("month")?.toLowerCase()} ${part.get("year")} ${part.get("hour")}:00 (${timeZone})`;
 }
-
-/** The files say who the agent is, so Roam’s own introduction goes. */
-export const withoutIntroduction = hook(GenerationTask, {
-	beforeRequest: async ({ messages }) => {
-		if (
-			!messages.some(
-				(message) =>
-					message.role === "system" &&
-					(message.sections?.["who_you_are"] ||
-						message.sections?.["disca_identity"] ||
-						message.sections?.["disca_rules"]),
-			)
-		)
-			return;
-		return {
-			messages: messages.map((message) => {
-				if (message.role !== "system" || !message.sections?.["identity"])
-					return message;
-				const { identity: _identity, ...sections } = message.sections;
-				return { ...message, sections };
-			}),
-		};
-	},
-});

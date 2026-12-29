@@ -5,6 +5,7 @@ import {
 	type Harness,
 } from "@earendil-works/pi-roam/v1/worker";
 import type { AgentSettings, DiscaPages } from "../contract.ts";
+import { DreamMind } from "../memory/home.ts";
 import { hasPages } from "../pages.ts";
 import { discaPlugin } from "../plugin.ts";
 import { sideAgent } from "../turns/side-agent.ts";
@@ -96,6 +97,9 @@ export async function dream(
 		{
 			ownership: { kind: "ownerless" },
 			agent: sideAgent(side, agent),
+			init: async (tx, id) => {
+				(await tx.doc(DreamMind, id)).dream = true;
+			},
 		},
 		context,
 	);
