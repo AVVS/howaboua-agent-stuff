@@ -17,28 +17,12 @@ const cells = new Set(["exec", "codemode"]);
 
 /** The Discord request behind a run. Exactly one: people in Roam may join a turn, another Discord wake may not. */
 async function discordRequest(tx: Tx, id: ConversationId) {
-	return (await runOrigin(tx, id))?.requestId;
-}
-
-async function runOrigin(tx: Tx, id: ConversationId) {
 	const requests: string[] = [];
-	// Only a nonempty run made entirely of live Roam inputs may send without Discord scope.
-	const inputs = (await tx.doc(LiveDoc, id)).run?.inputs;
-	if (!inputs?.length) return;
-	let roam = true;
-	for (const input of inputs) {
-		const source = await tx.submission(input);
-		const request = placedRequest(source, id);
+	for (const input of (await tx.doc(LiveDoc, id)).run?.inputs ?? []) {
+		const request = placedRequest(await tx.submission(input), id);
 		if (request !== undefined) requests.push(request);
-		else if (
-			source?.type !== "input" ||
-			source.status !== "placed" ||
-			source.conversationId !== id
-		)
-			roam = false;
 	}
-	if (requests.length === 1) return { requestId: requests[0]! };
-	if (!requests.length && roam) return { requestId: undefined };
+	return requests.length === 1 ? requests[0] : undefined;
 }
 
 function placedRequest(
@@ -59,10 +43,6 @@ export function requestIdForCurrentTool(
 	api: ToolExecutionApi,
 	context: Context,
 ): Promise<string | undefined> {
-	return currentToolOrigin(api, context).then((origin) => origin?.requestId);
-}
-
-export function currentToolOrigin(api: ToolExecutionApi, context: Context) {
 	return api.commit(async (tx) => {
 		const { tools } = await tx.doc(LiveDoc, api.conversationId);
 		let task = await tx.task(api.taskId);
@@ -76,7 +56,7 @@ export function currentToolOrigin(api: ToolExecutionApi, context: Context) {
 				const slot = tools?.find((item) => item.taskId === task?.id);
 				if (slot?.status !== "running" || (nested && !cells.has(slot.name)))
 					return;
-				return runOrigin(tx, api.conversationId);
+				return discordRequest(tx, api.conversationId);
 			}
 			nested = true;
 			task = await tx.task(input.parent);

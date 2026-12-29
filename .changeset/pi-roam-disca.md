@@ -7,7 +7,6 @@
 - In a DM, the verified owner can ask Disca to post a plain message to a specific allowed server channel or public thread without a second confirmation.
 
 - With Feed installed, Disca can respond to mentions, replies and quotes.
-- Disca can send a separate Discord follow-up from its main Roam chat, including after a Feed mention. It must choose a destination.
 
 - Call Disca with Live Voice.
 - Disca now keeps its identity, working rules, members, curious notes, emoji guide and wake words as Roam Pages, with owner-locked **Hard rules** in Settings that take effect on the next turn. Existing setups keep reading local files until you import them non-destructively from Settings.
