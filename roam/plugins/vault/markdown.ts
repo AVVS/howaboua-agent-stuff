@@ -84,8 +84,22 @@ function normalizeTag(raw: string): string {
 
 export function parseFrontmatter(content: string): ParsedFrontmatter {
 	const normalized = content.replaceAll("\r\n", "\n");
-	const match = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(normalized);
-	if (!match) {
+	const match = normalized.startsWith("---\n")
+		? /^---\n([\s\S]*?)^[ \t]*---[ \t]*(?:\n|$)/m.exec(normalized)
+		: null;
+	const yaml = match?.[1] ?? "";
+	// Two thematic breaks around ordinary prose aren't a properties section.
+	const lines = yaml.split("\n");
+	if (
+		!match ||
+		!lines.some(isTopLevelYamlKey) ||
+		lines.some(
+			(line) =>
+				line.trim() &&
+				!/^(?:[ \t]|#|-\s)/.test(line) &&
+				!isTopLevelYamlKey(line),
+		)
+	) {
 		return {
 			raw: {},
 			tags: [],
@@ -95,13 +109,11 @@ export function parseFrontmatter(content: string): ParsedFrontmatter {
 		};
 	}
 
-	const yaml = match[1] ?? "";
 	const body = normalized.slice(match[0].length);
 	const raw: Record<string, string> = {};
 	const lists: Record<string, string[]> = {};
 	let activeListKey: string | null = null;
 
-	const lines = yaml.split("\n");
 	for (let i = 0; i < lines.length; i++) {
 		const line = lines[i]!;
 		const listItem = /^\s*-\s+(.*)$/.exec(line);
