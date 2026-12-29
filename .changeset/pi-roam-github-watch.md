@@ -13,6 +13,7 @@
 
 **CHANGES**
 
+- GitHub Watch skips repeated watch list scans while no checks are due.
 - Agents now see when to stop watching and how to cancel just that watch.
 
 **FIXES**
