@@ -229,9 +229,13 @@ export default defineFacet((host, self) => {
 		kind: OpenAIResponsesKind.name,
 		supportsInlineAudio: isAstraAudioModel,
 	});
-	self.contribute(AudioInputProviders, {
-		kind: OpenAIResponsesKind.name,
-		hearsAudio: isAstraAudioModel,
+	contribute(host, openaiResponsesPlugin.id("audio-input"), (part) => {
+		// Only contribute while Live Voice serves the registry.
+		part.registry(AudioInputProviders);
+		part.contribute(AudioInputProviders, {
+			kind: OpenAIResponsesKind.name,
+			hearsAudio: isAstraAudioModel,
+		});
 	});
 	host.serve(Recordings, {
 		compose: (table) => table.map(({ value }) => value),
