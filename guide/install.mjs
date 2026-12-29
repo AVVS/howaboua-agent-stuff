@@ -15,8 +15,7 @@ function roamInstall(project, development) {
 		Object.keys(manifest.dependencies ?? {}).length > 0 ||
 		(sync && sync !== "node ../../../scripts/sync-shared.mjs");
 	return {
-		before:
-			"On the computer running Pi Roam, clone the repository and install the plugin from its folder. Roam can’t install one plugin directly from this Git repository. If you already have this plugin, back up your data and remove its old source in Plugins before switching.",
+		before: "Run this on the computer running Pi Roam.",
 		tools: needsWorkspace
 			? "Git, Node.js with npm and Bun"
 			: sync
@@ -27,7 +26,6 @@ function roamInstall(project, development) {
 			sync && "npm --prefix " + path + " run sync:shared",
 			"pi-roam plugin install ./" + path,
 		),
-		after: "Check that the plugin appears once in Plugins.",
 	};
 }
 
@@ -140,14 +138,18 @@ export function installation(project, development) {
 		: commands;
 	const prerequisites =
 		tools ?? (commands.includes("bun ") ? "Git and Bun" : "Git");
-	const heading = development
-		? "Install the development version"
-		: "Install the published version";
+	const localPlugin = development && project.group === "roam";
+	const heading = localPlugin
+		? "Install this plugin from a folder"
+		: development
+			? "Install the development version"
+			: "Install the published version";
 	const intro = development
 		? `You'll need ${prerequisites}. Leave the new <code>howaboua-agent-stuff</code> folder in place after installation.`
 		: "";
 	return `<section class="install">
 	<h2>${heading}</h2>
+	${localPlugin ? '<p>For the whole set, <a href="roam.html#install-all-development-plugins">install all development plugins from GitHub</a> instead.</p>' : ""}
 	${before || intro ? `<p>${esc(before ?? "")} ${intro}</p>` : ""}
 	<pre><code>${esc(command)}</code></pre>
 	${after ? `<p>${esc(after)}</p>` : ""}

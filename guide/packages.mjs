@@ -73,7 +73,7 @@ function pagesFor(project, notes, urls, chapterUrls) {
 			install: project.version ? installation(project, false) : "",
 			html: project.version
 				? notes.main || "<p>No release notes yet.</p>"
-				: `<p>This tool isn't on npm. <a href="${slug}-dev.html">Install it from Git</a>.</p>${notes.main}`,
+				: `<p>This tool isn't on npm. <a href="${slug}-dev.html">See development install options</a>.</p>${notes.main}`,
 		},
 		{
 			url: slug + "-dev.html",

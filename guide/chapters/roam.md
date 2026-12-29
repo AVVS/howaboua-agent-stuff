@@ -31,6 +31,8 @@ On **Connected**, choose **Continue**. Check the model under **Session defaults*
 
 ## Install Ask
 
+These steps install the published version of Ask on its own. If you want to try every plugin together, skip to [the full development set](#install-all-development-plugins).
+
 In **Coding**, open **Settings** at the bottom of the sidebar. Under **This Pi**, choose **Plugins**.
 
 Plugins can access all the data on this Pi. Only install software you trust. In the [Roam plugin catalogue](directory.html?platform=roam), you can check what each plugin does and inspect its source.
@@ -64,3 +66,17 @@ If the agent just types the question in chat, check that **Enable Ask tool** is 
 On **Plugins**, choose **Check now** beside **Plugin updates**. Select **Ask** under **Yours** to open its details. Under **Source**, choose **Update to** if a new version is available. If a download failed, check your connection and choose **Retry**.
 
 To try working without Ask, turn its switch off. To uninstall it, choose **Remove** under **Source** and confirm. If you're keeping it, [try asking several questions together](ask.html).
+
+## Install all development plugins
+
+Roam installs all 27 [Howaboua plugins](directory.html?platform=roam) from GitHub and turns them on. You can turn individual plugins off, but the whole set updates and uninstalls together.
+
+Want just one? Choose it in the directory. **Changelog** has the npm command if there's a published version. **In development** shows how to load just that plugin from a local folder.
+
+You'll need Git on the computer running Roam. If you installed any of these plugins separately, remove their sources in **Plugins** first.
+
+```sh
+pi-roam plugin install git:github.com/IgorWarzocha/howaboua-agent-stuff@roam-dev
+```
+
+Review the list before you confirm. To update the whole set later, open **Plugins** and choose **Check now** under **Plugin updates**. Restart Pi Roam if prompted.
