@@ -644,7 +644,7 @@ Roam plugins find each other through registries: one plugin declares a named lis
 
 Contribute an array of [`ContextMenuAction`](../roam/plugins/ui-tweaks/contract.ts) items to `ContextMenuActions` from your web facet. Leave UI Tweaks out of `requires`. Give each item a plugin-scoped `id`, a translated `title` and an `order` (lower first, then by ID). The `icon` is optional.
 
-`appliesTo(target)` checks the clicked element synchronously. Use `target.closest(...)` to recognise your own content. A pick calls `run(target)` with the same element and handles its result like a Roam command. Check permissions and current state when the action runs. Roam's menus take priority. Text selections, editors, links and media skip plugin actions. Shift + right-click leaves the browser menu available.
+`appliesTo(target)` checks the clicked element synchronously. Use `target.closest(...)` to recognise your own content. A pick calls `run(target)` with the same element and handles its result like a Roam command. Check permissions and current state when the action runs. Roam's menus take priority. Text selections, code blocks in chats and links have their own menus. Those menus, editors and media skip plugin actions. Shift + right-click leaves the browser menu available.
 
 ### Persistent
 
