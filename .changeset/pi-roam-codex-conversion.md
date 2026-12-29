@@ -21,6 +21,8 @@
 - Time reminders read less chat history between tool calls.
 
 - Agents are prompted to check available evidence before asking you to resolve an uncertainty.
+- PCC no longer tells agents to split edits into one patch per file.
+- Agents can answer the first question without naming the chat first.
 - Delegated tasks now distinguish existing permission from decisions that still need approval.
 - Agents sending messages to another chat now see that a link alone doesn’t grant access.
 

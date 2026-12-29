@@ -8,6 +8,7 @@
 - Before writing a cell, agents now see that `eval` and `new Function` are unavailable.
 - Psychoscript cells support `AbortController` and give clearer errors for unescaped backticks.
 - Agents are prompted to check available evidence before asking you to resolve an uncertainty.
+- PCC no longer tells agents to split edits into one patch per file.
 
 - A single `store()` result can now use all the space left in the notebook.
 - When you steer during `exec` or `wait`, the agent can see your message sooner. The cell and any shell command keep running, and their output stays available. Thanks @isty2e.
