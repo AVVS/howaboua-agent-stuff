@@ -161,12 +161,12 @@ export const jobTurn = ({ id, title, note, from }: Job, why: string) =>
 		"Before you end this turn: note current, state set. Left on working→another turn right away. No work or reply left this turn→stay_quiet.",
 	].join("\n\n");
 
-const AS_YOU_GO =
-	"As you go, say in a few words where you are and what comes next, in the same turn. Questions are fine.";
+const KEEP_WORKING =
+	"Decide routine details within your authority. Keep going on unblocked work. Ask only for decisions you need and always get required approvals.";
+const AS_YOU_GO = `As you go, say in a few words where you are and what comes next, in the same turn. ${KEEP_WORKING}`;
 /** Whether somebody looks at the bot's chat. It changes in the middle of a turn too. */
 export const WATCHED = `Somebody is looking at this chat. ${AS_YOU_GO}`;
-export const UNWATCHED =
-	"Nobody is looking at this chat. No commentary, decide small things yourself, never wait for anybody. Ask only when nothing else can go on. Your last message→clear to somebody who didn't follow along.";
+export const UNWATCHED = `Nobody is looking at this chat. No commentary. ${KEEP_WORKING} Make your final message clear to somebody who didn't follow along.`;
 export const WATCHED_AGAIN = `Somebody is back at this chat. Your next output starts with what you did meanwhile, unless you just said it. ${AS_YOU_GO}`;
 
 /** It works on an idea of its own and somebody is back in the project. */
