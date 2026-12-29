@@ -31,14 +31,18 @@ function mainChanges(paths) {
 	const entries = new Map();
 	const env = { ...process.env, GIT_NO_LAZY_FETCH: "1" };
 	const ref = "refs/remotes/origin/main";
+	const mainRoot = process.env.GUIDE_MAIN_ROOT;
 	if (
+		mainRoot ||
 		!Bun.which("git") ||
 		!Bun.spawnSync(["git", "rev-parse", "--verify", ref], { env }).success
 	) {
 		for (const path of paths) {
-			const file = path + "/CHANGELOG.md";
+			const file = resolve(mainRoot ?? ".", path, "CHANGELOG.md");
 			if (existsSync(file)) entries.set(path, readFileSync(file, "utf8"));
 		}
+		if (mainRoot && !entries.size)
+			throw new Error("Missing main changelogs in " + mainRoot);
 		return entries;
 	}
 	const input = paths

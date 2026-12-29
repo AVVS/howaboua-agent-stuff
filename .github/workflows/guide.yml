@@ -22,21 +22,42 @@ permissions:
 
 concurrency:
   group: github-pages
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
     if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
+    timeout-minutes: 4
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out the guide and its documentation sources
+        uses: actions/checkout@v7
+        timeout-minutes: 2
         with:
-          ref: dev
+          ref: ${{ github.ref == 'refs/heads/dev' && github.sha || 'refs/heads/dev' }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/bin/
+            !**/vendor/
+            !**/*.ttf
+            !**/*.wasm
+            !/videos/
+            !/pi/extensions/pet/pets/
           persist-credentials: false
       - name: Read the latest package changelogs from main
-        run: git fetch --depth=1 --no-tags origin +refs/heads/main:refs/remotes/origin/main
+        uses: actions/checkout@v7
+        timeout-minutes: 1
+        with:
+          ref: refs/heads/main
+          path: .guide-main
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: "**/CHANGELOG.md"
       - uses: oven-sh/setup-bun@v2
       - run: bun guide/build.mjs
+        env:
+          GUIDE_MAIN_ROOT: .guide-main
       - uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: guide/dist
