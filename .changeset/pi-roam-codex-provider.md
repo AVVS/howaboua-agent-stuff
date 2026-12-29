@@ -14,6 +14,7 @@
 
 **CHANGES**
 
+- Persistent now asks the agent to finish independent work before a step likely to need your approval.
 - The infinity button beside the model picker replaces Persistent in the thinking level menu.
 - The **Daybreak** toggle in account settings replaces Daybreak Blue and Daybreak Red. Choose a regular model for chats and defaults that used either name.
 
