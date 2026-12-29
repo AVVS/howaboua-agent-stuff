@@ -821,7 +821,7 @@ export function GraphCanvas({
 			}
 
 			// Draw labels in priority order with collision nudging and Place hover badges
-			if (showLabels && anchors.size) {
+			if (showLabels && (anchors.size || compact)) {
 				const overlays = Array.from(canvas.parentElement?.children ?? [])
 					.filter((el) => el !== canvas)
 					.map((el) => el.getBoundingClientRect());
@@ -833,7 +833,9 @@ export function GraphCanvas({
 					overlays,
 					hoveredId,
 					neighbors,
-					matchedIds,
+					compact && centerNoteId && !hoveredId
+						? new Set([centerNoteId])
+						: matchedIds,
 					Boolean(q),
 					textColor,
 					surfaceColor,
