@@ -449,11 +449,10 @@ export class DiscordInbox {
 
 	edit(
 		messageId: string,
-		{ body, attachments, siblingName }: DiscordPendingMessageEdit,
+		{ body, attachments, siblingName, ownerDmText }: DiscordPendingMessageEdit,
 	): boolean {
 		const revise = (turn: DiscordInboundTurn) => {
 			if (turn.sourceMessageId === messageId) {
-				delete turn.ownerDmText;
 				turn.body = body;
 				turn.attachments = attachments;
 				if (siblingName && turn.actor === "sibling")
@@ -467,6 +466,7 @@ export class DiscordInbox {
 			}
 		};
 		return this.transaction(() => {
+			const revoked = this.queue.revokeOwnerPost(messageId, ownerDmText);
 			const edited = this.queue.revisePending(messageId, revise);
 			const reconciled = this.messages.reconcile(messageId, (payload) => {
 				revise(payload.source);
@@ -477,7 +477,7 @@ export class DiscordInbox {
 				);
 				return payload;
 			});
-			return edited || reconciled;
+			return revoked || edited || reconciled;
 		});
 	}
 
@@ -511,6 +511,7 @@ export class DiscordInbox {
 			if (kind === "deleted") this.queue.recordDeletion(messageId);
 			else if (!this.queue.has(messageId) && !this.messages.has(messageId))
 				return false;
+			const revoked = this.queue.revokeOwnerPost(messageId);
 			const removed = this.queue.removePending(messageId);
 			const forgetQuote = (turn: DiscordInboundTurn) => {
 				for (const node of [turn, ...turn.context]) {
@@ -544,7 +545,7 @@ export class DiscordInbox {
 				);
 				return payload;
 			});
-			return removed || revised || reconciled;
+			return revoked || removed || revised || reconciled;
 		});
 	}
 

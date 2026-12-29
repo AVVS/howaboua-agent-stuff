@@ -275,6 +275,18 @@ export class DiscordWakeQueue {
 			.run(state, requestId);
 	}
 
+	/** An edit can revoke a post, never grant one or rewrite the running prompt. */
+	revokeOwnerPost(messageId: string, unchangedText?: string): boolean {
+		return (
+			this.db
+				.prepare(`UPDATE disca_discord_events
+			SET body = json_remove(body, '$.ownerDmText')
+			WHERE id = ? AND json_extract(body, '$.ownerDmText') IS NOT NULL
+			AND json_extract(body, '$.ownerDmText') IS NOT ?`)
+				.run(messageId, unchangedText ?? null).changes > 0
+		);
+	}
+
 	recordDeletion(messageId: string): void {
 		this.db
 			.prepare("INSERT OR IGNORE INTO disca_discord_deleted VALUES (?)")

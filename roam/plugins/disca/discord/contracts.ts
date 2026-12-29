@@ -83,5 +83,5 @@ export interface DiscordInboundTurn {
 
 export type DiscordPendingMessageEdit = Pick<
 	DiscordInboundTurn,
-	"body" | "attachments"
+	"body" | "attachments" | "ownerDmText"
 > & { siblingName?: string | undefined };

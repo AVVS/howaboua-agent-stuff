@@ -438,6 +438,9 @@ export async function prepareDiscordMessageEdit(
 	);
 	return {
 		kind: "revise" as const,
+		...(!message.guild && identity.actor === "owner"
+			? { ownerDmText: identity.content }
+			: {}),
 		body: body || "[No text]",
 		attachments,
 		siblingName: identity.actor === "sibling" ? identity.name : undefined,
