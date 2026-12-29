@@ -88,6 +88,7 @@ export default defineFacet((host, self) => {
 			posts={entry.data?.posts ?? []}
 			unread={entry.data?.hasUnreadThreads === true}
 			statusOnly={entry.data?.statusOnly === true}
+			hasPosts={entry.data?.hasPosts}
 		/>
 	));
 	entryRenderer(self, BoardWakeEntry, ({ entry }) => (
@@ -159,16 +160,18 @@ function BoardPosts({
 	posts,
 	unread,
 	statusOnly,
+	hasPosts,
 }: {
 	readonly posts: readonly BoardNoticePost[];
 	readonly unread?: boolean;
 	readonly statusOnly?: boolean;
+	readonly hasPosts?: boolean | undefined;
 }) {
 	const { t } = useMessages(messages);
 	const label = unread
 		? t("boardUnread")
 		: statusOnly
-			? t("boardAvailable")
+			? t("boardAvailable", hasPosts)
 			: t("boardNotice");
 	const summary = [
 		label,

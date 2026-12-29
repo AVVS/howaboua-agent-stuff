@@ -21,6 +21,7 @@ export const BoardNoticeEntry = plugin("howaboua.agents.board").entry<{
 	posts: BoardNoticePost[];
 	hasUnreadThreads?: boolean;
 	statusOnly?: boolean;
+	hasPosts?: boolean;
 } | null>("notice");
 /** What `/compact` leaves in the agent's context. Never drawn. */
 export const CompactionTailEntry =
