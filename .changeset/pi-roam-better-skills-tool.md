@@ -8,9 +8,10 @@
 - Agents can write and improve skills, with files and scripts. Ask one to remember how something is done.
 - See every version of a skill and who changed it, and restore any of them.
 - Type `@` to hand a skill to an agent.
-- The page also shows skills from your projects and home folder. Copy them into Roam, or copy a Roam skill into a repository.
+- The page also shows skills from your projects and home folder. Copy them into Roam, one by one or your whole home folder at once, or copy a Roam skill into a repository.
 - **Skill creator**, a skill you can change or delete, tells agents how to write a good one and where it belongs.
-- Agents can read several skills together, including ones with the same name from Roam and from disk.
+- Agents can read several skills together.
+- Agents see one skill per name, the nearest one. A copy in Roam replaces the file it came from.
 - Better Skills lists skills offered by connected MCP servers. MCP still asks before one loads.
 
 **CHANGES**
