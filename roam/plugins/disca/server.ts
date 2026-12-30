@@ -54,7 +54,7 @@ import {
 	lookAround,
 } from "./setup/bot-account.ts";
 import { problems } from "./setup/check.ts";
-import { ensureDiscaSkills } from "./setup/skills.ts";
+import { ensureDiscaSkills, hideWritingSkills } from "./setup/skills.ts";
 import { DeliveryStorage, planStorage } from "./delivery-storage.ts";
 import { saveDream } from "./setup/dream-pages.ts";
 import { readBotEnv } from "./setup/env.ts";
@@ -226,6 +226,8 @@ export default defineFacet((host, self) => {
 				await runtime.value.host
 					.root(
 						async (root) => {
+							// Better Skills may not be installed.
+							await hideWritingSkills(session, root).catch(() => {});
 							// A held remote keeps the worker running. It ends with the worker, and the next round starts another.
 							const agent = await root.get(DiscaSession, { session });
 							await until(
