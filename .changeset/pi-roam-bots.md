@@ -29,6 +29,7 @@
 - Settings shows where each rule comes from. You can edit the instructions for quiet-time reviews or restore the default.
 
 - The default rules now cover any kind of work. Bots handle small tasks themselves and keep delegated work in one thread from start to finish. They still ask before finalizing changes to shared work. Your own rules stay as you wrote them.
+- With Better Skills installed, what a bot learns becomes a skill you can find and edit on the **Skills** page.
 - Tagged bots leave when their part is done unless you ask them to keep watching.
 - Bots can address a named agent in its own chat without the @. Use `@Pi` in other chats.
 - You and your bot choose its name together after you create it.
