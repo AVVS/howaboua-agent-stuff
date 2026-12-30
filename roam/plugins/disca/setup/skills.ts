@@ -67,7 +67,8 @@ export async function hideWritingSkills(session: SessionId, root: RoamContext) {
 	const kind = { name: SKILL_KIND_NAME as KindName } as Parameters<
 		typeof thingIdFor
 	>[1];
-	await home.hideThing?.(
+	if (!home.hideThing) throw new Error("This chat isn't ours to change");
+	await home.hideThing(
 		{ thing: thingIdFor(pi, kind, WRITING_SKILLS_KEY), shown: false },
 		root,
 	);
