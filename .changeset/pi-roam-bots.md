@@ -28,7 +28,7 @@
 - Bots now get the same instructions to handle routine decisions and keep working whether you’re watching or away. When you’re watching, they also give brief progress updates.
 - Settings shows where each rule comes from. You can edit the instructions for quiet-time reviews or restore the default.
 
-- The default rules now cover any kind of work. Bots still ask before finalizing changes to shared work. Your own rules stay as you wrote them.
+- The default rules now cover any kind of work. Bots handle small tasks themselves and keep delegated work in one thread from start to finish. They still ask before finalizing changes to shared work. Your own rules stay as you wrote them.
 - Tagged bots leave when their part is done unless you ask them to keep watching.
 - Bots can address a named agent in its own chat without the @. Use `@Pi` in other chats.
 - You and your bot choose its name together after you create it.
