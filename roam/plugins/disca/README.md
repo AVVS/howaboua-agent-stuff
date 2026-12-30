@@ -101,6 +101,10 @@ If your bot has a `.env` with names like `DISCORD_BOT_TOKEN`, `OWNER_DISCORD_ID`
 
 ## Something's wrong
 
+**Missing delivery history after an upgrade?** If the bot ever connected, restore its original working folder with its `.disca/` directory. Don’t replace its settings or start with an empty folder.
+
+Only if the old setup **never connected** because the session had no working folder, remove the unused Disca settings Thing and set up Disca again in the same session. Keep the documents, enter the credentials again and check the links to the bot’s Pages.
+
 Open **Settings → Agent tools → Disca** in the agent's session. **Now** says what it's doing.
 
 | You see                              | Do this                                                                                                                                                               |
