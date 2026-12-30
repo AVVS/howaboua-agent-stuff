@@ -24,6 +24,8 @@ These come from Roam. Don't build them:
 
 A paired terminal extension decides what the plugin can do, its defaults and which settings exist. Port all of it, or list what's missing and why. A setting it doesn't have needs a reason that only exists in Roam. Its screens and files on disk don't carry over.
 
+Anything an agent reads follows the first rule in `references/agent-setup.md`: no implementation details.
+
 Don't add restrictions, approvals or warnings nobody asked for, on screen or in agent prompts. Judge an edge case by whether someone would really hit it.
 
 Cover the whole family when you support an outside convention. Skills folders meant Claude, Codex, Gemini, Cursor and OpenCode, not the two in this repo.
@@ -45,7 +47,7 @@ Before changing a schema, trace every stored value, table, kind and remote that 
 ## Read for the part you touch
 
 - Anything a person sees: `references/screens.md`. Always, for UI.
-- Settings that agents depend on, rules for bots, sign-ins and approvals: `references/agent-setup.md`.
+- Anything agents read, settings they depend on, rules for bots, sign-ins and approvals: `references/agent-setup.md`.
 - Moving code to `shared/` or connecting plugins: `references/shared-code.md`.
 
 Sharing a place or thing that exposes outside messaging, accounts, browser profiles, private context or the power to wake agents → contribute to `ShareParts`, slots `share` and `invite`.
