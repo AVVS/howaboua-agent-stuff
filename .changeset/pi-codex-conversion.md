@@ -18,3 +18,4 @@
 - The audio warning now describes the current model’s limits without recommending other providers.
 - If another chat fills the notebook before your save finishes, the whole save rolls back. Later cells no longer retry it or copy session-only values into the project.
 - Values deleted in another chat no longer reappear when the notebook reloads.
+- Models that send JSON now see an example of the expected `exec` arguments. A valid cell still runs if the model also sends an empty `input` field.

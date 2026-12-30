@@ -54,3 +54,4 @@
 - PCC no longer asks bots to rename their home chat after the first task.
 - Turning off shell commands keeps Roam’s file reader available. If the agent lacks `apply_patch`, it keeps any Roam editing tools you gave it.
 - Nested AGENTS.md can now see which folders a search in a cell found, so their instructions arrive with the results.
+- Models that send JSON now see an example of the expected `exec` arguments. A valid cell still runs if the model also sends an empty `input` field.
