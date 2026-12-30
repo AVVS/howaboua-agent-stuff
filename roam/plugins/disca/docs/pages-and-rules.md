@@ -18,7 +18,6 @@ To stop creating dreams, open **Name, time zone, naps and dreams**, turn off **D
 
 - `<home>/.disca/discord.sqlite` (bookmarks, handles, delivery receipts, queue)
 - `<home>/.disca/live-assets/` (cached Discord attachments and link index)
-- `<home>/.pi/skills/` (starter and custom skills read by `pi.prompt.skills`)
 
 ## Migrating an existing disk setup
 
