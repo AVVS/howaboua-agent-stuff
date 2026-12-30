@@ -61,6 +61,12 @@ Open **Inbox** in the sidebar. Under **Waiting for me**, open the request, pick 
 
 If the agent just types the question in chat, check that **Enable Ask tool** is on in Ask's settings. Then remind the agent to use your Inbox.
 
+## Check usage in Profile
+
+With Profile installed, turn on **Collect profile statistics** in **Pi Settings** and choose a refresh schedule. Open **Profile** from Home to compare models across Roam. Choose a project to see how much of that activity came from one project.
+
+Profile counts individually archived chats but can't see chats inside archived projects.
+
 ## Update or remove a plugin
 
 On **Plugins**, choose **Check now** beside **Plugin updates**. Select **Ask** under **Yours** to open its details. Under **Source**, choose **Update to** if a new version is available. If a download failed, check your connection and choose **Retry**.

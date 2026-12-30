@@ -101,6 +101,12 @@
 		"chapter": "vault"
 	},
 	{
+		"title": "Profile",
+		"summary": "Compare token use, cost and conversation habits by model across Roam or in one project.",
+		"paths": ["roam/plugins/profile"],
+		"chapter": "roam"
+	},
+	{
 		"title": "Routines",
 		"summary": "Let a script check for new issues on a schedule and wake the agent only when it finds one. You can also schedule the agent directly for jobs like a weekly report.",
 		"paths": ["roam/plugins/routines"],
