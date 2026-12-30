@@ -303,6 +303,17 @@ for (const name of [
 	);
 }
 
+for (const name of ["ui-tweaks", "feed", "profile"]) {
+	const plugin = "roam/plugins/" + name;
+	sharedSources.set(
+		plugin,
+		new Map([
+			...(sharedSources.get(plugin) ?? []),
+			["shared/roam-person-picture", "roam-person-picture"],
+		]),
+	);
+}
+
 export function sharedTarget(dir) {
 	// Live Voice's src/shared contains authored Pi adapters, never staging output.
 	if (dir === "pi/extensions/live-voice") return "src/voice-core";
