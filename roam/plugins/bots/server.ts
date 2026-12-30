@@ -57,6 +57,7 @@ import { agentIn, describe, linkTo } from "./server/deliver.ts";
 import { serveResidents } from "./server/resident.ts";
 import { serveBotRules } from "./server/rules.ts";
 import { BotStore, serveStore } from "./server/store.ts";
+import { Launches, serveThreads } from "./server/threads.ts";
 import { serveWakes, Wakes } from "./server/wakes.ts";
 import { serveWatched, Watched } from "./server/watched.ts";
 import {
@@ -118,8 +119,10 @@ export default defineFacet((host, self) => {
 	);
 	followQuestions(host);
 	followIdeas(host);
+	serveThreads(host);
 	self.contribute(SessionRemoved, async (session: SessionId, ctx) => {
 		await (await ctx.get(BotStore, {})).forgetSession({ session }, ctx);
+		await (await ctx.get(Launches, {})).forget({ session }, ctx);
 	});
 
 	const { currentGlobalRules } = serveBotRules(host);
