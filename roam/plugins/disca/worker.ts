@@ -107,11 +107,7 @@ export default defineFacet((host, self) => {
 		timeZone: () => settings.timeZone,
 	});
 	const status = createLiveStatus(() => life);
-	const dreamPages = () => {
-		const use = access();
-		return !!sessionId && use?.home.value === sessionId && use.dreamPages.value;
-	};
-	const night = createNight(naps, status, dreamPages);
+	const night = createNight(naps, status);
 
 	contribute(host, discaPlugin.id("tasks"), (part) => {
 		// Always installed: a nap that was under way when Roam stopped still restores the conversation.
@@ -449,7 +445,7 @@ export default defineFacet((host, self) => {
 					brainKickflip,
 					thinkHarder,
 					naps.tool,
-					...(dreamPages()
+					...(isResident() && settings.naps && settings.dreams
 						? [
 								dreamTool((spell, markdown, ctx) =>
 									use.saveDream({ spell, markdown }, ctx),
@@ -470,7 +466,6 @@ export default defineFacet((host, self) => {
 						use.saved,
 						use.pages,
 						use.hardRules,
-						use.dreamPages,
 						...things.flatMap((thing) => homeOf(thing) ?? []),
 					],
 					(...values) => JSON.stringify(values),

@@ -25,7 +25,6 @@ import {
 	ResidentProfile,
 	type BotProfileData,
 } from "../shared/roam-resident/profile.ts";
-import { DreamSettings } from "./dream-settings.tsx";
 import { ContextSettings } from "./context-settings.tsx";
 import { LiveStatus } from "./live-status.tsx";
 import { HardRulesSection, PagesSection } from "./pages-settings.tsx";
@@ -375,9 +374,6 @@ function SettingsForm({
 							</>
 						) : null}
 					</RowList>
-					{home && configure && !locked ? (
-						<DreamSettings key={home} session={home} configure={configure} />
-					) : null}
 					{now.naps ? <RowNote>{t("afterNapNote")}</RowNote> : null}
 				</Stack>
 			</Section>

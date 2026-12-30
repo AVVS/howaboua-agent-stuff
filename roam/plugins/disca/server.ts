@@ -2,7 +2,6 @@ import { readFile, stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import {
 	arr,
-	bool,
 	contribute,
 	type Context,
 	defineFacet,
@@ -22,7 +21,6 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import {
 	callerKey,
-	OwnerAccess,
 	ServerRuntime,
 	serveRequestTypes,
 	Things,
@@ -57,6 +55,7 @@ import {
 } from "./setup/bot-account.ts";
 import { problems } from "./setup/check.ts";
 import { ensureDiscaSkills } from "./setup/skills.ts";
+import { saveDream } from "./setup/dream-pages.ts";
 import { readBotEnv } from "./setup/env.ts";
 import {
 	applyTune,
@@ -64,7 +63,6 @@ import {
 	importDiskPagesFromFolder,
 } from "./setup/pages.ts";
 
-import { importDreams, saveDream } from "./setup/dream-pages.ts";
 const MAX_ENV_BYTES = 64 * 1024;
 const RETRY_MS = 15_000;
 const DISCORD_MS = 20_000;
@@ -77,7 +75,6 @@ function assertUnchanged(before: DiscaPages, after: DiscaPages) {
 export const EMPTY_STORED = {
 	settings: defaults,
 	home: null as SessionId | null,
-	dreamPages: false,
 	bot: "",
 	bridge: "",
 	hardRules: "",
@@ -95,7 +92,6 @@ export function migrateStored(old: unknown) {
 	};
 	return {
 		home: before.home ?? null,
-		dreamPages: false,
 		bot: before.bot ?? "",
 		bridge: before.bridge ?? "",
 		hardRules: before.hardRules ?? "",
@@ -105,13 +101,12 @@ export function migrateStored(old: unknown) {
 }
 
 const Stored = discaPlugin.thingValue(DiscaKind, "agent", {
-	version: 4,
+	version: 3,
 	// Version 1 had no context limits, threads or side model. Version 2 had no hardRules or Roam Pages.
 	migrate: migrateStored,
 	schema: obj({
 		settings: AgentSettings,
 		home: nullable(SessionId),
-		dreamPages: bool(),
 		bot: str(),
 		bridge: str(),
 		hardRules: DiscaRules,
@@ -523,51 +518,16 @@ export default defineFacet((host, self) => {
 				hardRules: () =>
 					self.derive([stored.value], ([value]) => value.hardRules),
 				pages: () => self.derive([stored.value], ([value]) => value.pages),
-				dreamPages: () =>
-					self.derive([stored.value], ([value]) => value.dreamPages),
-				setDreamPages: async ({ session, enabled }, ctx) => {
-					if (ctx.principal?.kind !== "person")
-						throw forbidden("Only a person may change dream storage.");
-					await stored.update((draft) => {
-						if (draft.home !== session)
-							throw forbidden("The bot home changed.");
-						return { ...draft, dreamPages: enabled };
-					}, ctx);
-					return null;
-				},
-				importDreams: async ({ session, folder }, ctx) => {
-					const principal = ctx.principal;
-					if (
-						principal?.kind !== "person" ||
-						!(await ctx.get(OwnerAccess, { callerKey: callerKey(principal) }))
-							.owner.value
-					)
-						throw forbidden("Only a Pi owner may import dreams from disk.");
-					const checkHome = () => {
-						const current = stored.value.value;
-						if (current.home !== session || !current.dreamPages)
-							throw forbidden("Enable dream documents in this bot home first.");
-					};
-					checkHome();
-					return importDreams(
-						things,
-						session,
-						folder,
-						{ kind: "person", person: principal.person },
-						checkHome,
-						ctx,
-					);
-				},
 				saveDream: async ({ markdown, spell }, ctx) => {
-					const { home, dreamPages, settings } = stored.value.value;
+					const { home, settings } = stored.value.value;
 					if (
 						!home ||
-						!dreamPages ||
+						!settings.naps ||
 						!settings.dreams ||
 						ctx.principal?.kind !== "worker" ||
 						ctx.principal.session !== home
 					)
-						throw forbidden("Dream documents are off for this session.");
+						throw forbidden("Dreams are off for this session.");
 					return saveDream(things, home, spell, markdown, ctx);
 				},
 				adoptPage: async (args, ctx) => {
@@ -732,14 +692,7 @@ export default defineFacet((host, self) => {
 					return found.read;
 				},
 				moveIn: async ({ session }, ctx) => {
-					await stored.update(
-						(draft) => ({
-							...draft,
-							home: session,
-							dreamPages: draft.home === session && draft.dreamPages,
-						}),
-						ctx,
-					);
+					await stored.update((draft) => ({ ...draft, home: session }), ctx);
 					await publish(ctx);
 					return null;
 				},

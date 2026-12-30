@@ -19,13 +19,11 @@ type Home = {
 	files: readonly string[];
 	wakeWordsFile: string;
 	pages: DiscaPages;
-	dreamPages: boolean;
 };
 
-function dreamPrompt({ files, wakeWordsFile, pages, dreamPages }: Home) {
-	const native = [
-		"2. Write one playful, self-contained Markdown dream starting with a # title. Save it with disca_dream({markdown}). People with access to this session can read it in Vault. Keep private details and the journal out. No file copies or posts.",
-	];
+function dreamPrompt({ files, wakeWordsFile, pages }: Home) {
+	const creation =
+		"2. Write one playful, self-contained Markdown dream starting with a # title. Save it with disca_dream({markdown}). People with access to this session can read it in Vault. Keep private details and the journal out. No file copies or posts.";
 	if (hasPages(pages)) {
 		return [
 			"You are dreaming while napping. You are disconnected from Discord, so nothing you write here posts to any room.",
@@ -41,15 +39,7 @@ function dreamPrompt({ files, wakeWordsFile, pages, dreamPages }: Home) {
 			"- Notes saved with remember stay in this dream and do not carry back when you wake, so make lasting edits in the Pages themselves.",
 			"- Never edit harness or codebase files: stay out of source code, configs, scripts, tests, AGENTS.md, .env, and .disca/discord.sqlite.",
 			"",
-			...(dreamPages
-				? native
-				: [
-						"2. Actually dream into .disca/dreams/.",
-						"- Leave something weird, abstract, light, and funny riffing off the day for your waking self to find.",
-						"- Any format you feel like works: a short markdown piece, an interactive HTML/JS mini-game or toy, an SVG, an image, or a video.",
-						"- Copy any generated image from its returned path into .disca/dreams/ with a fitting filename so you can find it when you wake.",
-						"- Create .disca/dreams/ if it does not exist yet.",
-					]),
+			creation,
 		].join("\n");
 	}
 	const self = files.at(-1);
@@ -72,15 +62,7 @@ function dreamPrompt({ files, wakeWordsFile, pages, dreamPages }: Home) {
 		"- Notes saved with remember stay in this dream and do not carry back when you wake, so make lasting edits in the files themselves.",
 		`- Never edit harness or codebase files: stay out of source code, configs, scripts, tests, AGENTS.md${rules.length ? ", and " + rules.join(", ") : ""}.`,
 		"",
-		...(dreamPages
-			? native
-			: [
-					"2. Actually dream into vault/dreams/.",
-					"- Leave something weird, abstract, light, and funny riffing off the day for your waking self to find.",
-					"- Any format you feel like works: a short markdown piece, an interactive HTML/JS mini-game or toy, an SVG, an image, or a video.",
-					"- Copy any generated image from its returned path into vault/dreams/ with a fitting filename so you can find it when you wake.",
-					"- Create vault/dreams/ if it does not exist yet.",
-				]),
+		creation,
 		"",
 		"3. If this folder is a Git repository, commit your edits cleanly.",
 		`- Commit only your own changes. If a file already had edits, stage only your hunks. Leave them unstaged if you can't separate them.`,
@@ -114,7 +96,7 @@ export async function dream(
 			init: async (tx, id) => {
 				const mind = await tx.doc(DreamMind, id);
 				mind.dream = true;
-				if (home.dreamPages) mind.page = { main: conversation.id, spell };
+				mind.page = { main: conversation.id, spell };
 			},
 		},
 		context,

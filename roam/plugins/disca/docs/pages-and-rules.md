@@ -10,17 +10,14 @@ How Disca stores its identity, notes, wake words, and owner-locked rules in Roam
 
 ## Dreams in Vault
 
-In **Name, time zone, naps and dreams**, turn on **Save new dreams as Roam documents** for this bot home. Each nap can add one dated Markdown document. People with session access can read it. Rename, edit or delete it like any other document. The private journal stays separate. At wake, you learn only whether you made a new dream. Don’t open or share it on wake.
+With **Dreams** on, each nap can add one dated Markdown document to this session. Anyone with session access can read it in Vault. Rename, edit or delete it like any other document. The private journal stays separate. At wake, you learn only whether you made a new dream. Don’t open or share it on wake.
 
-Turn off **Dreams** and save to stop creating dreams. Turning off just the document switch returns future dreams to disk. Moving the bot to a different home also resets that switch.
-
-**Import past dreams** is a separate, manual copy for Pi owners. Choose the bot’s home folder. The importer reads text files directly under `.disca/dreams/` and `vault/dreams/`. It uses a leading YYYY-MM-DD date or the file’s modification date in UTC. Identical content is skipped while the imported document exists, even after edits or renames. A deliberate reimport can restore deleted dreams. Neither startup nor naps import files.
+To stop creating dreams, open **Name, time zone, naps and dreams**, turn off **Dreams** and save. Existing documents and old files stay where they are.
 
 ## What stays private on disk
 
 - `<home>/.disca/discord.sqlite` (bookmarks, handles, delivery receipts, queue)
 - `<home>/.disca/live-assets/` (cached Discord attachments and link index)
-- `<home>/.disca/dreams/` (local dreams unless you explicitly import them)
 - `<home>/.pi/skills/` (starter and custom skills read by `pi.prompt.skills`)
 
 ## Migrating an existing disk setup

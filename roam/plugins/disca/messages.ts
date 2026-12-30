@@ -115,15 +115,8 @@ export const settingsMessages = discaPlugin.messages(
 			napsNote:
 				"After a long quiet the agent writes a private journal and starts the next conversation fresh.",
 			dreams: "Dreams",
-			dreamPages: "Save new dreams as Roam documents",
-			dreamPagesNote:
-				"Applies immediately to this bot home. People with session access can read dreams in Vault. Turning this off returns to local files.",
-			importDreams: "Import past dreams",
-			importDreamsNote:
-				"Copy text from .disca/dreams and vault/dreams into this session. HTML, JavaScript and SVG become source text. Media, subfolders and files over 1 MiB stay on disk. Originals stay unchanged.",
-			copyDreams: "Copy dreams to Vault",
 			dreamsNote:
-				"During a nap, the agent reviews its pages and creates a dream.",
+				"Each nap can create a Roam document in Vault. Anyone with access to this session can read it. The nap journal stays private.",
 			afterNap: "Run after a nap",
 			afterNapNote:
 				"A shell command, run in the working folder. Leave empty for none.",

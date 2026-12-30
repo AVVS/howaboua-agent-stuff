@@ -319,17 +319,6 @@ const DiscaKindV4 = DiscaKindV3.evolve((e) =>
 );
 export const DiscaKind = DiscaKindV4.evolve((e) =>
 	e
-		.addState("dreamPages", bool())
-		.addMethod(
-			"setDreamPages",
-			obj({ session: SessionId, enabled: bool() }),
-			nul(),
-		)
-		.addMethod(
-			"importDreams",
-			obj({ session: SessionId, folder: str({ min: 1, max: 4096 }) }),
-			obj({ imported: int(), skipped: int() }),
-		)
 		.addMethod(
 			"saveDream",
 			obj({
@@ -348,29 +337,7 @@ export const DiscaKind = DiscaKindV4.evolve((e) =>
 				"pages",
 				"ensurePages",
 				"tune",
-				"dreamPages",
 				"saveDream",
-			],
-		})
-		.changeTick("read", {
-			gives: ["settings", "saved", "home", "hardRules", "pages", "dreamPages"],
-		})
-		.changeTick("configure", {
-			gives: [
-				"read",
-				"save",
-				"setSecret",
-				"importEnv",
-				"moveIn",
-				"lookAround",
-				"allowReading",
-				"setHardRules",
-				"ensurePages",
-				"importDiskPages",
-				"tune",
-				"adoptPage",
-				"setDreamPages",
-				"importDreams",
 			],
 		}),
 );
