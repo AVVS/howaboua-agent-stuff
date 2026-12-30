@@ -14,4 +14,4 @@ pi-roam plugin install ./roam/plugins/profile
 
 Local history collection is off by default. Turn it on in **Pi Settings** and choose a refresh schedule. Collection runs for the owner who enables it.
 
-Profile can count individually archived chats without waking them. If you archive a whole project, Roam lists the project but not the chats inside it, so those chats are missing from the scan. Profile can’t recover a chat deleted before collection.
+Profile can count individually archived chats without waking them. Archiving a project keeps its last counts in your global totals. Profile resumes scanning the project when you restore it. Profile can’t recover a chat deleted before collection.

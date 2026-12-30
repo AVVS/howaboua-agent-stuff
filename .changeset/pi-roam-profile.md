@@ -6,4 +6,4 @@
 
 - Open Profile from Home to compare token use, cost and rage per 100 replies by model.
 - Turn on **Collect profile statistics** in Pi Settings and choose when to refresh. Collection is local and off by default.
-- Individually archived chats count. Chats inside archived projects don’t.
+- Individually archived chats count. Archived projects keep their last totals until you restore them and collection resumes.

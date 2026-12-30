@@ -65,7 +65,7 @@ If the agent just types the question in chat, check that **Enable Ask tool** is 
 
 With Profile installed, turn on **Collect profile statistics** in **Pi Settings** and choose a refresh schedule. Open **Profile** from Home to compare models across Roam. Choose a project to see how much of that activity came from one project.
 
-Profile counts individually archived chats but can't see chats inside archived projects.
+Profile counts individually archived chats. Archived projects keep their last counts in your global totals. Scanning resumes when you restore the project.
 
 ## Update or remove a plugin
 
