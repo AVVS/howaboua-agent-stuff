@@ -299,7 +299,7 @@ const DiscaKindV3 = DiscaKindV2.evolve((e) =>
 			],
 		}),
 );
-export const DiscaKind = DiscaKindV3.evolve((e) =>
+const DiscaKindV4 = DiscaKindV3.evolve((e) =>
 	e.addMethod("adoptPage", AdoptPage, nul()).changeTick("configure", {
 		gives: [
 			"read",
@@ -316,6 +316,63 @@ export const DiscaKind = DiscaKindV3.evolve((e) =>
 			"adoptPage",
 		],
 	}),
+);
+export const DiscaKind = DiscaKindV4.evolve((e) =>
+	e
+		.addState("dreamPages", bool())
+		.addMethod(
+			"setDreamPages",
+			obj({ session: SessionId, enabled: bool() }),
+			nul(),
+		)
+		.addMethod(
+			"importDreams",
+			obj({ session: SessionId, folder: str({ min: 1, max: 4096 }) }),
+			obj({ imported: int(), skipped: int() }),
+		)
+		.addMethod(
+			"saveDream",
+			obj({
+				markdown: str({ min: 1, max: 128000 }),
+				spell: str({ min: 1, max: 256 }),
+			}),
+			DocumentId,
+		)
+		.changeTick("use", {
+			gives: [
+				"settings",
+				"saved",
+				"home",
+				"credentials",
+				"hardRules",
+				"pages",
+				"ensurePages",
+				"tune",
+				"dreamPages",
+				"saveDream",
+			],
+		})
+		.changeTick("read", {
+			gives: ["settings", "saved", "home", "hardRules", "pages", "dreamPages"],
+		})
+		.changeTick("configure", {
+			gives: [
+				"read",
+				"save",
+				"setSecret",
+				"importEnv",
+				"moveIn",
+				"lookAround",
+				"allowReading",
+				"setHardRules",
+				"ensurePages",
+				"importDiskPages",
+				"tune",
+				"adoptPage",
+				"setDreamPages",
+				"importDreams",
+			],
+		}),
 );
 export type DiscaId = IdOf<typeof DiscaKind>;
 export const DiscaId = str<DiscaId>();

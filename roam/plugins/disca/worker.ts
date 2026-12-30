@@ -47,6 +47,7 @@ import { recall } from "./memory/recall.ts";
 import { remember } from "./memory/remember.ts";
 import { reminders } from "./memory/reminders.ts";
 import { createNaps } from "./naps/nap.ts";
+import { dreamTool } from "./naps/dreams.ts";
 import { createNight } from "./naps/night.ts";
 import { residentPrompt } from "./turns/prompt.ts";
 import { discaPlugin } from "./plugin.ts";
@@ -106,7 +107,11 @@ export default defineFacet((host, self) => {
 		timeZone: () => settings.timeZone,
 	});
 	const status = createLiveStatus(() => life);
-	const night = createNight(naps, status);
+	const dreamPages = () => {
+		const use = access();
+		return !!sessionId && use?.home.value === sessionId && use.dreamPages.value;
+	};
+	const night = createNight(naps, status, dreamPages);
 
 	contribute(host, discaPlugin.id("tasks"), (part) => {
 		// Always installed: a nap that was under way when Roam stopped still restores the conversation.
@@ -444,6 +449,13 @@ export default defineFacet((host, self) => {
 					brainKickflip,
 					thinkHarder,
 					naps.tool,
+					...(dreamPages()
+						? [
+								dreamTool((spell, markdown, ctx) =>
+									use.saveDream({ spell, markdown }, ctx),
+								),
+							]
+						: []),
 					...(agent?.tools ?? []),
 				].map((tool) => (pcc ? forPcc(tool) : tool)),
 			],
@@ -458,6 +470,7 @@ export default defineFacet((host, self) => {
 						use.saved,
 						use.pages,
 						use.hardRules,
+						use.dreamPages,
 						...things.flatMap((thing) => homeOf(thing) ?? []),
 					],
 					(...values) => JSON.stringify(values),

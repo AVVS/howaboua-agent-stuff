@@ -14,6 +14,7 @@ const run = promisify(execFile);
 export function createNight(
 	naps: ReturnType<typeof createNaps>,
 	status: Pick<LiveStatus, "note" | "publish">,
+	dreamPages: () => boolean,
 ) {
 	const dreaming = new Set<Promise<void>>();
 
@@ -44,6 +45,7 @@ export function createNight(
 					files: settings.files,
 					wakeWordsFile: settings.discord.wakeWordsFile,
 					pages: pages(),
+					dreamPages: dreamPages(),
 				};
 				const night = dream(
 					harness,
