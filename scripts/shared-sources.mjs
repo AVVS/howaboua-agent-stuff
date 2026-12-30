@@ -132,6 +132,8 @@ for (const name of paired) {
 			sources.set("shared/roam-pcc", "roam-pcc");
 		if (host === "roam/plugins" && recordingPlugins.has(name))
 			sources.set("shared/roam-recordings", "roam-recordings");
+		if (host === "roam/plugins" && name === "browser")
+			sources.set("shared/codex-audiogen", "audio");
 		if (host === "roam/plugins" && mediaPlugins.has(name))
 			sources.set("shared/roam-media", "roam-media");
 		if (
@@ -315,6 +317,7 @@ const bridgeOnlyWorkspaces = new Set([
 ]);
 
 const audioReaderWorkspaces = new Set([
+	"roam/plugins/browser",
 	"roam/plugins/disca",
 	"roam/plugins/feed",
 ]);
@@ -375,6 +378,11 @@ export function stageSharedPath(workspace, path, source = "") {
 				workspace === "roam/plugins/codex-imagegen"
 			);
 	}
+	if (
+		workspace === "roam/plugins/browser" &&
+		source === "shared/codex-audiogen"
+	)
+		return path === "wav.ts";
 	// ChatGPT Sites stages guides to native `docs/` and bundled `shared/docs.json` in sync-shared.mjs.
 	if (
 		workspace === "roam/plugins/chatgpt-sites" &&
