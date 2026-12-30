@@ -183,6 +183,7 @@ sharedSources.set(
 sharedSources.set(
 	"roam/plugins/bots",
 	new Map([
+		["shared/roam-home", "roam-home"],
 		["shared/roam-waits", "roam-waits"],
 		["shared/roam-floating", "roam-floating"],
 		["shared/roam-readers", "roam-readers"],
@@ -196,6 +197,8 @@ sharedSources.set(
 sharedSources.set(
 	"roam/plugins/disca",
 	new Map([
+		["shared/roam-home", "roam-home"],
+		["shared/roam-waits", "roam-waits"],
 		["shared/roam-media", "roam-media"],
 		["shared/agent-comms-core", "agent-comms-core"],
 		["shared/roam-voice", "roam-voice"],
@@ -209,6 +212,8 @@ sharedSources.set(
 sharedSources.set(
 	"roam/plugins/feed",
 	new Map([
+		["shared/roam-home", "roam-home"],
+		["shared/roam-waits", "roam-waits"],
 		["shared/roam-media", "roam-media"],
 		["shared/roam-feed-actors", "roam-feed-actors"],
 		["shared/roam-cards", "roam-cards"],
@@ -218,6 +223,7 @@ sharedSources.set(
 sharedSources.set(
 	"roam/plugins/routines",
 	new Map([
+		["shared/roam-home", "roam-home"],
 		["shared/roam-waits", "roam-waits"],
 		["shared/roam-feed-actors", "roam-feed-actors"],
 		["shared/roam-routines", "roam-routines"],
@@ -228,6 +234,8 @@ const bridge = "apps/agent-bridge/";
 sharedSources.set(
 	"roam/plugins/guests",
 	new Map([
+		["shared/roam-home", "roam-home"],
+		["shared/roam-waits", "roam-waits"],
 		...["mcp", "relay", "roam", "shared/connectors"].map((folder) => [
 			bridge + folder,
 			"agent-bridge/" + folder,
@@ -417,6 +425,8 @@ export function stageSharedPath(workspace, path, source = "") {
 	}
 	// Roam ships the Codex transport as one bundle, built from this source.
 	if (workspace === "roam/plugins/codex-provider") return path !== "transport";
+	if (source === "shared/roam-home" || source === "shared/roam-waits")
+		return true;
 	if (workspace === "roam/plugins/guests") return guestService.has(path);
 	// Roam doesn’t offer MCP servers’ prompts yet.
 	if (workspace === "roam/plugins/mcp") return path !== "prompts.ts";

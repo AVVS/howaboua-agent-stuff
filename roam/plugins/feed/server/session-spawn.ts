@@ -16,7 +16,7 @@ import {
 	SessionControl,
 	SessionWorkspace,
 } from "@earendil-works/pi-roam/v1/sessions";
-import type { Post, PostSummary } from "../contract.ts";
+import { FeedSeed, type Post, type PostSummary } from "../contract.ts";
 import { formatPostContent } from "../format-post.ts";
 import type { RoamContext } from "../plugin.ts";
 import {
@@ -160,20 +160,16 @@ export async function spawnSessionFromPost(
 			throw invalid("args", "You do not have permission to write to this chat");
 		}
 		const control = await ctx
-			.get(SessionControl, { session: args.targetSession })
+			.get(FeedSeed, { session: args.targetSession })
 			.catch((error: unknown) => {
 				throw invalid("args", `Could not reach chat: ${String(error)}`);
 			});
 		await control.send(
 			{
 				text: await seedFor(args.targetSession),
-				author: {
-					kind: "person",
-					person: args.person,
-					name: args.personName,
-				},
+				person: args.person,
+				name: args.personName,
 				requestId: uuidv7(),
-				whenBusy: "followUp",
 			},
 			ctx,
 		);
@@ -231,6 +227,7 @@ export async function spawnSessionFromPost(
 				name: args.personName,
 			},
 			requestId: uuidv7(),
+			whenBusy: "steer",
 		},
 		ctx,
 	);
