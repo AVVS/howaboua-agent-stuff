@@ -2,9 +2,12 @@
 "@howaboua/pi-roam-disca": patch
 ---
 
+**BREAKING**
+
+- New dreams are Roam documents. Anyone with access to the chat can read them in Vault. Turn off **Dreams** to stop creating them. Existing files stay on disk.
+
 **FEATURES**
 
-- Turn on **Save new dreams as Roam documents** to read, edit or delete dreams in Vault. Anyone with access to the chat can read them.
 - In a DM, the verified owner can ask Disca to post a plain message to a specific allowed server channel or public thread without a second confirmation.
 
 - With Feed installed, Disca can respond to mentions, replies and quotes.
@@ -24,7 +27,7 @@
 - Disca settings show the bot, queue and recovery controls first. Expand a section to change rooms, routines, rules, limits or the Discord connection.
 
 - Discord replies now show which message each person answered without repeating the same parent in a batch.
-- Disca no longer lists dream files when a Discord message wakes it. Existing files stay on disk.
+- Disca no longer lists dream files when a Discord message wakes it.
 
 **FIXES**
 
