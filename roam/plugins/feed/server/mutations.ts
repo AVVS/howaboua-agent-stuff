@@ -628,47 +628,45 @@ export async function toggleReact(
 	const cleanEmoji = emoji.trim().slice(0, 32);
 	if (!cleanEmoji) throw invalid("args", "Reaction cannot be empty");
 	const access = new AccessChecker(caller, env.runtime(), ctx);
-	const key = `${postId}:${author.id}:${cleanEmoji}`;
-	const { reactions, added, targetAuthorId, targetText } = await env.tx(
-		async (tx) => {
-			const target = await tx.get(env.tables.posts, { id: postId });
-			if (!target) throw invalid("args", "Post not found");
-			await access.requireInteraction(optWs(target.workspace));
-			const existing = await tx.get(env.tables.reactions, { key });
-			let added = false;
-			if (existing) {
-				tx.delete(env.tables.reactions, { key });
-			} else {
-				tx.put(env.tables.reactions, {
-					key,
-					postId,
-					actorId: author.id,
-					emoji: cleanEmoji,
-					createdAt: epochNow(),
-				});
-				added = true;
-			}
-			return {
-				reactions: await tallyReactions(env, tx, postId, author.id, {
-					emoji: cleanEmoji,
-					added,
-				}),
+
+	const { reactions, added, target } = await env.tx(async (tx) => {
+		const post = await tx.get(env.tables.posts, { id: postId });
+		if (!post || post.deleted) throw invalid("args", "Post not found");
+		await access.requireInteraction(optWs(post.workspace));
+		const target = await resolveOriginalPost(env, tx, post);
+		const key = `${target.id}:${author.id}:${cleanEmoji}`;
+		const existing = await tx.get(env.tables.reactions, { key });
+		let added = false;
+		if (existing) {
+			tx.delete(env.tables.reactions, { key });
+		} else {
+			tx.put(env.tables.reactions, {
+				key,
+				postId: target.id,
+				actorId: author.id,
+				emoji: cleanEmoji,
+				createdAt: epochNow(),
+			});
+			added = true;
+		}
+		return {
+			reactions: await tallyReactions(env, tx, target.id, author.id, {
+				emoji: cleanEmoji,
 				added,
-				targetAuthorId: target.authorId,
-				targetText: target.text,
-			};
-		},
-		ctx,
-	);
+			}),
+			added,
+			target,
+		};
+	}, ctx);
 	env.bumpRevision();
-	if (added && targetAuthorId !== author.id) {
+	if (added && target.authorId !== author.id) {
 		await createNotification(
 			env,
-			targetAuthorId,
+			target.authorId,
 			"react",
 			author,
-			postId,
-			`${cleanEmoji} ${targetText}`,
+			target.id,
+			`${cleanEmoji} ${target.text}`,
 			ctx,
 		);
 	}
