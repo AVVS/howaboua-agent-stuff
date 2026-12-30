@@ -1,5 +1,9 @@
 import { ButtonLink } from "@earendil-works/elanor-react";
-import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
+import {
+	defineFacet,
+	ThingPlace,
+	Translations,
+} from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import {
 	appView,
@@ -12,6 +16,7 @@ import {
 	useAction,
 	useHeld,
 	useMe,
+	useLinks,
 	useMessages,
 	thingPage,
 	workspaceView,
@@ -29,7 +34,11 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { Profile, type Snapshot } from "./profile.ts";
 import { profilePlugin } from "./plugin.ts";
 import { ShareButton, SharedScreen } from "./sharing-web.tsx";
-import { SharedProfileKind, sharingMessages as messages } from "./sharing.ts";
+import {
+	ProfileLink,
+	SharedProfileKind,
+	sharingMessages as messages,
+} from "./sharing.ts";
 import { Dashboard } from "./presentation.tsx";
 import { ScheduleSetting } from "./schedule-setting.tsx";
 import styles from "./profile.module.css";
@@ -52,27 +61,45 @@ const glyph: PixelGlyph = {
 	],
 };
 
+function useProfileLink() {
+	const me = useMe();
+	const links = useLinks();
+	const guest = me?.kind === "person" && !me.owner;
+	const link = useHeld(ProfileLink, guest ? {} : undefined, ["thing"]);
+	const thing = link.kind === "ready" ? link.held.data.thing : null;
+	const place = useHeld(ThingPlace, thing ? { thing } : undefined, [
+		"workspace",
+	]);
+	if (me?.kind !== "person") return;
+	if (me.owner) return homePath([], app);
+	if (!thing || place.kind !== "ready" || !place.held.data.workspace) return;
+	return links.href({
+		kind: "thing",
+		workspace: place.held.data.workspace,
+		thing,
+	});
+}
+
 function Tile({ onTile }: HomeTileProps) {
 	const { t } = useMessages(messages);
 	const title = t("appTitle");
-	const me = useMe();
-	const owner = me?.kind === "person" && me.owner;
+	const path = useProfileLink();
 	useLayoutEffect(() => {
-		onTile(owner ? { title, glyph, path: homePath([], app) } : null);
-	}, [onTile, title, owner]);
+		onTile(path ? { title, glyph, path } : null);
+	}, [onTile, title, path]);
 	return null;
 }
 
 function ProfileRailButton() {
-	const me = useMe();
+	const href = useProfileLink();
 	const { t } = useMessages(messages);
-	if (me?.kind !== "person" || !me.owner) return null;
+	if (!href) return null;
 	const title = t("appTitle");
 	return (
 		<ButtonLink
 			hierarchy="tertiary"
 			iconStart={<PersonIcon />}
-			href={homePath([], app)}
+			href={href}
 			aria-label={title}
 			title={title}
 		>
