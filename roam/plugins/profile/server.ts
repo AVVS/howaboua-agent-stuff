@@ -243,7 +243,7 @@ function service(self: Parameters<Parameters<typeof contribute>[2]>[0]) {
 				return report(config?.schedule ?? defaults, [], project, states);
 			if (fresh) await refresh(person, config.revision);
 			const inventory = await list(runtime.value, person, ctx);
-			const saved: Progress[] = [];
+			const saved = new Map<string, Progress>();
 			if (project) {
 				const ids = inventory
 					.filter((row) => row.project === project)
@@ -277,7 +277,7 @@ function service(self: Parameters<Parameters<typeof contribute>[2]>[0]) {
 					);
 					for (const { workspace, archived } of standing) {
 						const value = hidden.get(workspace as SessionId);
-						if (archived && value) saved.push(value);
+						if (archived && value) saved.set(workspace, value);
 					}
 				}
 			}

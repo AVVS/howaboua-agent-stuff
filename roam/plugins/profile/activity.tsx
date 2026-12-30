@@ -32,12 +32,16 @@ function Heatmap({ data, metric }: { data: Snapshot; metric: Metric }) {
 		[data.days, metric],
 	);
 	const [selected, show] = useState<number>();
-	const label = (index: number) =>
-		date((start + index) * dayMs) +
-		" · " +
-		integer(series[index] ?? 0) +
-		" " +
-		(metric === "Rage" ? "rage replies" : metric.toLowerCase());
+	const label = (index: number) => {
+		const value = series[index] ?? 0;
+		const unit =
+			metric === "Rage"
+				? value === 1
+					? "rage reply"
+					: "rage replies"
+				: metric.toLowerCase().slice(0, value === 1 ? -1 : undefined);
+		return date((start + index) * dayMs) + " · " + integer(value) + " " + unit;
+	};
 	return (
 		<div className={s["heat"]} data-metric={metric}>
 			<figure

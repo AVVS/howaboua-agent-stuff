@@ -15,8 +15,9 @@ export function report(
 	inventory: readonly InventoryRow[],
 	project: string,
 	states: Map<string, Progress>,
-	saved: readonly Progress[] = [],
+	saved: ReadonlyMap<string, Progress> = new Map(),
 ): Snapshot {
+	const today = new Date().toISOString().slice(0, 10);
 	const projects = new Map<string, Project>();
 	const rankings = new Map<string, RankedModels>();
 	const days = new Map<string, Counts & { day: string }>();
@@ -38,6 +39,7 @@ export function report(
 		deepest = 0,
 		legacy = 0;
 	function count(
+		id: string,
 		state: Progress | undefined,
 		inArchive: boolean,
 		item?: Project,
@@ -49,6 +51,13 @@ export function report(
 		indexed++;
 		if (state?.legacy) legacy++;
 		if (!state?.failed && !stored.failed && stored.next === 0) complete++;
+		// Roam assigns the workspace UUIDv7 at creation. Model timestamps can
+		// predate it; retain lifetime counts without inventing activity days.
+		const created =
+			id[14] === "7"
+				? Number.parseInt(id.slice(0, 8) + id.slice(9, 13), 16)
+				: 0;
+		const firstDay = new Date(created).toISOString().slice(0, 10);
 		const session = blank();
 		const seenDays = new Set<string>(),
 			seenModels = new Set<string>(),
@@ -79,11 +88,13 @@ export function report(
 				const measured = state?.legacy
 					? { ...counts, messages: counts.answers + counts.replies }
 					: counts;
-				const daily = days.get(day) ?? { day, ...blank() };
-				add(daily, measured);
-				if (!seenDays.has(day)) daily.sessions++;
-				seenDays.add(day);
-				days.set(day, daily);
+				if (day >= firstDay && day <= today) {
+					const daily = days.get(day) ?? { day, ...blank() };
+					add(daily, measured);
+					if (!seenDays.has(day)) daily.sessions++;
+					seenDays.add(day);
+					days.set(day, daily);
+				}
 				add(dated, measured);
 				if (!model) continue;
 				const key = JSON.stringify([provider, model]);
@@ -159,9 +170,9 @@ export function report(
 		item.sessions++;
 		projects.set(row.project, item);
 		if (project && row.project !== project) continue;
-		count(states.get(row.session), row.archived, item);
+		count(row.session, states.get(row.session), row.archived, item);
 	}
-	for (const state of saved) count(state, true);
+	for (const [id, state] of saved) count(id, state, true);
 	for (const [id, ranking] of rankings) {
 		const item = projects.get(id);
 		if (!item) continue;
