@@ -101,7 +101,10 @@ async function capture(server, plugins, label) {
 	const worker = await testHarness(
 		server,
 		{
-			plugins: [...plugins, ...builtins],
+			plugins: [
+				...plugins.filter((path) => existsSync(join(path, "worker.ts"))),
+				...builtins,
+			],
 			location: { machine, folder: ids.folder(server.home) },
 		},
 		ctx,
