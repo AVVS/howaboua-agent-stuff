@@ -50,15 +50,23 @@ In terminal Pi, the Extensions and Stuff bundles already include the tool. Other
 pi install npm:@howaboua/pi-better-skills-tool
 ```
 
-In [Roam](roam.html), the owner can install [Better Skills Tool for Roam](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/roam/plugins/better-skills-tool):
+The tool doesn't supply the skills. In a trusted project, group your own skills under `.pi/skills/<topic>/<skill>/SKILL.md`. For example, with `.pi/skills/editing/signs/SKILL.md` in place, try:
+
+> List the editing skills available in this project. Read the signs skill and use it to review the library notice.
+
+## Keep skills in Roam
+
+In [Roam](roam.html), the owner can install [Better Skills for Roam](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/roam/plugins/better-skills-tool):
 
 ```sh
 pi-roam plugin install npm:@howaboua/pi-roam-better-skills-tool
 ```
 
-The tool doesn't supply the skills. In a trusted project, group your own skills under `.pi/skills/<topic>/<skill>/SKILL.md`. For example, with `.pi/skills/editing/signs/SKILL.md` in place, try:
+With the [development version](package-pi-roam-better-skills-tool-dev.html), you write skills in Roam itself. You can also ask for one in a chat:
 
-> List the editing skills available in this project. Read the signs skill and use it to review the library notice.
+> When I paste meeting notes, I want decisions first, then who does what, then open questions. Make a skill of that.
+
+Find it under **Skills** in the sidebar. Choose **⋯ → Move to → Global** and every chat can use it. Paste some notes into a new chat to try it.
 
 To include skills from connected MCP servers in Roam's list, you need the development versions of [Better Skills Tool](package-pi-roam-better-skills-tool-dev.html) and [MCP Client](package-pi-roam-mcp-dev.html). Roam still asks before Pi reads a server skill.
 
