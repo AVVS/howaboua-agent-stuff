@@ -108,7 +108,10 @@ function Overview({ data }: { data: Snapshot }) {
 					label="Partially indexed"
 					value={number.format(data.indexed - data.complete)}
 				/>
-				<ValueRow label="Up to date" value={number.format(data.complete)} />
+				<ValueRow
+					label="Complete at last scan"
+					value={number.format(data.complete)}
+				/>
 				<ValueRow label="Archived" value={number.format(data.archived)} />
 				<ValueRow label="Subagents" value={number.format(data.subagents)} />
 			</RowList>

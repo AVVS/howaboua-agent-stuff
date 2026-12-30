@@ -23,6 +23,7 @@ import {
 	admitOwner,
 	PersonsRemoved,
 	ServerRuntime,
+	Things,
 } from "@earendil-works/pi-roam/v1/server";
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import { collect, list } from "./collector.ts";
@@ -69,6 +70,7 @@ const Index = profilePlugin.local("index", {
 const key = { id: 1 };
 function service(self: Parameters<Parameters<typeof contribute>[2]>[0]) {
 	const runtime = self.registry(ServerRuntime);
+	const things = self.get(Things, {});
 	const settings = self.table(Settings),
 		sessions = self.table(Sessions);
 	let active:
@@ -107,6 +109,20 @@ function service(self: Parameters<Parameters<typeof contribute>[2]>[0]) {
 					return true;
 				}, ctx),
 			removed,
+			// A project can be archived between pages of a long backfill. A session
+			// already archived on its own is readable only while its parent stays live.
+			async ({ session, project, archived }) => {
+				const standing = await things.archivedOf(
+					{ workspaces: [session, project] },
+					ctx,
+				);
+				return (
+					standing.some((row) => row.workspace === project && !row.archived) &&
+					standing.some(
+						(row) => row.workspace === session && row.archived === archived,
+					)
+				);
+			},
 		)
 			.then(() =>
 				self.tx(async (tx) => {
@@ -211,22 +227,46 @@ function service(self: Parameters<Parameters<typeof contribute>[2]>[0]) {
 				return report(config?.schedule ?? defaults, [], project, states);
 			if (fresh) await refresh(person, config.revision);
 			const inventory = await list(runtime.value, person, ctx);
-			const ids = inventory
-				.filter((row) => !project || row.project === project)
-				.map((row) => row.session);
-			for (let at = 0; at < ids.length; at += 64) {
-				const subset = ids.slice(at, at + 64);
-				for await (const row of sessions.rows(
-					query(Sessions).where((r) => inArray(r.session, subset)),
-					ctx,
-				))
-					states.set(row.session, row.value);
+			const saved: Progress[] = [];
+			if (project) {
+				const ids = inventory
+					.filter((row) => row.project === project)
+					.map((row) => row.session);
+				for (let at = 0; at < ids.length; at += 64) {
+					const subset = ids.slice(at, at + 64);
+					for await (const row of sessions.rows(
+						query(Sessions).where((r) => inArray(r.session, subset)),
+						ctx,
+					))
+						states.set(row.session, row.value);
+				}
+			} else {
+				// No hidden project or session is added to the scanner's inventory. The owner can
+				// keep an existing total only while Roam confirms its session still stands in archive.
+				const listed = new Set(inventory.map((row) => row.session));
+				const hidden = new Map<SessionId, Progress>();
+				for await (const row of sessions.rows(query(Sessions), ctx)) {
+					if (listed.has(row.session)) states.set(row.session, row.value);
+					else if (row.value.conversations.length)
+						hidden.set(row.session, row.value);
+				}
+				const candidates = [...hidden.keys()];
+				for (let at = 0; at < candidates.length; at += 64) {
+					const standing = await things.archivedOf(
+						{ workspaces: candidates.slice(at, at + 64) },
+						ctx,
+					);
+					for (const { workspace, archived } of standing) {
+						const value = hidden.get(workspace as SessionId);
+						if (archived && value) saved.push(value);
+					}
+				}
 			}
 			const current = await configFor(person, ctx);
 			if (current?.revision !== config.revision)
 				return report(defaults, [], project, new Map());
 			return {
-				...report(config.schedule, inventory, project, states),
+				...report(config.schedule, inventory, project, states, saved),
 				asOf: current.checked,
 			};
 		},

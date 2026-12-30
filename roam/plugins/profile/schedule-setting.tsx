@@ -78,7 +78,7 @@ function ScheduleRows({
 		<>
 			<SwitchRow
 				label="Collect profile statistics"
-				description="Read local chats daily and when Profile opens. Includes archived chats but excludes archived projects. Turning this off deletes collected statistics."
+				description="Read local chats daily and when Profile opens. Includes archived chats. Archived projects keep their last counts without new scans. Turning this off deletes collected statistics."
 				checked={schedule.enabled}
 				disabled={pending}
 				onChange={(enabled) => onSave({ ...schedule, enabled })}

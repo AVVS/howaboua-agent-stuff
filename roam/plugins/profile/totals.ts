@@ -132,6 +132,7 @@ export function report(
 	inventory: readonly InventoryRow[],
 	project: string,
 	states: Map<string, Progress>,
+	saved: readonly Progress[] = [],
 ): Snapshot {
 	const projects = new Map<
 		string,
@@ -172,6 +173,14 @@ export function report(
 			undated[key] += Math.max(0, ledger[key] - dated[key]);
 		undatedCost += Math.max(0, ledger.cost - dated.reported - dated.estimated);
 	}
+	function count(state: Progress | undefined, inArchive: boolean) {
+		sessions++;
+		if (inArchive) archived++;
+		if (!state?.conversations.length) return;
+		indexed++;
+		if (!state.failed && state.next === 0) complete++;
+		for (const conversation of state.conversations) include(conversation);
+	}
 	for (const row of inventory) {
 		const item = projects.get(row.project) ?? {
 			id: row.project,
@@ -181,16 +190,9 @@ export function report(
 		item.sessions++;
 		projects.set(row.project, item);
 		if (project && row.project !== project) continue;
-		sessions++;
-		if (row.archived) archived++;
-		const state = states.get(row.session);
-		if (!state) continue;
-
-		if (state.conversations.length === 0) continue;
-		indexed++;
-		if (!state.failed && state.next === 0) complete++;
-		for (const conversation of state.conversations) include(conversation);
+		count(states.get(row.session), row.archived);
 	}
+	for (const state of saved) count(state, true);
 	add(totals, undated);
 	return {
 		schedule,

@@ -1,7 +1,7 @@
 import { setImmediate } from "node:timers/promises";
 import type { Context, PersonId, SessionId } from "@earendil-works/pi-roam/v1";
 import type { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { inventory } from "./access.ts";
+import { inventory, type InventoryRow } from "./access.ts";
 import { readPage } from "./source.ts";
 import { advance, empty, type Progress } from "./totals.ts";
 
@@ -38,15 +38,18 @@ export async function collect(
 	load: (session: SessionId) => Promise<Progress | undefined>,
 	save: (session: SessionId, value: Progress) => Promise<boolean>,
 	removed: ReadonlySet<SessionId>,
+	stillListed: (row: InventoryRow) => Promise<boolean>,
 ) {
-	const sessions = await list(runtime, person, ctx);
+	let pending = await list(runtime, person, ctx);
 	// One page per session per round keeps a single long history from starving short chats.
-	let pending = sessions.map((row) => row.session);
+
 	for (let round = 0; pending.length && round < 1024; round++) {
-		const next: SessionId[] = [];
-		for (const session of pending) {
+		const next: InventoryRow[] = [];
+		for (const row of pending) {
+			const { session } = row;
 			ctx.abortSignal?.throwIfAborted();
 			const previous = (await load(session)) ?? empty();
+			if (!(await stillListed(row))) continue;
 			ctx.abortSignal?.throwIfAborted();
 			if (removed.has(session)) continue;
 			let state: Progress;
@@ -62,7 +65,7 @@ export async function collect(
 				!state.failed &&
 				(state.next !== 0 || state.seq < 0)
 			)
-				next.push(session);
+				next.push(row);
 			await setImmediate();
 		}
 		pending = next;
