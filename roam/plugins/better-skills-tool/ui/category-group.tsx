@@ -144,7 +144,9 @@ function SkillItem({
 				})}
 			>
 				<span className={styles["name"]}>{skill.name}</span>
-				<span className={styles["place"]}>{skill.place}</span>
+				<span className={styles["place"]} title={skill.place}>
+					{skill.place}
+				</span>
 				{skill.description ? (
 					<span className={styles["description"]}>{skill.description}</span>
 				) : null}

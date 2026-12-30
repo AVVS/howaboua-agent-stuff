@@ -115,6 +115,12 @@
 .drop {
 	color: var(--semantic-color-text-secondary);
 }
+.place {
+	max-inline-size: 14rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
 .path {
 	max-inline-size: 20rem;
 	overflow: hidden;
