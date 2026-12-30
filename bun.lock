@@ -1149,6 +1149,21 @@
         "@earendil-works/pi-roam": "^1.12.0",
       },
     },
+    "roam/plugins/profile": {
+      "name": "@howaboua/pi-roam-profile",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@earendil-works/elanor-react": "0.3.3",
+        "@earendil-works/pi-roam": "1.12.0",
+        "@types/node": "26.6.12",
+        "@types/react": "19.2.14",
+        "react": "19.3.0",
+        "tsrs": "7.1.0",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-roam": "^1.12.0",
+      },
+    },
     "roam/plugins/reactions": {
       "name": "@howaboua/pi-roam-reactions",
       "version": "0.1.0",
@@ -1634,6 +1649,8 @@
     "@howaboua/pi-roam-mcp": ["@howaboua/pi-roam-mcp@workspace:roam/plugins/mcp"],
 
     "@howaboua/pi-roam-plugins-workspace": ["@howaboua/pi-roam-plugins-workspace@workspace:roam"],
+
+    "@howaboua/pi-roam-profile": ["@howaboua/pi-roam-profile@workspace:roam/plugins/profile"],
 
     "@howaboua/pi-roam-reactions": ["@howaboua/pi-roam-reactions@workspace:roam/plugins/reactions"],
 
