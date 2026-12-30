@@ -216,6 +216,9 @@ export async function processWebSocketStream<TApi extends Api>(
 			serializeCodexRequest({
 				type: "response.create",
 				...requestBody,
+				...(options?.websocketMetadata
+					? { client_metadata: options.websocketMetadata(requestBody, false) }
+					: {}),
 			}),
 			onRequestBytes,
 		);
@@ -421,6 +424,9 @@ export async function prewarmWebSocket<TApi extends Api>(
 			serializeCodexRequest({
 				type: "response.create",
 				...requestBody,
+				...(options?.websocketMetadata
+					? { client_metadata: options.websocketMetadata(requestBody, true) }
+					: {}),
 				...(generate ? {} : { generate: false }),
 			}),
 		);

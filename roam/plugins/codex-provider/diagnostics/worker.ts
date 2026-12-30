@@ -74,6 +74,8 @@ function summary(
 		result,
 		transport,
 		retries: observed?.retries,
+		socketReused: observed?.socketReused,
+		continuation: observed?.continuation,
 		wsFallbackActive: observed && isWebSocketSseFallbackActive(cacheSessionId),
 		http,
 		input,

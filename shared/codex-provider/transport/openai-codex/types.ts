@@ -263,6 +263,11 @@ export type CodexReasoningEffort =
 	| "xhigh"
 	| "max";
 export type OpenAICodexStreamOptions = CodexProviderStreamOptions & {
+	/** Called at send time, after socket acquisition. Never mutate the continuation baseline. */
+	websocketMetadata?: (
+		body: ResponsesBody,
+		prewarm: boolean,
+	) => Record<string, string>;
 	catalogHints?: import("../../daybreak.ts").CatalogHints;
 	audioRecovery?: AudioRecovery | undefined;
 	reasoningEffort?: CodexReasoningEffort | undefined;
