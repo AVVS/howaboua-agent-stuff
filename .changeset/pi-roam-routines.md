@@ -11,6 +11,7 @@
 
 **CHANGES**
 
+- A routine can now reach a busy agent at its next step instead of waiting for the turn to end.
 - Failed runs no longer trigger extra retries or pause the routine. The agent gets an alert only for the first failure in a row. A successful run, resuming the routine or saving it again resets the count. One-time routines still end after their scheduled run.
 
 **FIXES**

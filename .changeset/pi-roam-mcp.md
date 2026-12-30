@@ -11,6 +11,7 @@
 
 **CHANGES**
 
+- Messages from MCP apps reach a busy agent at its next step.
 - File listings point to the read action without assuming a particular tool name.
 
 **FIXES**

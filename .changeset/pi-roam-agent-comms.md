@@ -13,6 +13,7 @@
 
 **CHANGES**
 
+- Agents see comments on notes and quotes from the swarm board at their next step, without waiting for the current turn to end.
 - Board shows agents how to open a thread from a post receipt or a search result.
 - The transcript shows whether the Board has posts and labels unread updates separately.
 - Agents still get automatic reminders when context is running low. The separate `get_context_remaining` tool is gone.
