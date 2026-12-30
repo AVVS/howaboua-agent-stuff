@@ -6,9 +6,9 @@
 
 - Another agent can send `/persistent <task>` to use Persistent for one turn, even in a reply. Your chat's Persistent setting stays as you left it.
 - Other Roam plugins can read and switch Persistent mode when the Codex provider offers it. Thanks @PurpleMyst.
-- With ChatGPT, `/fast` switches Fast mode for this session and its subagents. `/fast ultrafast` selects the fastest tier on supported models.
+- With ChatGPT, press the lightning bolt beside the model picker or type `/fast` to switch Fast mode for this session and its subagents. Use `/fast ultrafast` on supported models or `/fast default` to clear the session choice.
 - **Latest models only** is off by default for ChatGPT and API key accounts. Turn it on to hide older versions from the picker and subagents. Chats, subagents and defaults using a hidden model need a new selection before they can run.
-- Choose **Codex Fast mode** per model for a project or a single session. Your ChatGPT account’s settings still apply unless you override them. Thanks @PurpleMyst.
+- Set Fast mode per model family for a project or session under **Codex Fast mode overrides**. Your ChatGPT account’s defaults apply unless you override them. Thanks @PurpleMyst.
 - Agents can inspect non-secret Codex account options, effective Fast tier, and cached quota (`status`).
 - Sharing a Codex provider or a place using one now shows a reminder about shared account access and quota.
 
