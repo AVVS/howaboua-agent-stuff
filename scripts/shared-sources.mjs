@@ -382,6 +382,12 @@ const residentFilesByWorkspace = new Map([
 
 export function stageSharedPath(workspace, path, source = "") {
 	if (path === "") return true;
+	if (source === "shared/codex-auth" && path === "version.ts") {
+		const sources = sharedSources.get(workspace);
+		return (
+			sources.has("shared/codex-provider") || sources.has("shared/codex-http")
+		);
+	}
 	if (source === "shared/roam-pcc") {
 		return (pccFilesByWorkspace.get(workspace) ?? defaultPccFiles).has(path);
 	}
