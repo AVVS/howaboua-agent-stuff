@@ -3,24 +3,32 @@ import { createHash } from "node:crypto";
 import type { Context } from "@earendil-works/pi-roam/v1";
 import type { ExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
 import { stringify } from "yaml";
+import { frontmatterFields } from "../catalog/frontmatter.ts";
 import type { SkillContent } from "./kind.ts";
 import { skillName } from "./name.ts";
 
 const quoted = (path: string) => "'" + path.replaceAll("'", "'\\''") + "'";
 
-/** SKILL.md needs a description and an ASCII name. Without a description the title has to do. */
-export function skillMarkdown(title: string, content: SkillContent) {
+/** Without a description the title has to do. `kept` is frontmatter Roam has no place for, such as a licence. */
+function skillMarkdown(title: string, content: SkillContent, kept: object) {
 	const { description, markdown } = content;
 	return (
 		"---\n" +
-		stringify({ name: skillName(title), description: description || title }) +
+		stringify({
+			...kept,
+			name: skillName(title),
+			description: description || title,
+		}) +
 		"---\n\n" +
 		markdown.trim() +
 		"\n"
 	);
 }
 
-/** Writes a skill to `directory`. SKILL.md comes last, so a folder that has one is whole. */
+/**
+ * Writes a skill to `directory`. SKILL.md comes last, so a folder that has one is whole. What is there already and Roam
+ * doesn't hold, such as pictures, stays.
+ */
 export async function writeSkillFolder(
 	env: ExecutionEnv,
 	directory: string,
@@ -28,9 +36,20 @@ export async function writeSkillFolder(
 	content: SkillContent,
 	context: Context,
 ) {
+	const main = await env.joinPath([directory, "SKILL.md"], context);
+	if (!main.ok) throw main.error;
+	const before = await env.readTextFile(main.value, context);
+	if (!before.ok && before.error.code !== "not_found") throw before.error;
 	const files = [
 		...content.files,
-		{ path: "SKILL.md", content: skillMarkdown(title, content) },
+		{
+			path: "SKILL.md",
+			content: skillMarkdown(
+				title,
+				content,
+				before.ok ? frontmatterFields(before.value) : {},
+			),
+		},
 	];
 	for (const { path, content: text } of files) {
 		const parts = [directory, ...path.split("/")];

@@ -18,7 +18,6 @@
 - Skills made for Claude Code, Codex, Gemini, Cursor and OpenCode count too, in projects and in your home folder. `~/.agents/skills` is no longer left out.
 - Roam’s own **Skills** settings now decide whether skills from projects and your home folder count, custom folders included.
 - Folders you set yourself keep working. New installations have no folder settings.
-- Checking for new skills each turn takes fewer calls to the conversation’s machine.
 
 **FIXES**
 

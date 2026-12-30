@@ -103,7 +103,15 @@ export function SkillsPage() {
 		const moving = rows.filter((row) => row.category !== category);
 		if (!moving.length) return;
 		const { kind } = await action.run(async (ctx) => {
-			for (const row of moving) await calls.change(row, { category }, ctx);
+			const refused: string[] = [];
+			for (const row of moving)
+				await calls.change(row, { category }, ctx).catch((error: unknown) => {
+					ctx.abortSignal?.throwIfAborted();
+					refused.push(
+						`${row.name}: ${error instanceof Error ? error.message : String(error)}`,
+					);
+				});
+			if (refused.length) throw new Error(refused.join("\n"));
 		});
 		// A category stays where it is when its last skill leaves.
 		if (kind === "done")

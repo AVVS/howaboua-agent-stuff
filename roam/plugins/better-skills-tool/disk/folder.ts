@@ -77,14 +77,22 @@ export async function writeToRepository(
 		if (!found.ok) throw found.error;
 		return found.value;
 	};
+	const real = async (path: string) => {
+		const found = await env.canonicalPath(path, context);
+		if (!found.ok) throw found.error;
+		return found.value;
+	};
 	const directory = await join(".agents", "skills", name);
-	if (await there(directory)) {
-		if (!replace) return { path: directory, written: false };
-		const removed = await env.remove(directory, { recursive: true }, context);
-		if (!removed.ok) throw removed.error;
-	}
-	await writeSkillFolder(env, directory, title, content, context);
 	const claude = await join(".claude", "skills", name);
+	const inAgents = await there(directory);
+	const inClaude = await there(claude);
+	// Its own folder there, or a link to the one in `.agents`.
+	const separate =
+		inClaude && (!inAgents || (await real(claude)) !== (await real(directory)));
+	if ((inAgents || inClaude) && !replace)
+		return { path: inAgents ? directory : claude, written: false };
+	await writeSkillFolder(env, directory, title, content, context);
+	if (separate) await writeSkillFolder(env, claude, title, content, context);
 	if (!(await there(claude))) {
 		const parent = await env.createDir(
 			await join(".claude", "skills"),

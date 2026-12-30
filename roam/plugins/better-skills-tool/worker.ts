@@ -124,7 +124,7 @@ function effectiveDiscoveryConfig(
 }
 
 export default defineFacet((host, self) => {
-	contributeSkillTools(self);
+	const offerSkillTools = contributeSkillTools(host);
 	host.serve(ExternalSkillProviders, {
 		compose: (table) =>
 			table
@@ -197,6 +197,8 @@ export default defineFacet((host, self) => {
 							context,
 						);
 						const env = location && (await open.env(location, context));
+						// Its machine is away. Without its skills the list would be short, and all of them new later.
+						if (location && !env) return;
 
 						let names: string[];
 						try {
@@ -311,6 +313,7 @@ export default defineFacet((host, self) => {
 			const use = nearest ? withTicks(nearest.ref, "use") : undefined;
 			if (!use) {
 				active = { ...DEFAULT_SKILLS_CONFIG, enabled: false };
+				offerSkillTools(false);
 				return {};
 			}
 			active = {
@@ -319,6 +322,7 @@ export default defineFacet((host, self) => {
 				sessionRoot: use.sessionRoot.value,
 				includeProjectSkills: use.includeProjectSkills.value,
 			};
+			offerSkillTools(active.enabled);
 			const again = againAll(
 				againWhen([use.enabled], (v) => v),
 				againWhen([use.globalRoot], (v) => v),

@@ -1,7 +1,7 @@
 // What agents do with Roam skills besides reading them: make, change, and hand over in a mention.
 import {
 	agentTool,
-	type defineFacet,
+	contribute,
 	described,
 	obj,
 	opt,
@@ -22,7 +22,8 @@ import {
 	getThingWith,
 	makeAsAgents,
 	type SessionObjects,
-	thingTools,
+	type KindToolsEntry,
+	KindTools,
 	WORKSPACE_FROM,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import {
@@ -30,7 +31,8 @@ import {
 	thingMention,
 } from "@earendil-works/pi-roam/v1/worker/mentions";
 import { SKILLS_TOOL_NAME } from "../contract.ts";
-import type { RoamContext } from "../plugin.ts";
+import { type RoamContext, skillsPlugin } from "../plugin.ts";
+import { SkillReaders } from "../shared/roam-skills/readers.ts";
 import {
 	Category,
 	Description,
@@ -43,7 +45,7 @@ import {
 } from "./kind.ts";
 import { skillName } from "./name.ts";
 
-type FacetSelf = Parameters<Parameters<typeof defineFacet>[0]>[1];
+type FacetHost = Parameters<typeof contribute>[0];
 
 const DESCRIPTION = described(
 	Description,
@@ -224,12 +226,37 @@ async function mentioned(
 	} as const;
 }
 
-export function contributeSkillTools(self: FacetSelf) {
-	thingTools(self, SkillKind, {
-		description:
-			"Skills: instructions agents follow, kept in Roam. Make one, or improve one, when you learn how a job is done here",
-		instructions: INSTRUCTIONS,
-		tools: ({ here }) => [make(here), edit, change, writeFile, removeFile],
+const TOOLS: KindToolsEntry = {
+	kind: SkillKind.name,
+	description:
+		"Skills: instructions agents follow, kept in Roam. Make one, or improve one, when you learn how a job is done here",
+	instructions: INSTRUCTIONS,
+	tools: ({ here }) => [make(here), edit, change, writeFile, removeFile],
+};
+
+/** Returns the switch for the writing tools: they are of no use where the agent can't read what it wrote. */
+export function contributeSkillTools(host: FacetHost) {
+	let enabled = false;
+	let sync = () => {};
+	host.serve(SkillReaders, {
+		compose: (table) => table.some(({ value }) => value),
 	});
-	thingMention(self, SkillKind, { expand: mentioned });
+	contribute(host, skillsPlugin.id("writing-tools"), (part) => {
+		const readers = part.registry(SkillReaders);
+		const offered = part.writable<readonly KindToolsEntry[]>([]);
+		part.contribute(KindTools, offered);
+		sync = () => {
+			const next = enabled && !readers.value;
+			if (next !== offered.value.length > 0) offered.set(next ? [TOOLS] : []);
+		};
+		part.on(readers, sync);
+		part.onLive(() => sync());
+	});
+	contribute(host, skillsPlugin.id("mentions"), (part) => {
+		thingMention(part, SkillKind, { expand: mentioned });
+	});
+	return (on: boolean) => {
+		enabled = on;
+		sync();
+	};
 }

@@ -30,6 +30,8 @@ export function SkillFiles({ held }: { held: Held }) {
 	const action = useAction(held);
 	const [draft, setDraft] = useState<Draft>();
 	if (!files.length && !write) return null;
+	// Another file would drop what was typed into this one.
+	const busy = !!draft && !!write;
 	const open = (path: string) =>
 		void action.run(async (ctx) => {
 			if (!read) return;
@@ -48,6 +50,7 @@ export function SkillFiles({ held }: { held: Held }) {
 						density="compact"
 						aria-label={t("addFile")}
 						title={t("addFile")}
+						disabled={busy}
 						onClick={() => setDraft({ path: "references/", content: "" })}
 					>
 						<AddIcon />
@@ -69,6 +72,7 @@ export function SkillFiles({ held }: { held: Held }) {
 						<button
 							type="button"
 							className={styles["file"]}
+							disabled={busy}
 							onClick={() => open(path)}
 						>
 							<DescriptionIcon />
@@ -120,6 +124,7 @@ function FileEditor({
 		/^[A-Za-z0-9_][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_][A-Za-z0-9._-]*)*$/u.test(
 			path,
 		);
+	const taken = isNew && held.data.files.includes(path);
 	return (
 		<div className={styles["editing"]}>
 			{isNew ? (
@@ -147,6 +152,7 @@ function FileEditor({
 			{path.length > "references/".length && !valid ? (
 				<ErrorLine text={t("badPath")} />
 			) : null}
+			{taken ? <ErrorLine text={t("pathTaken")} /> : null}
 			{action.error !== undefined && <ErrorLine text={action.error} />}
 			<div className={styles["buttons"]}>
 				<Button hierarchy="tertiary" onClick={close}>
@@ -154,7 +160,7 @@ function FileEditor({
 				</Button>
 				{write ? (
 					<Button
-						disabled={action.pending || !valid}
+						disabled={action.pending || !valid || taken}
 						onClick={() =>
 							void action
 								.run((ctx) =>
