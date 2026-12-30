@@ -59,3 +59,7 @@
 :global([data-transcript-user="own"]) + .badge {
 	margin-inline: auto 0.75rem;
 }
+:global([data-transcript-answer-foot])
+	.selected:enabled:not([data-disabled], [aria-disabled="true"]) {
+	opacity: 1;
+}

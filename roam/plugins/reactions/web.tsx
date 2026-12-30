@@ -301,6 +301,7 @@ function Picker({ source, reply }: { source: Source; reply: Reply }) {
 			<Menu.Trigger
 				render={
 					<IconButton
+						className={selected ? styles["selected"] : undefined}
 						aria-label={label}
 						title={label}
 						hierarchy="tertiary"
