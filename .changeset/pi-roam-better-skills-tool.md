@@ -11,7 +11,7 @@
 - The page also shows skills from your projects and home folder. Copy them into Roam, one by one or your whole home folder at once, or copy a Roam skill into a repository.
 - **Skill creator**, a skill you can change or delete, tells agents how to write a good one and where it belongs.
 - Agents can read several skills together.
-- Agents see one skill per name, the nearest one. A copy in Roam replaces the file it came from.
+- Agents see one plain list of names, without labels for where a skill is kept. Of two with the same name they get the nearest one, and a copy in Roam replaces the file it came from.
 - Better Skills lists skills offered by connected MCP servers. MCP still asks before one loads.
 
 **CHANGES**
