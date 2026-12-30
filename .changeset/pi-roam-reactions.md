@@ -14,3 +14,4 @@
 **FIXES**
 
 - Long reaction lists wrap into rows instead of stretching the picker off screen.
+- Your selected reaction stays at full brightness beside the reply.
