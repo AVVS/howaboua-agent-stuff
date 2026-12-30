@@ -21,13 +21,13 @@ To create one directly, name a Markdown document `Skill: Pocket Notes` in a chat
 
 `list roam` shows accessible skills and where they live. `read roam:pocket-notes` prefers the chat, then the project, then Global. To select a different copy, use the selector ending in `@id` from the list.
 
-For a supplement, create `Skill: Pocket Notes/references/examples` in the same place. Leave the category out of the reference name, even if the parent is called `Skill: Pocket Notes · Category: writing`. Reading the skill lists reference paths without loading their contents. Read just the examples with `read roam:pocket-notes references/examples`. Rename duplicate parent titles in the same place before adding references.
+For a supplement, create `Skill: Pocket Notes/references/examples` in the same place. Leave the category out of the reference name, even if the parent is called `Skill: Pocket Notes · Category: writing`. Reading the skill automatically includes the contents of each reference the agent can access. Read just the examples with `read roam:pocket-notes references/examples`. Rename duplicate parent titles in the same place before adding references.
 
 Use `read file:pocket-notes` for the filesystem version. A bare name works when unique. If document names overlap, copy the selector from the list, including its `@id`. Mix sources in one read: `read roam:pocket-notes file:pocket-notes`. After a file skill, bare references take precedence over chat skills. Use `roam:` to select the chat skill or start another command with `;`.
 
 ## Flat vs. Hierarchical Layout
 
-Group skills under `<category>/<skill>/SKILL.md` using lowercase kebab-case category names (`^[a-z0-9]+(?:-[a-z0-9]+)*$`) so agents can list one domain at a time (for example, `list code visual`) and read scoped references under `references/`.
+Group skills under `<category>/<skill>/SKILL.md` using lowercase kebab-case category names (`^[a-z0-9]+(?:-[a-z0-9]+)*$`) so agents can list one domain at a time (for example, `list code visual`) and put supporting Markdown files in `references/` to include them automatically when the agent reads the skill.
 
 ```text
 # Flat layout
