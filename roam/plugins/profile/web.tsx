@@ -10,6 +10,7 @@ import {
 	ErrorLine,
 	type Held,
 	homePath,
+	HostedView,
 	NotAvailable,
 	PersonIcon,
 	PiSettings,
@@ -61,23 +62,42 @@ const glyph: PixelGlyph = {
 	],
 };
 
-function useProfileLink() {
-	const me = useMe();
-	const links = useLinks();
-	const guest = me?.kind === "person" && !me.owner;
+function useSharedTarget(guest: boolean) {
 	const link = useHeld(ProfileLink, guest ? {} : undefined, ["thing"]);
 	const thing = link.kind === "ready" ? link.held.data.thing : null;
 	const place = useHeld(ThingPlace, thing ? { thing } : undefined, [
 		"workspace",
 	]);
-	if (me?.kind !== "person") return;
-	if (me.owner) return homePath([], app);
-	if (!thing || place.kind !== "ready" || !place.held.data.workspace) return;
-	return links.href({
-		kind: "thing",
+	if (link.kind === "loading" || (thing && place.kind === "loading"))
+		return undefined;
+	if (!thing || place.kind !== "ready" || !place.held.data.workspace)
+		return null;
+	return {
+		kind: "thing" as const,
 		workspace: place.held.data.workspace,
 		thing,
-	});
+	};
+}
+
+function useProfileLink() {
+	const me = useMe();
+	const links = useLinks();
+	const target = useSharedTarget(me?.kind === "person" && !me.owner);
+	if (me?.kind !== "person") return;
+	if (me.owner) return homePath([], app);
+	if (target) return links.href(target);
+}
+
+// Guest Home uses the registered app, not the plugin's Home tile.
+function GuestProfile() {
+	const target = useSharedTarget(true);
+	const [piece, setPiece] = useState<readonly string[]>([]);
+	if (target === undefined) return null;
+	return target ? (
+		<HostedView target={target} piece={piece} onPiece={setPiece} />
+	) : (
+		<NotAvailable />
+	);
 }
 
 function Tile({ onTile }: HomeTileProps) {
@@ -162,7 +182,8 @@ function Screen({ initial = "" }: { initial?: string }) {
 		[],
 	);
 	if (!me) return null;
-	if (me.kind !== "person" || !me.owner) return <NotAvailable />;
+	if (me.kind !== "person") return <NotAvailable />;
+	if (!me.owner) return initial ? <NotAvailable /> : <GuestProfile />;
 	if (hold.kind === "loading") return null;
 	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
 	if (hold.kind !== "ready") return <NotAvailable />;
