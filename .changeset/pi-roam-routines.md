@@ -15,6 +15,7 @@
 
 **FIXES**
 
+- Events waiting for a routine to finish now survive a restart or plugin reload.
 - If you edit a routine while it’s running, the old run can no longer overwrite the memory you saved.
 - An agent working on a Persistent task can now handle a routine in the same chat without ending its turn.
 - The script guide distinguishes posting in chat from optional Feed delivery.
