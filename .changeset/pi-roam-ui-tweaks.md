@@ -2,7 +2,7 @@
 "@howaboua/pi-roam-ui-tweaks": minor
 ---
 
-**First release.** Roam UI Tweaks adds right-click menus and a Back arrow on the Plugins page.
+**First release.** Roam UI Tweaks adds right-click menus and a Back arrow in full-screen apps.
 
 - Right-click selected text in a chat or side pane to copy it, quote it in your draft or search messages for it.
 - In a Markdown document, comment on a passage or switch between reading and editing.
@@ -11,4 +11,4 @@
 - Change models and adjust transcript detail right in the menu.
 - Right-click the chat background for session and pane actions. Where there are no actions, no menu opens. Shift + right-click still opens the browser menu.
 - Settings for Live Voice, Reactions, Guardian, Suggestions, MCP, Bots and Codex fold into one **Howaboua** row, in Settings and in the sidebar.
-- The Back arrow returns you to the chat or page you came from, even after a reload.
+- Use Back in Feed, RoamVille or Plugins to return to the previous page, even after a reload. If you opened the app directly, Back takes you Home.

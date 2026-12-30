@@ -43,7 +43,7 @@
 	},
 	{
 		"title": "Roam UI Tweaks",
-		"summary": "The Back arrow on the Plugins page takes you straight to the chat or page you came from.",
+		"summary": "Use Back in full-screen apps such as Feed, RoamVille and Plugins to return to the previous page.",
 		"paths": ["roam/plugins/ui-tweaks"]
 	},
 	{
