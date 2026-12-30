@@ -831,6 +831,7 @@
         "yaml": "2.9.1",
       },
       "devDependencies": {
+        "@earendil-works/elanor-markdown": "0.3.1",
         "@earendil-works/elanor-react": "0.3.3",
         "@earendil-works/pi-roam": "1.12.0",
         "@types/node": "26.6.12",

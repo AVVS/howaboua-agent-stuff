@@ -24,7 +24,7 @@ Direct includes the signature in the prompt. Deferred advertises a name. Hidden 
 Read `pi.prompt`. Inspect the active session’s machine and working folder, not just the server.
 
 - Instructions accumulate from Global down. `prompt_instructions` edits those persistent texts, not the whole system prompt. `prompt_agents_files` controls which files are read. Check both global switches and the working folder’s ancestors. Roam looks in `~/.config/pi` for global AGENTS.md, not the terminal agent’s `~/.pi/agent`. Check the file paths shown in Settings before copying anything.
-- `prompt_templates` controls composer slash templates. `prompt_skills` controls native skill discovery and mentions. With Howaboua Skills active, the native prompt list can be suppressed while mentions still work. Its own skill roots are independent. Check what the agent can list and what the person can mention separately.
+- `prompt_templates` controls composer slash templates. `prompt_skills` controls native skill discovery and mentions. With Better Skills active, the native prompt list is replaced while mentions still work, and both switches still apply. Its Roam skills are things of kind `howaboua.skills.skill`, listed on the Skills page. Check what the agent can list and what the person can mention separately.
 - With Comms, distinguish **Context tools** from **Session search**. Comms can provide history and rollover without the former. Ranked history uses the latter’s index, which also powers cross-session message search for people.
 
 ## Check the result

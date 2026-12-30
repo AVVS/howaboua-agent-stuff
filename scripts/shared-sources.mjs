@@ -201,6 +201,7 @@ sharedSources.set(
 		["shared/roam-resident", "roam-resident"],
 		["shared/roam-guardian-policy", "roam-guardian-policy"],
 		["shared/roam-pcc", "roam-pcc"],
+		["shared/roam-skills", "roam-skills"],
 	]),
 );
 sharedSources.set(
