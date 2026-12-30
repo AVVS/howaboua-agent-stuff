@@ -30,7 +30,7 @@ Skills an agent ships with are left out. A skill found in several folders is lis
 
 Layout: `<skill>/SKILL.md` or `<category>/<skill>/SKILL.md`, lowercase with hyphens. The file starts with YAML frontmatter that has `name`, matching the folder, and `description`. The Skills page shows why a broken one can't be used.
 
-**Copy to a repository** writes `.agents/skills/<name>` and links `.claude/skills/<name>` to it.
+**Copy to a repository** writes `.agents/skills/<name>` and links `.claude/skills/<name>` to it. A skill that is already there is updated where it is. Files Roam doesn’t hold, such as pictures, stay.
 
 ## Reading
 

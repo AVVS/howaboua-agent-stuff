@@ -88,27 +88,32 @@ export async function writeToRepository(
 	const inClaude = await there(claude);
 	// Its own folder there, or a link to the one in `.agents`.
 	const separate =
-		inClaude && (!inAgents || (await real(claude)) !== (await real(directory)));
+		inAgents && inClaude && (await real(claude)) !== (await real(directory));
 	if ((inAgents || inClaude) && !replace)
 		return { path: inAgents ? directory : claude, written: false };
-	await writeSkillFolder(env, directory, title, content, context);
+	// Whichever is there holds the whole skill, so the other becomes the link.
+	const [home, other] =
+		inClaude && !inAgents ? [claude, ".agents"] : [directory, ".claude"];
+	await writeSkillFolder(env, home, title, content, context);
 	if (separate) await writeSkillFolder(env, claude, title, content, context);
-	if (!(await there(claude))) {
+	const linkAt = await join(other, "skills", name);
+	if (!(await there(linkAt))) {
 		const parent = await env.createDir(
-			await join(".claude", "skills"),
+			await join(other, "skills"),
 			{ recursive: true },
 			context,
 		);
 		if (!parent.ok) throw parent.error;
+		const from = other === ".claude" ? ".agents" : ".claude";
 		// The name is letters, numbers and hyphens, the folder is the working directory.
 		const linked = await env.exec(
-			`ln -s '../../.agents/skills/${name}' '.claude/skills/${name}'`,
+			`ln -s '../../${from}/skills/${name}' '${other}/skills/${name}'`,
 			{ cwd: folder, timeout: 5_000 },
 			context,
 		);
 		// No links there (Windows): a copy does the same job.
 		if (!linked.ok || linked.value.exitCode !== 0)
-			await writeSkillFolder(env, claude, title, content, context);
+			await writeSkillFolder(env, linkAt, title, content, context);
 	}
-	return { path: directory, written: true };
+	return { path: home, written: true };
 }
