@@ -340,6 +340,11 @@ export class DiscordOutput {
 	}
 
 	private async resolveAttachment(path: string): Promise<string> {
+		if (!this.config.projectRoot || !this.config.configPath)
+			throw new Error(
+				"Local Discord attachments need a working folder on This device.",
+			);
+		await this.config.checkProject();
 		const root = await realpath(this.config.projectRoot);
 		const local = await realpath(resolve(root, path)).catch(() => undefined);
 		if (!local) throw new Error("Discord attachment is unavailable.");

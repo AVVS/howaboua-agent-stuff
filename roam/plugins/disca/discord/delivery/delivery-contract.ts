@@ -13,7 +13,7 @@ export function assertPublicDiscordPayload(
 			config.assetsDir,
 			config.configPath,
 			config.projectRoot,
-		].some((path) => path.length > 1 && text.includes(path))
+		].some((path) => path && path.length > 1 && text.includes(path))
 	) {
 		throw new Error(
 			"Discord payload contains a credential or private local path.",
