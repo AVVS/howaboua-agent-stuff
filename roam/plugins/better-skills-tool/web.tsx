@@ -15,7 +15,8 @@ import { SkillsPage } from "./ui/page.tsx";
 import { skillsSection } from "./ui/rail.tsx";
 import { SkillsSettings } from "./ui/settings.tsx";
 import { SkillMake } from "./ui/skill-form.tsx";
-import { SKILL_READ, SkillScreen } from "./ui/skill-view.tsx";
+import { SKILL_READ } from "./ui/held-skill.ts";
+import { SkillScreen } from "./ui/skill-view.tsx";
 import styles from "./ui/skills.module.css";
 
 export default defineFacet((_host, self) => {

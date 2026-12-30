@@ -11,7 +11,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useId, useState } from "react";
 import { messages } from "../messages.ts";
-import type { Held } from "./skill-view.tsx";
+import type { Held } from "./held-skill.ts";
 import { focusOnOpen } from "./focus.ts";
 import styles from "./skills.module.css";
 

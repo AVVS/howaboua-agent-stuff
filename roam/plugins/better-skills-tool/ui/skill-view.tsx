@@ -1,16 +1,10 @@
 // A skill's own page: what it's for, its instructions, its files and every version.
-import {
-	MarkdownBlock,
-	MarkdownRoot,
-	useMarkdownBlocks,
-} from "@earendil-works/elanor-markdown/react";
 import { Button, IconButton, Text } from "@earendil-works/elanor-react";
 import {
 	EditIcon,
 	ErrorLine,
 	HistoryIcon,
 	TextEditor,
-	type ThingSettingsProps,
 	useAction,
 	useCollabText,
 	useErrorText,
@@ -18,19 +12,14 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect, useState } from "react";
 import { messages } from "../messages.ts";
-import { type Details, type SkillKind, SkillText } from "../skills/kind.ts";
+import { type Details, SkillText } from "../skills/kind.ts";
 import { labelOf } from "./categories.ts";
+import type { Held, SkillProps } from "./held-skill.ts";
 import { SkillFiles } from "./skill-files.tsx";
 import { DetailFields, detailsOf } from "./skill-form.tsx";
+import { SkillMarkdown } from "./skill-markdown.tsx";
 import { SkillVersions } from "./skill-versions.tsx";
 import styles from "./skills.module.css";
-
-export const SKILL_READ = ["details", "files", "versions"] as const;
-export type SkillProps = ThingSettingsProps<
-	typeof SkillKind,
-	typeof SKILL_READ
->;
-export type Held = SkillProps["held"];
 
 export function SkillScreen({ held }: SkillProps) {
 	const { t } = useMessages(messages);
@@ -186,18 +175,4 @@ function LiveText({ session }: { session: Session }) {
 		return session.follow(show);
 	}, [session]);
 	return <SkillMarkdown markdown={markdown} />;
-}
-
-export function SkillMarkdown({ markdown }: { markdown: string }) {
-	const { t } = useMessages(messages);
-	const { settled, open } = useMarkdownBlocks(markdown);
-	if (!markdown.trim())
-		return <Text className={styles["muted"]}>{t("noInstructions")}</Text>;
-	return (
-		<MarkdownRoot>
-			{[...settled, ...open].map((block) => (
-				<MarkdownBlock block={block} key={block.start} />
-			))}
-		</MarkdownRoot>
-	);
 }

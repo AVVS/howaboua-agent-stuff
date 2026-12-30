@@ -10,7 +10,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { type RoamFacetHost, skillsPlugin } from "../plugin.ts";
-import { WRITING_SKILLS_KEY } from "../shared/roam-skills/bundled.ts";
+import { WRITING_SKILLS_KEY } from "../shared/roam-skill-readers/bundled.ts";
 import { SkillKind } from "./kind.ts";
 import markdown from "./writing-skills.txt";
 

@@ -59,7 +59,7 @@ import { SETUP, setupTool } from "./setup/tool.ts";
 import { GuardianActionClassifiers } from "./shared/roam-guardian-policy/policy.ts";
 import { MemoryOwners } from "./shared/roam-resident/memory.ts";
 import { skillsSection } from "./shared/roam-resident/skills.ts";
-import { SkillReaders } from "./shared/roam-skills/readers.ts";
+import { SkillReaders } from "./shared/roam-skill-readers/readers.ts";
 import { BotPresent, RestOwners } from "./shared/roam-resident/resident.ts";
 import {
 	BotPages,

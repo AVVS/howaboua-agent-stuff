@@ -32,7 +32,7 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/mentions";
 import { SKILLS_TOOL_NAME } from "../contract.ts";
 import { type RoamContext, skillsPlugin } from "../plugin.ts";
-import { SkillReaders } from "../shared/roam-skills/readers.ts";
+import { SkillReaders } from "../shared/roam-skill-readers/readers.ts";
 import {
 	Category,
 	Description,

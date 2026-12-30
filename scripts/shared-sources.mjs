@@ -121,6 +121,8 @@ for (const name of paired) {
 		}
 		if (host === "roam/plugins" && ["better-skills-tool", "mcp"].includes(name))
 			sources.set("shared/roam-skills", "roam-skills");
+		if (host === "roam/plugins" && name === "better-skills-tool")
+			sources.set("shared/roam-skill-readers", "roam-skill-readers");
 		if (host === "roam/plugins" && ["reactions", "agent-comms"].includes(name))
 			sources.set("shared/roam-answer-foot", "roam-answer-foot");
 		if (
@@ -201,7 +203,7 @@ sharedSources.set(
 		["shared/roam-resident", "roam-resident"],
 		["shared/roam-guardian-policy", "roam-guardian-policy"],
 		["shared/roam-pcc", "roam-pcc"],
-		["shared/roam-skills", "roam-skills"],
+		["shared/roam-skill-readers", "roam-skill-readers"],
 	]),
 );
 sharedSources.set(

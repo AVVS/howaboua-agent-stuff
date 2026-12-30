@@ -17,7 +17,7 @@ import { discaPlugin } from "../plugin.ts";
 import {
 	SKILL_KIND_NAME,
 	WRITING_SKILLS_KEY,
-} from "../shared/roam-skills/bundled.ts";
+} from "../shared/roam-skill-readers/bundled.ts";
 import { SKILL_PREFIX } from "../shared/roam-resident/resident.ts";
 import maintenance from "./skills/house-maintenance.txt";
 import keeping from "./skills/vault-keeping.txt";

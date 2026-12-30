@@ -13,7 +13,8 @@ import {
 import { useEffect, useState } from "react";
 import { messages } from "../messages.ts";
 import type { Author, SkillContent } from "../skills/kind.ts";
-import { type Held, SkillMarkdown } from "./skill-view.tsx";
+import type { Held } from "./held-skill.ts";
+import { SkillMarkdown } from "./skill-markdown.tsx";
 import styles from "./skills.module.css";
 
 export function SkillVersions({
