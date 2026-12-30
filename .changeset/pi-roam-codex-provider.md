@@ -14,6 +14,8 @@
 
 **CHANGES**
 
+- Codex requests now distinguish turns and context windows across retries and compaction.
+- With diagnostics logging on, you can compare prompt and cached token counts with the previous request and see whether Roam reused the connection.
 - Show or hide the Codex usage line in **Preferences → Howaboua Codex**. You no longer need access to account settings.
 - Persistent now asks the agent to finish independent work before a step likely to need your approval.
 - The infinity button beside the model picker replaces Persistent in the thinking level menu.
@@ -33,3 +35,4 @@
 - Roam can now wait longer than a minute when Codex asks for a pause before retrying.
 - When Codex refuses halfway through a tool call, the error says why, such as its cybersecurity filter.
 - The Codex dashboard now reflects the session’s Fast mode override instead of showing only the account default.
+- Codex now associates subagent requests with the parent session while keeping each subagent’s thread separate.
