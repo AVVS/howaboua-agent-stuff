@@ -1,3 +1,4 @@
+- When a plugin sends a message to a busy agent, set `whenBusy: "steer"` explicitly. Keep replies in the chat that requested them, even when another chat steers the same turn.
 - Use the actual command, tool or setting name in the UI and docs. Check both the direct registration and the TUI’s cell adapter before naming a tool. Keep persisted keys and catalog selectors separate from display labels.
 - Start with the TUI settings. Keep implementation limits and default tool behaviour out of Settings. Add a Roam-only control only for a concrete host difference, such as permission to read project skills.
 - Match the TUI’s model-facing tool names exactly in PCC cells. Trained call patterns depend on them. Map Roam’s required registration namespaces at the PCC boundary; verify discovery and dispatch together.
