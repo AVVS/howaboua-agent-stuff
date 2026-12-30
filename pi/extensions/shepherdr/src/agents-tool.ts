@@ -52,7 +52,7 @@ export function createAgentsTool(
 	commands: ReturnType<typeof createPeerCommands>,
 	externalHub: ExternalHubController,
 ) {
-	const resumer = new WorkerResumer(pi, fleet);
+	const resumer = new WorkerResumer(pi, fleet, board);
 	return defineTool({
 		name: "agents",
 		label: "Shepherdr",

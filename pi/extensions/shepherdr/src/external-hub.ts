@@ -7,6 +7,7 @@ import {
 	normalizeServerUrl,
 	resolveCommsArchiveEnv,
 	resolveCommsClientConnection,
+	SESSION_REF,
 	type HubEventRecord,
 	type HubWorkerRecord,
 	type RegisterHubWorkerResult,
@@ -30,10 +31,7 @@ import {
 } from "./backend.js";
 import type { AgentBoard } from "./board/host.js";
 import type { ExternalSwarmBridge } from "./board/swarm-dashboard.js";
-import {
-	resolveRemoteHubUrlForHost,
-	type RemoteHostIdentity,
-} from "./command-config.js";
+import type { RemoteHostIdentity } from "./command-config.js";
 import { sendPolicyMessage } from "./delivery.js";
 import {
 	createHubBackendClient,
@@ -59,6 +57,8 @@ const SUPPRESSED_TYPE = "shepherdr-external-turn-suppressed";
 const TASK_RESULT_TYPE = "shepherdr-external-task-result";
 const TASK_ENTRY = "shepherdr-external-task";
 const DEFAULT_EXTERNAL_WAIT_TIMEOUT_MS = 10 * 60_000;
+const DEFAULT_BOOTSTRAP_PROOF_TIMEOUT_MS = 60_000;
+const BOOTSTRAP_PROOF_POLL_MS = 250;
 
 function safeNormalizeUrl(url: string): string {
 	try {
@@ -68,22 +68,64 @@ function safeNormalizeUrl(url: string): string {
 	}
 }
 
-async function probeHubHealth(
+function readOptionalHubId(value: unknown): string | undefined {
+	if (!value || typeof value !== "object" || !("hubId" in value))
+		return undefined;
+	const raw = (value as { hubId?: unknown }).hubId;
+	return typeof raw === "string" && raw.trim() ? raw.trim() : undefined;
+}
+
+async function fetchHubStatus(
 	url: string,
+	token: string | undefined,
 	signal?: AbortSignal,
-): Promise<boolean> {
-	const timeout = AbortSignal.timeout(500);
-	const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
-	try {
-		const res = await fetch(url + "/health", {
-			method: "GET",
-			signal: combined,
-		});
-		await res.body?.cancel().catch(() => undefined);
-		return res.ok;
-	} catch {
-		return false;
-	}
+): Promise<{ hubId?: string; defaultBoardId?: string }> {
+	const client = createHubBackendClient({
+		mode: "http",
+		url,
+		...(token ? { token } : {}),
+	});
+	const status = await client.status?.(signal);
+	if (!status) return {};
+	const hubId =
+		typeof status.hub_id === "string" && status.hub_id.trim()
+			? status.hub_id.trim()
+			: undefined;
+	const defaultBoardId =
+		typeof status.defaultBoardId === "string" && status.defaultBoardId.trim()
+			? status.defaultBoardId.trim()
+			: undefined;
+	return {
+		...(hubId ? { hubId } : {}),
+		...(defaultBoardId ? { defaultBoardId } : {}),
+	};
+}
+
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+	return new Promise((resolve, reject) => {
+		if (signal?.aborted) {
+			reject(
+				signal.reason instanceof Error
+					? signal.reason
+					: new Error("Bootstrap proof cancelled"),
+			);
+			return;
+		}
+		const onAbort = () => {
+			clearTimeout(timer);
+			reject(
+				signal?.reason instanceof Error
+					? signal.reason
+					: new Error("Bootstrap proof cancelled"),
+			);
+		};
+		const timer = setTimeout(() => {
+			signal?.removeEventListener("abort", onAbort);
+			resolve();
+		}, ms);
+		timer.unref();
+		signal?.addEventListener("abort", onAbort, { once: true });
+	});
 }
 
 export async function readExternalProcessIdentity(
@@ -336,6 +378,7 @@ export class ExternalHubController {
 	private readonly pendingExitWorkerIds = new Set<string>();
 	private readonly trackedWorkerIds = new Set<string>();
 	private readonly workerSessionRefs = new Map<string, string>();
+	private readonly bindWaiters = new Map<string, Set<(ref: string) => void>>();
 	private readonly changeListeners = new Set<() => void>();
 	private readonly boardInvalidationListeners = new Set<() => void>();
 	private readonly subscriptions = new Map<string, ActiveSubscription>();
@@ -393,15 +436,22 @@ export class ExternalHubController {
 	private resolveTokenForUrl(
 		ctx: ExtensionContext,
 		normalizedUrl: string,
+		hubId?: string,
 	): string | undefined {
 		const conn = this.board.serverConnection(ctx);
+		const connHubId = readOptionalHubId(conn);
 		const boardToken =
-			conn && safeNormalizeUrl(conn.url) === normalizedUrl
+			conn &&
+			safeNormalizeUrl(conn.url) === normalizedUrl &&
+			(!hubId || !connHubId || connHubId === hubId)
 				? conn.token
 				: undefined;
 		if (boardToken) return boardToken;
 		try {
-			return resolveCommsClientConnection({ url: normalizedUrl })?.token;
+			return resolveCommsClientConnection({
+				url: normalizedUrl,
+				...(hubId ? { hubId } : {}),
+			})?.token;
 		} catch {
 			return undefined;
 		}
@@ -480,6 +530,7 @@ export class ExternalHubController {
 		this.wakeAdapter.dispose();
 		this.trackedWorkerIds.clear();
 		this.workerSessionRefs.clear();
+		this.bindWaiters.clear();
 		this.inFlightTaskIds.clear();
 		this.callerOwnsWake.clear();
 		this.pendingExitWorkerIds.clear();
@@ -514,29 +565,38 @@ export class ExternalHubController {
 			const serverConfig = this.board.serverConfig(ctx);
 			if (!serverConfig?.url?.trim()) {
 				throw new Error(
-					"Remote external workers require an Agent Comms Hub server URL. Enable server Board mode and configure a reachable Hub URL (or map this host in remoteHubUrls in pi-shepherdr.json).",
+					"Remote external workers require an Agent Comms Hub server URL. Enable server Board mode and configure a Hub URL on the controller plus a matching hubId route in the target host's client.json.",
 				);
 			}
 			const controllerUrl = validateHubUrl(serverConfig.url, true);
-			const mappedWorkerUrl = resolveRemoteHubUrlForHost(remoteHost);
+			let hubId = readOptionalHubId(serverConfig);
+			const token = this.resolveTokenForUrl(ctx, controllerUrl, hubId);
+			let boardId = serverConfig.boardId?.trim() || undefined;
+			if (!hubId || !boardId) {
+				try {
+					const status = await fetchHubStatus(controllerUrl, token, signal);
+					hubId ??= status.hubId;
+					boardId ??= status.defaultBoardId;
+				} catch {
+					if (signal?.aborted) throw signal.reason;
+				}
+			}
 			const validatedWorker = validateRemoteHubConfig({
-				url: mappedWorkerUrl ?? controllerUrl,
-				...(serverConfig.boardId ? { boardId: serverConfig.boardId } : {}),
-				...(mappedWorkerUrl ? { allowLoopback: true } : {}),
+				...(hubId ? { hubId } : {}),
+				...(boardId ? { boardId } : {}),
 			});
-			const token = this.resolveTokenForUrl(ctx, controllerUrl);
 			return {
 				target: {
 					mode: "http",
 					url: controllerUrl,
+					...(hubId ? { hubId } : {}),
 					...(token ? { token } : {}),
-					...(validatedWorker.boardId
-						? { boardId: validatedWorker.boardId }
-						: {}),
+					...(boardId ? { boardId } : {}),
 				},
 				envConfig: {
 					mode: "http",
-					url: validatedWorker.url,
+					...(validatedWorker.url ? { url: validatedWorker.url } : {}),
+					...(validatedWorker.hubId ? { hubId: validatedWorker.hubId } : {}),
 					...(validatedWorker.boardId
 						? { boardId: validatedWorker.boardId }
 						: {}),
@@ -544,10 +604,9 @@ export class ExternalHubController {
 				},
 				recordMeta: {
 					hubMode: "http",
+					...(hubId ? { hubId } : {}),
 					hubUrl: controllerUrl,
-					...(validatedWorker.boardId
-						? { boardId: validatedWorker.boardId }
-						: {}),
+					...(boardId ? { boardId } : {}),
 				},
 			};
 		}
@@ -555,54 +614,45 @@ export class ExternalHubController {
 			const conn = this.board.serverConnection(ctx);
 			if (conn?.url) {
 				const url = safeNormalizeUrl(conn.url);
-				const token = this.resolveTokenForUrl(ctx, url);
+				let hubId = readOptionalHubId(conn);
+				const token = this.resolveTokenForUrl(ctx, url, hubId);
+				let boardId = conn.boardId?.trim() || undefined;
+				if (!hubId || !boardId) {
+					try {
+						const status = await fetchHubStatus(url, token, signal);
+						hubId ??= status.hubId;
+						boardId ??= status.defaultBoardId;
+					} catch {
+						if (signal?.aborted) throw signal.reason;
+					}
+				}
 				return {
 					target: {
 						mode: "http",
 						url,
+						...(hubId ? { hubId } : {}),
 						...(token ? { token } : {}),
-						...(conn.boardId ? { boardId: conn.boardId } : {}),
+						...(boardId ? { boardId } : {}),
 					},
 					envConfig: {
 						mode: "http",
 						url,
-						...(conn.boardId ? { boardId: conn.boardId } : {}),
+						...(hubId ? { hubId } : {}),
+						...(boardId ? { boardId } : {}),
 					},
 					recordMeta: {
 						hubMode: "http",
+						...(hubId ? { hubId } : {}),
 						hubUrl: url,
-						...(conn.boardId ? { boardId: conn.boardId } : {}),
+						...(boardId ? { boardId } : {}),
 					},
 				};
 			}
+			throw new Error(
+				"Server Board mode is enabled, but no Agent Comms Hub connection is configured.",
+			);
 		}
-		// When Board is off/native locally, prefer an already-running configured Hub server
-		// (avoiding split-brain with shared agy server daemons or agent-comms MCP).
-		if (!resolveCommsArchiveEnv()) {
-			let configured: ReturnType<typeof resolveCommsClientConnection>;
-			try {
-				configured = resolveCommsClientConnection();
-			} catch {
-				configured = undefined;
-			}
-			if (configured && (await probeHubHealth(configured.url, signal))) {
-				return {
-					target: {
-						mode: "http",
-						url: configured.url,
-						...(configured.token ? { token: configured.token } : {}),
-					},
-					envConfig: {
-						mode: "http",
-						url: configured.url,
-					},
-					recordMeta: {
-						hubMode: "http",
-						hubUrl: configured.url,
-					},
-				};
-			}
-		}
+		// Board is off/native locally: stay on local archive with no server fallback.
 		const archivePath = defaultLocalHubArchivePath();
 		return {
 			target: { mode: "local", archivePath },
@@ -611,16 +661,17 @@ export class ExternalHubController {
 		};
 	}
 
-	private resolveTargetForAssignment(
+	private tryResolveTargetForAssignment(
 		ctx: ExtensionContext,
 		assignment: ExternalAssignment,
-	): HubTarget {
+	): HubTarget | undefined {
 		if (assignment.hubMode === "http" && assignment.hubUrl) {
 			const url = safeNormalizeUrl(assignment.hubUrl);
-			const token = this.resolveTokenForUrl(ctx, url);
+			const token = this.resolveTokenForUrl(ctx, url, assignment.hubId);
 			return {
 				mode: "http",
 				url,
+				...(assignment.hubId ? { hubId: assignment.hubId } : {}),
 				...(token ? { token } : {}),
 				...(assignment.boardId ? { boardId: assignment.boardId } : {}),
 			};
@@ -628,23 +679,23 @@ export class ExternalHubController {
 		if (assignment.hubMode === "local" && assignment.hubArchivePath) {
 			return { mode: "local", archivePath: assignment.hubArchivePath };
 		}
-		if (this.board.serverEnabled(ctx)) {
-			const conn = this.board.serverConnection(ctx);
-			if (conn?.url) {
-				const url = safeNormalizeUrl(conn.url);
-				const token = this.resolveTokenForUrl(ctx, url);
-				return {
-					mode: "http",
-					url,
-					...(token ? { token } : {}),
-					...(conn.boardId ? { boardId: conn.boardId } : {}),
-				};
-			}
-		}
-		return { mode: "local", archivePath: defaultLocalHubArchivePath() };
+		return undefined;
+	}
+
+	private resolveTargetForAssignment(
+		ctx: ExtensionContext,
+		assignment: ExternalAssignment,
+	): HubTarget {
+		const target = this.tryResolveTargetForAssignment(ctx, assignment);
+		if (target) return target;
+		throw new Error(
+			`External worker ${assignment.name} lacks persisted Hub routing metadata; refusing server fallback.`,
+		);
 	}
 
 	private getClient(target: HubTarget): HubBackendClient {
+		// SSE subscriptions are Hub-wide, but HTTP reads use the current Board and credentials.
+		if (target.mode === "http") return createHubBackendClient(target);
 		const key = hubTargetKey(target);
 		const existing = this.subscriptions.get(key);
 		if (existing) return existing.client;
@@ -704,6 +755,98 @@ export class ExternalHubController {
 		);
 	}
 
+	private canWakeForDirectBoardEntry(
+		entry: {
+			thread_id?: unknown;
+			author?: unknown;
+			direct?: unknown;
+		},
+		targetRef: string,
+	): boolean {
+		if (
+			entry.direct !== true ||
+			typeof entry.thread_id !== "string" ||
+			typeof entry.author !== "string"
+		) {
+			return false;
+		}
+		const swarm = this.board.swarm as
+			| {
+					thread?: string;
+					canWakeHub?: (
+						notice: { thread_id: string; author?: string; direct?: boolean },
+						target: string,
+					) => boolean;
+			  }
+			| undefined;
+		if (!swarm?.thread || swarm.thread !== entry.thread_id) return false;
+		if (typeof swarm.canWakeHub !== "function") return false;
+		return swarm.canWakeHub(
+			{
+				thread_id: entry.thread_id,
+				author: entry.author,
+				direct: true,
+			},
+			targetRef,
+		);
+	}
+
+	private async hasEligibleBoardWake(
+		hubClient: HubBackendClient,
+		worker: HubWorkerRecord,
+		fallbackRef: string | undefined,
+		signal?: AbortSignal,
+	): Promise<boolean> {
+		if (worker.pending_board_count <= 0) return false;
+		if (!this.board.swarm?.thread) return false;
+		const targetRef =
+			worker.board_session_ref ??
+			this.workerSessionRefs.get(worker.worker_id) ??
+			fallbackRef;
+		if (
+			!targetRef ||
+			!SESSION_REF.test(targetRef) ||
+			!worker.board_id ||
+			!hubClient.sessionDelivery
+		) {
+			return false;
+		}
+		const hubId =
+			hubClient.target.mode === "http" ? hubClient.target.hubId : undefined;
+		const delivery = await hubClient.sessionDelivery(
+			{
+				...(hubId ? { hub_id: hubId } : {}),
+				board_id: worker.board_id,
+				session_ref: targetRef,
+				direct_only: true,
+			},
+			signal,
+		);
+		const results = Array.isArray(delivery["results"])
+			? delivery["results"]
+			: [];
+		return results.some(
+			(item) =>
+				item &&
+				typeof item === "object" &&
+				this.canWakeForDirectBoardEntry(
+					item as { thread_id?: unknown; author?: unknown; direct?: unknown },
+					targetRef,
+				),
+		);
+	}
+
+	private async hasEligiblePendingWork(
+		hubClient: HubBackendClient,
+		worker: HubWorkerRecord | undefined,
+		fallbackRef: string | undefined,
+		signal?: AbortSignal,
+	): Promise<boolean> {
+		if (!worker || worker.state !== "active") return false;
+		if (worker.pending_inbox_count > 0) return true;
+		return this.hasEligibleBoardWake(hubClient, worker, fallbackRef, signal);
+	}
+
 	private buildWakeTarget(
 		ctx: ExtensionContext,
 		item: TrackedBranchAssignment,
@@ -734,11 +877,11 @@ export class ExternalHubController {
 						{ worker_id: item.workerId },
 						signal,
 					);
-					const worker = res.workers[0];
-					return Boolean(
-						worker &&
-						worker.state === "active" &&
-						(worker.pending_inbox_count > 0 || worker.pending_board_count > 0),
+					return await this.hasEligiblePendingWork(
+						hubClient,
+						res.workers[0],
+						item.assignment.boardSessionRef,
+						signal,
 					);
 				} catch {
 					return false;
@@ -808,10 +951,12 @@ export class ExternalHubController {
 			const conn = this.board.serverConnection(ctx);
 			if (conn?.url) {
 				const url = safeNormalizeUrl(conn.url);
-				const token = this.resolveTokenForUrl(ctx, url);
+				const hubId = readOptionalHubId(conn);
+				const token = this.resolveTokenForUrl(ctx, url, hubId);
 				const target: HubTarget = {
 					mode: "http",
 					url,
+					...(hubId ? { hubId } : {}),
 					...(token ? { token } : {}),
 					...(conn.boardId ? { boardId: conn.boardId } : {}),
 				};
@@ -820,8 +965,11 @@ export class ExternalHubController {
 			}
 		}
 
+		const routable: TrackedBranchAssignment[] = [];
 		for (const item of tracked) {
-			const target = this.resolveTargetForAssignment(ctx, item.assignment);
+			const target = this.tryResolveTargetForAssignment(ctx, item.assignment);
+			if (!target) continue;
+			routable.push(item);
 			const key = hubTargetKey(target);
 			neededKeys.add(key);
 			const client = this.ensureSubscription(ctx, target);
@@ -850,7 +998,7 @@ export class ExternalHubController {
 				this.wakeAdapter.untrack(workerId);
 			}
 		}
-		this.refreshExitWatchers(ctx, tracked);
+		this.refreshExitWatchers(ctx, routable);
 		this.emitChange();
 	}
 
@@ -870,8 +1018,13 @@ export class ExternalHubController {
 		if (!ctx || !this.isActiveSession(ctx)) return;
 		if (event.kind === "worker_bound" && event.worker_id) {
 			const ref = event.payload["board_session_ref"];
-			if (typeof ref === "string" && ref) {
+			if (typeof ref === "string" && SESSION_REF.test(ref)) {
 				this.workerSessionRefs.set(event.worker_id, ref);
+				const waiters = this.bindWaiters.get(event.worker_id);
+				if (waiters) {
+					this.bindWaiters.delete(event.worker_id);
+					for (const notify of waiters) notify(ref);
+				}
 				this.emitChange();
 			}
 			return;
@@ -939,6 +1092,8 @@ export class ExternalHubController {
 		if (seenHubEventSeqs(ctx, hubKey).has(event.seq)) return;
 		const item = this.findTrackedByWorkerId(ctx, event.worker_id);
 		if (!item) return;
+		const target = this.tryResolveTargetForAssignment(ctx, item.assignment);
+		if (!target || hubTargetKey(target) !== hubKey) return;
 		const replyRaw = event.payload["reply"];
 		const reply = typeof replyRaw === "string" ? replyRaw : null;
 		const content = formatStopTurnContent(
@@ -998,6 +1153,8 @@ export class ExternalHubController {
 			return;
 		const item = this.findTrackedByWorkerId(ctx, workerId);
 		if (!item) return;
+		const target = this.tryResolveTargetForAssignment(ctx, item.assignment);
+		if (!target || hubTargetKey(target) !== hubKey) return;
 		const currentTask = externalTasks(ctx, item.backend, item.hostId).get(
 			workerId,
 		);
@@ -1073,11 +1230,10 @@ export class ExternalHubController {
 		const ctx = this.activeCtx;
 		if (!ctx || !this.isActiveSession(ctx)) return;
 		const sessionId = ctx.sessionManager.getSessionId();
-		const tracked = this.listBranchAssignments(ctx).filter(
-			(item) =>
-				hubTargetKey(this.resolveTargetForAssignment(ctx, item.assignment)) ===
-				hubKey,
-		);
+		const tracked = this.listBranchAssignments(ctx).filter((item) => {
+			const target = this.tryResolveTargetForAssignment(ctx, item.assignment);
+			return target !== undefined && hubTargetKey(target) === hubKey;
+		});
 		if (!tracked.length) return;
 		const listed = await client.listWorkers({
 			controller_session_id: sessionId,
@@ -1169,8 +1325,11 @@ export class ExternalHubController {
 				}
 			}
 			if (
-				worker.state === "active" &&
-				(worker.pending_inbox_count > 0 || worker.pending_board_count > 0)
+				await this.hasEligiblePendingWork(
+					client,
+					worker,
+					item.assignment.boardSessionRef,
+				).catch(() => false)
 			) {
 				const wakeTarget = this.buildWakeTarget(ctx, item, client);
 				if (wakeTarget) {
@@ -1259,14 +1418,15 @@ export class ExternalHubController {
 	}
 
 	private refreshExitWatchers(
-		_ctx: ExtensionContext,
+		ctx: ExtensionContext,
 		tracked: TrackedBranchAssignment[],
 	): void {
 		const activeByMachine = new Map<string, TrackedBranchAssignment[]>();
 		for (const item of tracked) {
 			if (
 				item.assignment.task?.state === "active" &&
-				isPositiveSafeInt(item.assignment.pid)
+				isPositiveSafeInt(item.assignment.pid) &&
+				this.tryResolveTargetForAssignment(ctx, item.assignment)
 			) {
 				const list = activeByMachine.get(item.machineArg) ?? [];
 				list.push(item);
@@ -1303,7 +1463,11 @@ export class ExternalHubController {
 									(entry) =>
 										entry.machineArg === machineArg &&
 										entry.assignment.task?.state === "active" &&
-										isPositiveSafeInt(entry.assignment.pid),
+										isPositiveSafeInt(entry.assignment.pid) &&
+										this.tryResolveTargetForAssignment(
+											this.activeCtx!,
+											entry.assignment,
+										) !== undefined,
 								)
 								.map((entry) => entry.terminal)
 						: [],
@@ -1334,7 +1498,8 @@ export class ExternalHubController {
 		const active = this.listBranchAssignments(ctx).filter(
 			(item) =>
 				item.assignment.task?.state === "active" &&
-				isPositiveSafeInt(item.assignment.pid),
+				isPositiveSafeInt(item.assignment.pid) &&
+				this.tryResolveTargetForAssignment(ctx, item.assignment) !== undefined,
 		);
 		await Promise.all(
 			active.map(async (item) => {
@@ -1359,7 +1524,8 @@ export class ExternalHubController {
 				// Only settle on verified exit, never on transport failure or unknown state.
 				if (state !== "exited") return;
 				if (!this.isActiveSession(ctx)) return;
-				const target = this.resolveTargetForAssignment(ctx, item.assignment);
+				const target = this.tryResolveTargetForAssignment(ctx, item.assignment);
+				if (!target) return;
 				await this.handleVerifiedWorkerExit(ctx, item, this.getClient(target));
 			}),
 		);
@@ -1436,6 +1602,275 @@ export class ExternalHubController {
 		}
 		this.syncBranchWorkers(ctx);
 		return registered;
+	}
+
+	recordBoundSessionRef(workerId: string, sessionRef: string): void {
+		if (!SESSION_REF.test(sessionRef)) {
+			throw new Error(`Invalid bound Board session reference: ${sessionRef}`);
+		}
+		this.workerSessionRefs.set(workerId, sessionRef);
+		this.emitChange();
+	}
+
+	private async findMcpProofPost(
+		client: HubBackendClient,
+		threadId: string,
+		sessionRef: string,
+		mcpProof: string,
+		signal: AbortSignal,
+	): Promise<boolean> {
+		let cursor: string | undefined;
+		for (let page = 0; page < 20; page += 1) {
+			const raw = await client.readBoardThread?.(threadId, cursor, signal);
+			if (!raw || typeof raw !== "object") return false;
+			const results = Array.isArray(raw["results"]) ? raw["results"] : [];
+			for (const item of results) {
+				if (!item || typeof item !== "object") continue;
+				const post = item as Record<string, unknown>;
+				if (
+					post["author"] === sessionRef &&
+					typeof post["text"] === "string" &&
+					post["text"].includes(mcpProof)
+				) {
+					return true;
+				}
+			}
+			const nextCursor = raw["next_cursor"];
+			if (typeof nextCursor !== "string" || !nextCursor) return false;
+			cursor = nextCursor;
+		}
+		return false;
+	}
+
+	/**
+	 * Wait for both hook delivery proof (read-only verify_proof) and actual
+	 * MCP Board-scoped proof (post authored by the bound session_ref containing mcpProof)
+	 * before releasing any withheld assignment or joining swarm.
+	 */
+	async verifyBootstrapProof(
+		_ctx: ExtensionContext,
+		params: {
+			hubTarget: HubTarget;
+			workerId: string;
+			boardId: string;
+			boardThreadId: string;
+			hookProof: string;
+			mcpProof: string;
+			initialSessionRef?: string;
+			timeoutMs?: number;
+		},
+		signal?: AbortSignal,
+	): Promise<{ hubId: string; boardId: string; boardSessionRef: string }> {
+		if (params.hubTarget.mode !== "http" || !params.hubTarget.hubId) {
+			throw new Error(
+				"Bootstrap proof requires an HTTP Hub target with a verified hub_id.",
+			);
+		}
+		const hubId = params.hubTarget.hubId;
+		const client = this.getClient(params.hubTarget);
+		if (!client.sessionDelivery || !client.readBoardThread) {
+			throw new Error("Hub client lacks sessionDelivery or readBoardThread.");
+		}
+		const deadline =
+			Date.now() + (params.timeoutMs ?? DEFAULT_BOOTSTRAP_PROOF_TIMEOUT_MS);
+		let boardSessionRef =
+			params.initialSessionRef && SESSION_REF.test(params.initialSessionRef)
+				? params.initialSessionRef
+				: this.workerSessionRefs.get(params.workerId);
+		let hookVerified = false;
+		let mcpVerified = false;
+
+		const waitForBindOrDelay = (ms: number) =>
+			new Promise<void>((resolve, reject) => {
+				if (signal?.aborted) {
+					reject(
+						signal.reason instanceof Error
+							? signal.reason
+							: new Error("Bootstrap proof cancelled"),
+					);
+					return;
+				}
+				const onAbort = () => {
+					cleanup();
+					reject(
+						signal?.reason instanceof Error
+							? signal.reason
+							: new Error("Bootstrap proof cancelled"),
+					);
+				};
+				const onBound = (ref: string) => {
+					boardSessionRef = ref;
+					cleanup();
+					resolve();
+				};
+				const timer = setTimeout(() => {
+					cleanup();
+					resolve();
+				}, ms);
+				timer.unref();
+				const cleanup = () => {
+					clearTimeout(timer);
+					signal?.removeEventListener("abort", onAbort);
+					const set = this.bindWaiters.get(params.workerId);
+					if (set) {
+						set.delete(onBound);
+						if (set.size === 0) this.bindWaiters.delete(params.workerId);
+					}
+				};
+				signal?.addEventListener("abort", onAbort, { once: true });
+				let set = this.bindWaiters.get(params.workerId);
+				if (!set) {
+					set = new Set();
+					this.bindWaiters.set(params.workerId, set);
+				}
+				set.add(onBound);
+			});
+
+		while (Date.now() < deadline) {
+			const remainingMs = Math.max(250, deadline - Date.now());
+			const attemptSignal = signal
+				? AbortSignal.any([signal, AbortSignal.timeout(remainingMs)])
+				: AbortSignal.timeout(remainingMs);
+			if (!boardSessionRef) {
+				try {
+					const listed = await client.listWorkers(
+						{ worker_id: params.workerId, state: "all" },
+						attemptSignal,
+					);
+					const worker = listed.workers[0];
+					if (worker?.state === "exited") {
+						throw new Error(
+							`Worker ${params.workerId} exited before completing bootstrap proof.`,
+						);
+					}
+					if (
+						worker?.board_session_ref &&
+						SESSION_REF.test(worker.board_session_ref)
+					) {
+						boardSessionRef = worker.board_session_ref;
+						this.workerSessionRefs.set(params.workerId, boardSessionRef);
+					}
+				} catch (error) {
+					if (signal?.aborted) throw signal.reason;
+					if (error instanceof Error && error.message.includes("exited"))
+						throw error;
+				}
+			}
+			if (boardSessionRef && !hookVerified) {
+				try {
+					const res = await client.sessionDelivery(
+						{
+							hub_id: hubId,
+							board_id: params.boardId,
+							session_ref: boardSessionRef,
+							verify_proof: params.hookProof,
+						},
+						attemptSignal,
+					);
+					if (
+						res["verified"] === true &&
+						res["hub_id"] === hubId &&
+						res["board_id"] === params.boardId &&
+						res["session_ref"] === boardSessionRef
+					) {
+						hookVerified = true;
+					}
+				} catch (error) {
+					if (signal?.aborted) throw signal.reason;
+					if (error instanceof HubHttpError && error.status === 409) {
+						throw error;
+					}
+				}
+			}
+			if (boardSessionRef && !mcpVerified) {
+				try {
+					mcpVerified = await this.findMcpProofPost(
+						client,
+						params.boardThreadId,
+						boardSessionRef,
+						params.mcpProof,
+						attemptSignal,
+					);
+				} catch {
+					if (signal?.aborted) throw signal.reason;
+				}
+			}
+			if (boardSessionRef && hookVerified && mcpVerified) {
+				this.recordBoundSessionRef(params.workerId, boardSessionRef);
+				return { hubId, boardId: params.boardId, boardSessionRef };
+			}
+			const waitMs = Math.min(
+				BOOTSTRAP_PROOF_POLL_MS,
+				Math.max(0, deadline - Date.now()),
+			);
+			if (waitMs <= 0) break;
+			if (!boardSessionRef) {
+				await waitForBindOrDelay(waitMs);
+			} else {
+				await sleepWithAbort(waitMs, signal);
+			}
+		}
+
+		const missing: string[] = [];
+		if (!boardSessionRef) missing.push("worker session bind");
+		if (!hookVerified) missing.push("hook proof");
+		if (!mcpVerified) missing.push("MCP Board proof");
+		throw new Error(
+			`Bootstrap proof incomplete for worker ${params.workerId} (missing: ${missing.join(", ")}). Assignment withheld.`,
+		);
+	}
+
+	async releaseWithheldAssignment(
+		ctx: ExtensionContext,
+		params: {
+			hubTarget: HubTarget;
+			runtime: ConnectedMachine;
+			target: string;
+			assignment: ExternalAssignment;
+			workerId: string;
+			body: string;
+		},
+		signal?: AbortSignal,
+	): Promise<"wake_sent" | "queued"> {
+		const parentSessionId = ctx.sessionManager.getSessionId();
+		const hostId =
+			params.runtime.machine === "local"
+				? this.fleet.localMachine()
+				: params.runtime.machine;
+		const backend: ExternalBackend = params.runtime.client.kind;
+		const client = this.ensureSubscription(ctx, params.hubTarget);
+		this.acquireCallerWake(params.workerId);
+		try {
+			await client.enqueueInbox(
+				{
+					worker_id: params.workerId,
+					kind: "message",
+					sender: { from: "/" + parentSessionId },
+					body: params.body,
+					controller_session_id: parentSessionId,
+				},
+				signal,
+			);
+			const wakeTarget = this.buildWakeTarget(
+				ctx,
+				{
+					machineArg: params.runtime.machine,
+					hostId,
+					backend,
+					terminal: params.target,
+					assignment: params.assignment,
+					workerId: params.workerId,
+				},
+				client,
+			);
+			if (!wakeTarget) return "queued";
+			const outcome = await this.wakeAdapter.wake(wakeTarget, signal, {
+				scheduleCooldownRetry: true,
+			});
+			return outcome.status === "wake_sent" ? "wake_sent" : "queued";
+		} finally {
+			this.releaseCallerWake(params.workerId);
+		}
 	}
 
 	async markWorkerExited(
@@ -1903,8 +2338,9 @@ export class ExternalHubController {
 	): Promise<string | null> {
 		if (!assignment.workerId) return null;
 		const branchReply = latestBranchExternalTurn(ctx, assignment.workerId);
+		const hubTarget = this.tryResolveTargetForAssignment(ctx, assignment);
+		if (!hubTarget) return branchReply ?? null;
 		try {
-			const hubTarget = this.resolveTargetForAssignment(ctx, assignment);
 			const client = this.getClient(hubTarget);
 			const listed = await client.listWorkers(
 				{ worker_id: assignment.workerId, state: "all" },
@@ -1933,7 +2369,15 @@ export class ExternalHubController {
 				if (state === "done") return "done";
 				return "unknown" as AgentStatus;
 			},
-			sessionRef: (workerId) => this.workerSessionRefs.get(workerId),
+			sessionRef: (workerId) => {
+				const known = this.workerSessionRefs.get(workerId);
+				if (known && SESSION_REF.test(known)) return known;
+				const ctx = this.activeCtx;
+				if (!ctx) return undefined;
+				const recorded = this.findTrackedByWorkerId(ctx, workerId)?.assignment
+					.boardSessionRef;
+				return recorded && SESSION_REF.test(recorded) ? recorded : undefined;
+			},
 			onChange: (listener) => {
 				this.changeListeners.add(listener);
 				return () => {
@@ -1954,10 +2398,12 @@ export class ExternalHubController {
 				const conn = this.board.serverConnection(ctx);
 				if (!conn?.url) return undefined;
 				const url = safeNormalizeUrl(conn.url);
-				const token = this.resolveTokenForUrl(ctx, url);
+				const hubId = readOptionalHubId(conn);
+				const token = this.resolveTokenForUrl(ctx, url, hubId);
 				const client = this.getClient({
 					mode: "http",
 					url,
+					...(hubId ? { hubId } : {}),
 					...(token ? { token } : {}),
 					...(conn.boardId ? { boardId: conn.boardId } : {}),
 				});

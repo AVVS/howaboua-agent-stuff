@@ -25,9 +25,11 @@ export interface ExternalAssignment {
 	thread?: string;
 	workerId?: string;
 	hubMode?: "http" | "local";
+	hubId?: string;
 	hubUrl?: string;
 	hubArchivePath?: string;
 	boardId?: string;
+	boardSessionRef?: string;
 	direct?: true;
 	watched?: boolean;
 	task?: ExternalTaskRecord;
@@ -88,11 +90,39 @@ function assignmentInstructions(
 	].join("\n");
 }
 
+export function bootstrapInstructions(params: {
+	name: string;
+	parent: string;
+	harness: ExternalHarness;
+	thread: string;
+	mcpProof: string;
+}): string {
+	const tool =
+		params.harness === "claude"
+			? "mcp__agent_comms__board"
+			: 'call_mcp_tool ServerName="agent-comms_agent_comms" ToolName="board"';
+	return [
+		"You are " + params.name + ". Your parent is /" + params.parent + ".",
+		"Bootstrap verification only. The full assignment is withheld until both hook and MCP Board proof succeed.",
+		"Use the explicit Agent Comms session reference from your stock agent-comms hook.",
+		"Call " +
+			tool +
+			' with action:"reply", thread:' +
+			JSON.stringify(params.thread) +
+			", session:<your hook session ref>, and text:" +
+			JSON.stringify("Ready. Proof: " + params.mcpProof) +
+			".",
+		"Do not close the thread. Wait for your full assignment to arrive via Agent Comms inbox.",
+	].join("\n");
+}
+
 export interface ExternalHubRecordMeta {
 	hubMode: "http" | "local";
+	hubId?: string;
 	hubUrl?: string;
 	hubArchivePath?: string;
 	boardId?: string;
+	boardSessionRef?: string;
 }
 
 export async function prepareExternalAssignment(
@@ -107,6 +137,7 @@ export async function prepareExternalAssignment(
 ): Promise<{
 	thread: string | undefined;
 	instructions: string;
+	isCurrent(): boolean;
 	record(
 		terminal: string,
 		workerId: string | undefined,
@@ -116,6 +147,10 @@ export async function prepareExternalAssignment(
 }> {
 	const parent = ctx.sessionManager.getSessionId();
 	const anchor = ctx.sessionManager.getLeafId();
+	const isCurrent = () =>
+		parent === ctx.sessionManager.getSessionId() &&
+		(!anchor ||
+			ctx.sessionManager.getBranch().some((entry) => entry.id === anchor));
 	const server = board.serverEnabled(ctx);
 	if (requested !== undefined && !server)
 		throw new Error("External Board threads require server Board mode");
@@ -149,18 +184,14 @@ export async function prepareExternalAssignment(
 	return {
 		thread,
 		instructions: assignmentInstructions(name, parent, harness, thread),
+		isCurrent,
 		record(
 			terminal: string,
 			workerId: string | undefined,
 			identity?: ExternalProcessIdentity,
 			hubMeta?: ExternalHubRecordMeta,
 		) {
-			if (
-				parent !== ctx.sessionManager.getSessionId() ||
-				(anchor &&
-					!ctx.sessionManager.getBranch().some((entry) => entry.id === anchor))
-			)
-				return false;
+			if (!isCurrent()) return false;
 			pi.appendEntry(ENTRY, {
 				parent,
 				...(workerId !== undefined ? { workerId, direct: true } : {}),
@@ -172,11 +203,15 @@ export async function prepareExternalAssignment(
 				...(hubMeta
 					? {
 							hubMode: hubMeta.hubMode,
+							...(hubMeta.hubId ? { hubId: hubMeta.hubId } : {}),
 							...(hubMeta.hubUrl ? { hubUrl: hubMeta.hubUrl } : {}),
 							...(hubMeta.hubArchivePath
 								? { hubArchivePath: hubMeta.hubArchivePath }
 								: {}),
 							...(hubMeta.boardId ? { boardId: hubMeta.boardId } : {}),
+							...(hubMeta.boardSessionRef
+								? { boardSessionRef: hubMeta.boardSessionRef }
+								: {}),
 						}
 					: {}),
 				...(identity
@@ -349,6 +384,10 @@ export function externalAssignments(
 			record["hubMode"] === "http" || record["hubMode"] === "local"
 				? record["hubMode"]
 				: undefined;
+		const hubId =
+			typeof record["hubId"] === "string" && record["hubId"].trim()
+				? record["hubId"].trim()
+				: undefined;
 		const hubUrl =
 			typeof record["hubUrl"] === "string" && record["hubUrl"].trim()
 				? record["hubUrl"].trim()
@@ -362,6 +401,11 @@ export function externalAssignments(
 			typeof record["boardId"] === "string" && record["boardId"].trim()
 				? record["boardId"].trim()
 				: undefined;
+		const boardSessionRef =
+			typeof record["boardSessionRef"] === "string" &&
+			record["boardSessionRef"].trim()
+				? record["boardSessionRef"].trim()
+				: undefined;
 		assignments.set(terminal, {
 			name,
 			harness,
@@ -372,9 +416,11 @@ export function externalAssignments(
 					}
 				: {}),
 			...(hubMode ? { hubMode } : {}),
+			...(hubId ? { hubId } : {}),
 			...(hubUrl ? { hubUrl } : {}),
 			...(hubArchivePath ? { hubArchivePath } : {}),
 			...(boardId ? { boardId } : {}),
+			...(boardSessionRef ? { boardSessionRef } : {}),
 			...(typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0
 				? { pid }
 				: {}),

@@ -1,3 +1,4 @@
+import { NON_CONTINUABLE_STOP_REASONS } from "@howaboua/agent-comms-core";
 import type { ExternalHarness } from "./agy-board.js";
 import { emptyAgyPrompt } from "./agy-ready.js";
 import {
@@ -12,15 +13,6 @@ const POST_STOP_NOT_EMPTY_RETRY_DELAYS_MS = [150, 350, 750, 1_500] as const;
 
 const EMPTY_CLAUDE_PROMPT_RE =
 	/\n─+\n❯[ \u00a0]*\n─+\n(?:(?![^\n]*esc to interrupt)[^\n]*\n){0,4}(?:[ \t]*⏵⏵ auto mode on(?: \(shift\+tab to cycle\)(?: · ← for[^\n]*)?)?|(?![^\n]*esc to interrupt)[^\n]*(?:shift\+tab to cycle\)|\? for shortcuts))\s*$/;
-
-const NON_CONTINUABLE_STOP_REASONS = new Set<string>([
-	"ERROR",
-	"USER_CANCELED",
-	"MAX_INVOCATIONS",
-	"MAX_FORCED_INVOCATIONS",
-	"MAX_TOKEN_BUDGET_EXCEEDED",
-	"TERMINAL_CUSTOM_HOOK",
-]);
 
 function isIdleComposer(harness: ExternalHarness, screen: string): boolean {
 	return harness === "agy"

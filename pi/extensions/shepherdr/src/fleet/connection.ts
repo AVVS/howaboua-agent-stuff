@@ -48,7 +48,7 @@ export async function attachRemoteMachine(
 			runtime.coreMachine.backend === "rex"
 				? new RexConnection(null, runtime.coreMachine)
 				: new CoreConnection(
-						process.env["HC_TERMINAL_SOCKET"],
+						runtime.coreMachine.siblingCoreSocket,
 						runtime.coreMachine,
 						(message) => {
 							if (events.isCurrent() && runtime.client === client)

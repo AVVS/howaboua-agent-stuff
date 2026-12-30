@@ -1188,43 +1188,12 @@ export class RexConnection implements BackendConnection {
 			throw new UnstartedAgentLaunchError(
 				"Cannot locate the controller’s Rex tab",
 			);
-		if (existing.tiled_zoomed_block_id) {
-			await rexApiCall(
-				"session.zoom_block",
-				{
-					session_id: sessionId,
-					window_id: existing.window_id,
-					zoom: false,
-				},
-				{ sessionId, timeoutMs: 10_000, ...(signal ? { signal } : {}) },
-			);
-		}
-		const anchor = largestBlock(existing.tiled_blocks);
-		if (!anchor) {
-			throw new Error("The controller’s Rex tab has no tiled pane to split.");
-		}
-		const width = anchor.rect[2];
-		const height = anchor.rect[3];
-		const result = await rexApiCall(
-			"session.new_split",
-			{
-				session_id: sessionId,
-				anchor_id: anchor.block_id,
-				direction: width >= height ? "horizontal" : "vertical",
-				side: "after",
-				ratio: 0.5,
-				focus: false,
-				layout: blockNode,
-			},
-			{ sessionId, timeoutMs: 10_000 },
+		return this.placeFloatingWorker(
+			sessionId,
+			existing.window_id,
+			blockNode,
+			signal,
 		);
-		const ids = extractBlockIds(result);
-		if (ids.length === 0) {
-			throw new Error(
-				"Rex launch returned no block ID; inspect the controller’s tab before retrying",
-			);
-		}
-		return { sessionId, blockId: ids[0]! };
 	}
 
 	private async placeRemoteWorker(
@@ -1344,44 +1313,62 @@ export class RexConnection implements BackendConnection {
 			}
 			return { sessionId, blockId: ids[0]! };
 		}
-		if (targetWindow.tiled_zoomed_block_id) {
-			await rexApiCall(
-				"session.zoom_block",
-				{
-					session_id: sessionId,
-					window_id: targetWindow.window_id,
-					zoom: false,
-				},
-				{ ...serverOptions, sessionId, ...(signal ? { signal } : {}) },
-			);
-		}
-		const anchor = largestBlock(targetWindow.tiled_blocks);
-		if (!anchor) {
-			throw new Error("Remote Rex window has no tiled pane to split.");
-		}
-		const width = anchor.rect[2];
-		const height = anchor.rect[3];
+		return this.placeFloatingWorker(
+			sessionId,
+			targetWindow.window_id,
+			blockNode,
+			signal,
+		);
+	}
+
+	private async placeFloatingWorker(
+		sessionId: string,
+		windowId: string,
+		layout: Record<string, unknown>,
+		signal?: AbortSignal,
+	) {
 		signal?.throwIfAborted();
-		const result = await rexApiCall(
-			"session.new_split",
+		const options = {
+			sessionId,
+			timeoutMs: 10_000,
+			...(this.server ? { server: this.server } : {}),
+		};
+		const created = await rexApiCall(
+			"session.new_layer",
 			{
 				session_id: sessionId,
-				anchor_id: anchor.block_id,
-				direction: width >= height ? "horizontal" : "vertical",
-				side: "after",
-				ratio: 0.5,
+				window_id: windowId,
+				bounds: [0.1, 0.1, 0.8, 0.8],
 				focus: false,
-				layout: blockNode,
+				layout,
 			},
-			{ ...serverOptions, sessionId },
+			options,
 		);
-		const ids = extractBlockIds(result);
-		if (ids.length === 0) {
+		const [blockId] = extractBlockIds(created);
+		if (!blockId)
 			throw new Error(
-				`Remote Rex host ${JSON.stringify(this.remote?.name)} launch returned no block ID.`,
+				"Rex returned no worker block ID; inspect the session before retrying.",
 			);
+		try {
+			const layerId = created["layer_id"];
+			if (typeof layerId !== "string" || !layerId)
+				throw new Error("Rex returned no worker layer ID.");
+			await rexApiCall(
+				"session.set_layer_state",
+				{
+					session_id: sessionId,
+					layer_id: layerId,
+					state: "minimized",
+				},
+				options,
+			);
+			return { sessionId, blockId };
+		} catch (error) {
+			await rexCloseBlock(sessionId, blockId, undefined, this.server).catch(
+				() => undefined,
+			);
+			throw error;
 		}
-		return { sessionId, blockId: ids[0]! };
 	}
 
 	private async waitExternal(
@@ -1662,15 +1649,4 @@ export class RexConnection implements BackendConnection {
 		});
 		return stop;
 	}
-}
-
-function largestBlock(
-	blocks: Array<{ block_id: string; rect: [number, number, number, number] }>,
-) {
-	return blocks.reduce<(typeof blocks)[number] | undefined>((best, block) => {
-		if (!best) return block;
-		return block.rect[2] * block.rect[3] > best.rect[2] * best.rect[3]
-			? block
-			: best;
-	}, undefined);
 }

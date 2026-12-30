@@ -28,6 +28,7 @@ import {
 
 export interface RemoteClientOptions {
 	url?: string;
+	hubId?: string;
 	token?: string;
 	boardId?: string;
 	author?: string;
@@ -35,14 +36,41 @@ export interface RemoteClientOptions {
 }
 
 export interface SessionDeliveryPayload {
+	hub_id?: string;
 	board_id?: string;
-	host: "antigravity" | "claude" | "codex" | "pi";
-	session_id: string;
+	host?: "antigravity" | "claude" | "codex" | "pi";
+	session_id?: string;
+	session_ref?: string;
 	claim?: boolean;
 	ack?: string[];
 	announcement?: boolean;
 	include_notes?: boolean;
 	deregister?: boolean;
+	proof?: string;
+	verify_proof?: string;
+	direct_only?: boolean;
+}
+
+export interface SessionDeliveryResultEntry {
+	message_id: string;
+	thread_id: string;
+	post_seq: number;
+	author: string;
+	direct: boolean;
+}
+
+export interface SessionDeliveryResponse {
+	hub_id?: string | null;
+	board_id?: string;
+	session_ref?: string;
+	verified?: true;
+	announcement_pending?: boolean;
+	results?: SessionDeliveryResultEntry[];
+	recent_notes?: string[];
+	has_more?: boolean;
+	acknowledged?: boolean;
+	deregistered?: boolean;
+	[key: string]: unknown;
 }
 
 export interface RemoteSummaryCatalog {
@@ -106,21 +134,32 @@ function sleepWithSignal(ms: number, signal: AbortSignal): Promise<void> {
 
 export class RemoteCommsClient implements McpCommsTarget {
 	readonly url: string;
+	readonly hubId: string | undefined;
 	readonly token: string | undefined;
 	readonly boardId: string | undefined;
 	readonly author: string | undefined;
 	readonly sessionRef: string | undefined;
 	readonly pinnedSession: boolean;
 	readonly actions: readonly BoardAction[];
+	private readonly explicitBoardId: boolean;
 
-	constructor(config: CommsClientConfig, sessionRef?: string) {
+	constructor(
+		config: CommsClientConfig,
+		sessionRef?: string,
+		options?: { explicitBoardId?: boolean },
+	) {
 		this.url = config.url;
+		this.hubId = config.hubId;
 		this.token = config.token;
 		this.boardId = config.boardId;
 		this.author = config.author;
 		this.sessionRef = sessionRef;
 		this.pinnedSession = sessionRef !== undefined;
-		this.actions = config.boardId !== undefined ? BOARD_ACTIONS : ["list"];
+		this.explicitBoardId = options?.explicitBoardId ?? false;
+		this.actions =
+			config.boardId !== undefined || !this.pinnedSession
+				? BOARD_ACTIONS
+				: ["list"];
 	}
 
 	static fromEnvironment(options?: RemoteClientOptions): RemoteCommsClient {
@@ -129,7 +168,9 @@ export class RemoteCommsClient implements McpCommsTarget {
 			throw new Error(
 				"No Comms server configured. Run `agent-comms setup` or set AGENT_COMMS_URL / --archive.",
 			);
-		return new RemoteCommsClient(resolved, options?.sessionRef);
+		return new RemoteCommsClient(resolved, options?.sessionRef, {
+			explicitBoardId: options?.boardId !== undefined,
+		});
 	}
 
 	private async requestJson<T>(
@@ -137,6 +178,8 @@ export class RemoteCommsClient implements McpCommsTarget {
 		init: { method?: string; body?: unknown; signal?: AbortSignal } = {},
 	): Promise<T> {
 		const headers: Record<string, string> = {};
+		if (this.hubId && path.startsWith("/api/"))
+			headers["X-Comms-Hub-Id"] = this.hubId;
 		if (this.token) headers["Authorization"] = `Bearer ${this.token}`;
 		if (init.body !== undefined) headers["Content-Type"] = "application/json";
 		const response = await fetch(`${this.url}${path}`, {
@@ -175,6 +218,7 @@ export class RemoteCommsClient implements McpCommsTarget {
 
 	status(signal?: AbortSignal) {
 		return this.requestJson<{
+			hub_id?: string | null;
 			defaultBoardId: string | null;
 			boards: BoardSummary[];
 		}>("/api/status", {
@@ -220,9 +264,10 @@ export class RemoteCommsClient implements McpCommsTarget {
 	}
 
 	sessionDelivery(payload: SessionDeliveryPayload, signal?: AbortSignal) {
-		return this.requestJson<Record<string, unknown>>("/api/session-delivery", {
+		return this.requestJson<SessionDeliveryResponse>("/api/session-delivery", {
 			method: "POST",
 			body: {
+				...(this.hubId ? { hub_id: this.hubId } : {}),
 				...(this.boardId ? { board_id: this.boardId } : {}),
 				...payload,
 			},
@@ -239,7 +284,11 @@ export class RemoteCommsClient implements McpCommsTarget {
 		return this.requestJson<Record<string, unknown>>("/api/call", {
 			method: "POST",
 			body: {
+				...(this.hubId ? { hub_id: this.hubId } : {}),
 				...(this.boardId ? { board_id: this.boardId } : {}),
+				...(this.boardId && !this.explicitBoardId && surface === "mcp"
+					? { allow_session_board_routing: true }
+					: {}),
 				...(this.author ? { author: this.author } : {}),
 				...(this.sessionRef ? { session_ref: this.sessionRef } : {}),
 				...(invocationId !== undefined ? { invocation_id: invocationId } : {}),
@@ -258,6 +307,7 @@ export class RemoteCommsClient implements McpCommsTarget {
 		return this.requestJson<Record<string, unknown>>("/api/notes/call", {
 			method: "POST",
 			body: {
+				...(this.hubId ? { hub_id: this.hubId } : {}),
 				...(this.author ? { author: this.author } : {}),
 				...(this.sessionRef ? { session_ref: this.sessionRef } : {}),
 				...(surface ? { surface } : {}),
@@ -315,6 +365,7 @@ export class RemoteCommsClient implements McpCommsTarget {
 	): Promise<unknown> {
 		const route = assertViewerMutationRoute(rawMethod, rawPath);
 		const normalized = normalizeViewerMutationBody(route.path, body, {
+			hubId: this.hubId,
 			boardId: this.boardId,
 			author: this.author,
 		});
@@ -672,6 +723,7 @@ export class RemoteCommsClient implements McpCommsTarget {
 				if (options.boardId) query.set("board_id", options.boardId);
 				const suffix = query.toString() ? `?${query.toString()}` : "";
 				const headers: Record<string, string> = { Accept: "text/event-stream" };
+				if (this.hubId) headers["X-Comms-Hub-Id"] = this.hubId;
 				if (this.token) headers["Authorization"] = `Bearer ${this.token}`;
 				if (lastEventSeq !== undefined)
 					headers["Last-Event-ID"] = String(lastEventSeq);

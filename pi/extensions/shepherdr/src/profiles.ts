@@ -136,6 +136,40 @@ function parseProfileJson(name: string, raw: string): ProfileFile {
 	return parsed;
 }
 
+function profileLaunch(name: string, parsed: ProfileFile) {
+	const model = optionalString(parsed.model, `${name}.model`);
+	if (!model) throw new Error(`${name}.model is required`);
+	const thinking = optionalString(parsed.thinking, `${name}.thinking`);
+	if (!thinking) throw new Error(`${name}.thinking is required`);
+	const piArgs =
+		parsed.pi_args === undefined
+			? []
+			: stringArray(parsed.pi_args, `${name}.pi_args`);
+	return { model, thinking, piArgs };
+}
+
+export function remotePiProfile(
+	controller: AgentProfile,
+	raw: string,
+): AgentProfile {
+	const { name } = controller;
+	const parsed = parseProfileJson(name, raw);
+	if (parsed.harness !== undefined && parsed.harness !== "pi")
+		throw new Error(
+			`Remote Core requires a Pi profile for ${name}; use Rex for external workers`,
+		);
+	const shareContext = optionalBoolean(
+		parsed.share_context,
+		`${name}.share_context`,
+	);
+	return {
+		...controller,
+		harness: "pi",
+		...profileLaunch(name, parsed),
+		...(shareContext === false ? { shareContext: false } : {}),
+	};
+}
+
 function readProfileFile(name: string, directory: string): ProfileFile {
 	const path = join(directory, "profile.json");
 	let metadata;
@@ -275,10 +309,6 @@ async function readProfile(
 	);
 	const description = optionalString(parsed.description, `${name}.description`);
 	if (!description) throw new Error(`${name}.description is required`);
-	const model = optionalString(parsed.model, `${name}.model`);
-	if (!model) throw new Error(`${name}.model is required`);
-	const thinking = optionalString(parsed.thinking, `${name}.thinking`);
-	if (!thinking) throw new Error(`${name}.thinking is required`);
 	const promptPath = optionalString(parsed.prompt, `${name}.prompt`);
 	const preparePath = optionalString(parsed.prepare, `${name}.prepare`);
 	const resolvedPromptPath = promptPath
@@ -304,15 +334,11 @@ async function readProfile(
 		harness,
 		name,
 		description,
-		model,
-		thinking,
+		...profileLaunch(name, parsed),
 		...(blocking === undefined ? {} : { blocking }),
 		...(shareContext === undefined ? {} : { shareContext }),
 		accepts: parsed.accepts
 			? stringArray(parsed.accepts, `${name}.accepts`)
-			: [],
-		piArgs: parsed.pi_args
-			? stringArray(parsed.pi_args, `${name}.pi_args`)
 			: [],
 		...(resolvedPromptPath
 			? {

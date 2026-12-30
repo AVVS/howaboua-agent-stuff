@@ -53,7 +53,9 @@ export function errorMessage(error: unknown): string {
 }
 
 function machineName(runtime: MachineRuntime): string | undefined {
-	return runtime.local ? runtime.localName : runtime.coreMachine?.name;
+	if (runtime.local) return runtime.localName;
+	const machine = runtime.coreMachine;
+	return machine?.siblingCoreSocket ? `core:${machine.name}` : machine?.name;
 }
 
 function machineId(

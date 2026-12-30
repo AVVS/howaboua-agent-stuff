@@ -73,6 +73,7 @@ export async function checkProcessState(
 
 /** Optional Pi-only peer messaging, session reading, and context relay transport. */
 export interface PiPeerTransport {
+	readRemoteProfile?(name: string, signal: AbortSignal): Promise<string>;
 	readonly reader: AssistantReader | undefined;
 	readonly supportsContextRelay: boolean;
 	requestContext(

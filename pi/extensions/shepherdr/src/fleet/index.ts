@@ -161,6 +161,26 @@ export class AgentFleet {
 		this.lastPersistedState = saved.serialized;
 		const grouped = groupSaved(saved.agents);
 		const sibling = await openSiblingBackend(rex);
+		if (
+			sibling?.client instanceof CoreConnection &&
+			sibling.id !== identity.id &&
+			!coreCatalog.some((machine) => machine.id === sibling.id)
+		) {
+			try {
+				coreCatalog = await withCoreRemotes(
+					coreCatalog,
+					sibling.client,
+					identity.id,
+					sibling.id,
+				);
+			} catch (error) {
+				if (this.isCurrent(generation, ctx))
+					ctx.ui.notify(
+						`Remote Core discovery failed: ${errorMessage(error)}`,
+						"warning",
+					);
+			}
+		}
 		if (!this.isCurrent(generation, ctx)) {
 			sibling?.client.close();
 			localClient.close();
@@ -547,6 +567,21 @@ export class AgentFleet {
 		}
 	}
 	private async coreCatalog(): Promise<CoreMachine[]> {
+		const sibling = [...this.runtimes.values()].find(
+			(runtime) => runtime.local && runtime.coreId !== this.localCoreId,
+		);
+		const catalog = await this.primaryCatalog();
+		return sibling?.client instanceof CoreConnection
+			? withCoreRemotes(
+					catalog,
+					sibling.client,
+					this.localCoreId,
+					sibling.coreId,
+				)
+			: catalog;
+	}
+
+	private async primaryCatalog(): Promise<CoreMachine[]> {
 		const localClient = this.runtimes.get(LOCAL_MACHINE)?.client;
 		if (localClient) {
 			return (await localClient.machines()).filter(
@@ -574,6 +609,30 @@ export class AgentFleet {
 	private persistedAgents(): Array<MonitoredAgent & { machine: string }> {
 		return listAgents(this.runtimes);
 	}
+}
+
+async function withCoreRemotes(
+	primary: CoreMachine[],
+	core: CoreConnection,
+	localId: string | undefined,
+	siblingId: string,
+) {
+	const reserved = new Set([
+		LOCAL_MACHINE,
+		localId,
+		siblingId,
+		...primary.map((machine) => machine.id),
+	]);
+	const remotes = (await core.machines()).filter(
+		(machine) => !reserved.has(machine.id),
+	);
+	return [
+		...primary,
+		...remotes.map((machine) => ({
+			...machine,
+			siblingCoreSocket: core.socketPath,
+		})),
+	];
 }
 
 async function openSiblingBackend(rex: boolean) {

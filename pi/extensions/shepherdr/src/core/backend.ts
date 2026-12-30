@@ -78,7 +78,7 @@ export class CoreConnection implements BackendConnection, PiPeerTransport {
 	);
 	private readonly lifetime = new AbortController();
 	private readonly focusChannels = new Set<PeerChannel>();
-	private readonly socketPath: string;
+	readonly socketPath: string;
 	readonly core: CoreClient | RemoteCoreEndpoint;
 	readonly remote: CoreMachine | undefined;
 	readonly reader: CoreRemoteReader | undefined;
@@ -224,6 +224,14 @@ export class CoreConnection implements BackendConnection, PiPeerTransport {
 				"Shared context relay is unavailable. In the controller session, run /herdr and select Status → Refresh and reconnect.",
 			);
 		return this.core.bridge.contextRelayPath();
+	}
+	async readRemoteProfile(name: string, signal: AbortSignal): Promise<string> {
+		if (!(this.core instanceof RemoteCoreEndpoint))
+			throw new Error("Expected a remote Core for profile lookup");
+		const raw = await this.core.call({ op: "profile", name }, { signal });
+		if (typeof raw !== "string")
+			throw new Error("Remote Core returned no profile");
+		return raw;
 	}
 	async directory(
 		value: string | undefined,

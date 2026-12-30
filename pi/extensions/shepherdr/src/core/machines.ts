@@ -8,6 +8,7 @@ export interface CoreMachine {
 	session: string;
 	state: string;
 	backend?: TerminalBackendKind;
+	siblingCoreSocket?: string;
 	aliases?: string[];
 	catalogIds?: string[];
 	reason?: string;

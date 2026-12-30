@@ -5,6 +5,7 @@ import type {
 import { nativeAgentName } from "./agent-identity.js";
 import { reserveAgentName } from "./agents-work.js";
 import { requirePiPeer } from "./backend.js";
+import type { AgentBoard } from "./board/host.js";
 import { resolvePiAgent, sessionPath } from "./core/agents.js";
 import type { AgentFleet, ConnectedMachine } from "./fleet/index.js";
 import { resumeAgentArgs, rollbackStartedAgent, startAgent } from "./launch.js";
@@ -49,9 +50,11 @@ export class WorkerResumer {
 	private readonly pending = new Map<string, Promise<OwnedTarget>>();
 	private readonly pi: ExtensionAPI;
 	private readonly fleet: AgentFleet;
-	constructor(pi: ExtensionAPI, fleet: AgentFleet) {
+	private readonly board: AgentBoard;
+	constructor(pi: ExtensionAPI, fleet: AgentFleet, board: AgentBoard) {
 		this.pi = pi;
 		this.fleet = fleet;
+		this.board = board;
 	}
 
 	async resolve(
@@ -246,6 +249,18 @@ export class WorkerResumer {
 				throw new Error(
 					"Resumed worker did not open its saved session; inspect the saved session before retrying",
 				);
+			current();
+			const boardResult = await this.board.join(
+				ctx,
+				runtime,
+				child.sessionFile,
+				{
+					mode: "resume",
+					targetSessionId: header.id,
+					signal,
+				},
+			);
+			if (boardResult?.warning) ctx.ui.notify(boardResult.warning, "warning");
 			current();
 			recordResumedChild(
 				this.pi,

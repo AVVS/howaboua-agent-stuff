@@ -9,25 +9,32 @@ export type {
 	ThreadQueueStatus,
 	ThreadStatus,
 } from "./archive-contract.ts";
+export { HubIdMismatchError } from "./archive-contract.ts";
 export {
 	AUTHOR_LABEL_PATTERN,
 	agentCommsConfigPath,
 	BOARD_ID_PATTERN,
+	backfillCommsClientHubId,
 	type CommsClientConfig,
 	type CommsClientFileConfig,
 	type CommsClientHubEntry,
+	type CommsClientHubSummary,
 	type CommsServerConfig,
 	DEFAULT_COMMS_PORT,
 	defaultBoardArchivePath,
 	defaultNotesArchivePath,
 	isLoopbackHost,
+	listCommsClientHubs,
 	normalizeServerUrl,
 	readCommsClientConfig,
 	readCommsClientFileConfig,
 	readCommsServerConfig,
 	readOptionalJsonFile,
+	removeCommsClientHub,
 	resolveCommsArchiveEnv,
 	resolveCommsClientConnection,
+	resolveCommsClientConnectionByHubIdWithBackfill,
+	upsertCommsClientHub,
 	writeAtomicJsonFile,
 	writeCommsClientConfig,
 	writeCommsClientFileConfig,
@@ -100,7 +107,15 @@ export {
 	serializeBoardResult,
 	serializeBoardToolResult,
 } from "./response.ts";
-export { SESSION_REF } from "./session-inbox.ts";
+export {
+	boardSessionRef,
+	parseSessionDeliveryRequest,
+	SESSION_REF,
+	type SessionDeliveryRequest,
+	type SessionInboxEntry,
+	type SessionPage,
+	SessionProofVerificationError,
+} from "./session-inbox.ts";
 export {
 	type BoardSettings,
 	readBoardSettings,

@@ -1,6 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { BoardRuntime } from "@howaboua/pi-agent-comms/runtime";
 import type { AgentFleet } from "../fleet/index.js";
+import type { AgentBoardState } from "./host.js";
 import { binding } from "./records.js";
 import {
 	registerSwarmDashboard,
@@ -12,25 +14,12 @@ export function registerSwarm(
 	pi: ExtensionAPI,
 	fleet: AgentFleet,
 	board: BoardRuntime,
+	getState: (ctx: Parameters<BoardRuntime["state"]>[0]) => AgentBoardState,
 	externalBridge?: () => ExternalSwarmBridge | undefined,
 ) {
 	const swarm = board.swarm;
 	if (!swarm) return;
-	let serverSwarmThread: string | undefined;
-	const activeThread = () => serverSwarmThread ?? swarm.thread;
-	const stopServerSwarm = () => {
-		serverSwarmThread = undefined;
-	};
-	const dashboard = registerSwarmDashboard(
-		pi,
-		fleet,
-		swarm,
-		externalBridge,
-		stopServerSwarm,
-	);
-	pi.on("session_start", stopServerSwarm);
-	pi.on("session_tree", stopServerSwarm);
-	pi.on("session_shutdown", stopServerSwarm);
+	const dashboard = registerSwarmDashboard(pi, fleet, swarm, externalBridge);
 	let starting = false;
 	pi.registerCommand("swarm", {
 		description:
@@ -40,35 +29,42 @@ export function registerSwarm(
 			if (starting) return ctx.ui.notify("Swarm is starting.", "warning");
 			if (!task) return dashboard.open(ctx);
 			if (task === "stop") {
-				if (!activeThread()) return ctx.ui.notify("No active swarm.", "info");
-				if (serverSwarmThread) {
-					serverSwarmThread = undefined;
-					dashboard.stop(ctx);
-				} else {
-					swarm.stop();
-				}
+				if (!swarm.thread) return ctx.ui.notify("No active swarm.", "info");
+				swarm.stop();
+				dashboard.stop(ctx);
 				return ctx.ui.notify(
 					"Swarm wake-ups off. Running agents continue.",
 					"info",
 				);
 			}
-			if (activeThread())
+			if (swarm.thread)
 				return ctx.ui.notify(
-					`Swarm active: ${activeThread()}. Use /swarm stop to end wake-ups.`,
+					`Swarm active: ${swarm.thread}. Use /swarm stop to end wake-ups.`,
 					"info",
 				);
 			if (!ctx.isIdle())
 				return ctx.ui.notify("Wait for the current turn to finish.", "warning");
 			if (!fleet.isActive())
 				return ctx.ui.notify(fleet.inactiveError().message, "error");
-			const mode = board.mode(ctx);
-			if (mode === "off")
+			const state = getState(ctx);
+			if (state.status === "off")
 				return ctx.ui.notify(
 					"Swarm needs Board enabled. Use /board on or /board server.",
 					"warning",
 				);
+			if (state.status === "unavailable")
+				return ctx.ui.notify(
+					state.reason ?? "Shared Board unavailable.",
+					"warning",
+				);
+			const { identity } = state;
+			if (!identity)
+				return ctx.ui.notify(
+					"Shared Board identity is unavailable.",
+					"warning",
+				);
 			if (
-				(mode === "on" && binding(ctx).upstream) ||
+				(identity.kind === "native" && binding(ctx).upstream) ||
 				!ctx.sessionManager.getSessionFile()
 			)
 				return ctx.ui.notify(
@@ -84,10 +80,12 @@ export function registerSwarm(
 					{ action: "post", channel: "swarm", text: task },
 					crypto.randomUUID(),
 				);
+				const currentState = getState(ctx);
 				if (
 					ctx.sessionManager.getSessionId() !== session ||
 					!ctx.isIdle() ||
-					board.mode(ctx) !== mode
+					currentState.status !== "ready" ||
+					!isDeepStrictEqual(currentState.identity, identity)
 				)
 					throw new Error("Session changed before swarm kickoff.");
 				if (
@@ -98,13 +96,9 @@ export function registerSwarm(
 				)
 					throw new Error("Board returned no swarm thread.");
 				const thread = post.thread_id;
-				if (mode === "server") {
-					serverSwarmThread = thread;
-					externalBridge?.()?.ensureSynced?.(ctx);
-				} else {
-					swarm.start(thread);
-				}
-				dashboard.start(ctx, thread, task, mode);
+				swarm.start(thread);
+				if (identity.kind === "hub") externalBridge?.()?.ensureSynced?.(ctx);
+				dashboard.start(ctx, thread, task, identity.kind);
 				pi.sendUserMessage(
 					[
 						`Coordinate this task with agents. Give each worker a distinct scope and spawn with board_thread_id="${thread}".`,
@@ -113,7 +107,6 @@ export function registerSwarm(
 					].join("\n\n"),
 				);
 			} catch (error) {
-				serverSwarmThread = undefined;
 				swarm.stop();
 				ctx.ui.notify(String(error), "error");
 			} finally {
@@ -123,11 +116,21 @@ export function registerSwarm(
 	});
 	return {
 		get thread() {
-			return activeThread();
+			return swarm.thread;
 		},
 		join(thread: string, worker: SwarmWorker) {
-			if (!serverSwarmThread) swarm.join(thread, worker.agent);
+			swarm.join(thread, worker.agent);
 			dashboard.join(thread, worker);
+		},
+		eligibility(thread: string, author: string, target: string) {
+			return swarm.eligibility(thread, author, target);
+		},
+		canWakeHub(
+			entry: { thread_id: string; author?: string; direct?: boolean },
+			target: string,
+		) {
+			if (entry.direct !== true || !entry.author) return false;
+			return swarm.eligibility(entry.thread_id, entry.author, target);
 		},
 	};
 }

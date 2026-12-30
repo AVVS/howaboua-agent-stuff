@@ -2,20 +2,28 @@
 import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
+	AUTHOR_LABEL_PATTERN,
 	BOARD_ID_PATTERN,
 	BoardStore,
+	backfillCommsClientHubId,
 	boardSessionDelivery,
 	DEFAULT_COMMS_PORT,
 	defaultBoardArchivePath,
 	defaultNotesArchivePath,
 	ensureArchiveBoard,
+	listCommsClientHubs,
+	normalizeServerUrl,
 	openBoardArchive,
 	readBoardSettings,
+	readCommsClientFileConfig,
 	readCommsServerConfig,
+	removeCommsClientHub,
 	resolveCommsArchiveEnv,
 	resolveCommsClientConnection,
+	resolveCommsClientConnectionByHubIdWithBackfill,
 	serializeBoardResult,
 	serializeNotesToolResult,
+	upsertCommsClientHub,
 	writeBoardSettings,
 } from "@howaboua/agent-comms-core";
 import {
@@ -29,6 +37,10 @@ import { RemoteCommsClient } from "./http-client.ts";
 
 const usage = `Usage:
   agent-comms setup
+  agent-comms hub list
+  agent-comms hub add <URL> [--token TOKEN] [--board ID] [--author LABEL] [--default|--hubs-only] [--replace] [--offline]
+  agent-comms hub sync
+  agent-comms hub remove <URL|HUB_ID>
   agent-comms serve [--archive PATH] [--notes PATH] [--host HOST] [--port PORT] [--token TOKEN] [--board ID]
   agent-comms hook <claude|codex|antigravity>
   agent-comms task complete --task <UUID> --task-token <TOKEN> --status <done|blocked> (--summary <TEXT> | --message <TEXT> | --stdin)
@@ -96,6 +108,10 @@ async function main() {
 			summary: { type: "string" },
 			message: { type: "string" },
 			stdin: { type: "boolean" },
+			default: { type: "boolean" },
+			"hubs-only": { type: "boolean" },
+			replace: { type: "boolean" },
+			offline: { type: "boolean" },
 			notify: { type: "string", multiple: true },
 			help: { type: "boolean", short: "h" },
 		},
@@ -123,6 +139,214 @@ async function main() {
 		const { runCommsSetup } = await import("./setup.ts");
 		await runCommsSetup();
 		return;
+	}
+
+	if (argument === "hub") {
+		if (second === "list" && positionals.length === 2) {
+			console.log(JSON.stringify({ hubs: listCommsClientHubs() }, null, 2));
+			return;
+		}
+		if (second === "add" && positionals.length === 3 && third) {
+			if (values.default && values["hubs-only"])
+				throw new Error("Pass either --default or --hubs-only, not both");
+			const normalizedUrl = normalizeServerUrl(third);
+			const existing = readCommsClientFileConfig();
+			const existingTop = existing?.url === normalizedUrl;
+			const existingHubEntry =
+				existing?.hubs && Object.hasOwn(existing.hubs, normalizedUrl)
+					? existing.hubs[normalizedUrl]
+					: undefined;
+			const savedToken = existingTop
+				? (existing?.token ?? existingHubEntry?.token)
+				: existingHubEntry?.token;
+			const token = values.token?.trim() || savedToken;
+			const savedBoardId = existingTop
+				? (existing?.boardId ?? existingHubEntry?.boardId)
+				: existingHubEntry?.boardId;
+			const savedAuthor = existingTop
+				? (existing?.author ?? existingHubEntry?.author)
+				: existingHubEntry?.author;
+			const author = values.author?.trim() || savedAuthor;
+			if (author !== undefined && !AUTHOR_LABEL_PATTERN.test(author))
+				throw new Error(
+					"Author label must be 1-64 letters, digits, underscores or hyphens",
+				);
+			let hubId = existingTop
+				? (existing?.hubId ?? existingHubEntry?.hubId)
+				: existingHubEntry?.hubId;
+			let boardId = values.board?.trim() || savedBoardId;
+			if (!values.offline) {
+				const probe = new RemoteCommsClient({
+					url: normalizedUrl,
+					...(token ? { token } : {}),
+				});
+				const status = await probe.status();
+				if (
+					typeof status.hub_id !== "string" ||
+					!BOARD_ID_PATTERN.test(status.hub_id)
+				)
+					throw new Error("Comms server did not report a valid hub_id");
+				hubId = status.hub_id;
+				if (!boardId)
+					boardId = status.defaultBoardId ?? status.boards[0]?.id ?? undefined;
+			}
+			if (boardId !== undefined && !BOARD_ID_PATTERN.test(boardId))
+				throw new Error("Invalid Board ID");
+			const saved = upsertCommsClientHub(
+				{
+					url: normalizedUrl,
+					...(hubId ? { hubId } : {}),
+					...(token ? { token } : {}),
+					...(boardId ? { boardId } : {}),
+					...(author ? { author } : {}),
+				},
+				{
+					...(values.default
+						? { setDefault: true }
+						: values["hubs-only"]
+							? { setDefault: false }
+							: {}),
+					...(values.replace ? { replaceHubIdConflict: true } : {}),
+				},
+			);
+			console.log(
+				JSON.stringify(
+					{
+						url: saved.url,
+						...(hubId ? { hubId } : {}),
+						...(boardId ? { boardId } : {}),
+						...(author ? { author } : {}),
+						default: saved.isDefault,
+						hasToken: Boolean(token),
+					},
+					null,
+					2,
+				),
+			);
+			return;
+		}
+		if (second === "sync" && positionals.length === 2) {
+			const hubs = listCommsClientHubs();
+			const existing = readCommsClientFileConfig();
+			const probed = await Promise.all(
+				hubs.map(async (item) => {
+					const token =
+						item.default && existing?.url === item.url
+							? (existing.token ?? existing.hubs?.[item.url]?.token)
+							: existing?.hubs?.[item.url]?.token;
+					try {
+						const probe = new RemoteCommsClient({
+							url: item.url,
+							...(token ? { token } : {}),
+						});
+						const status = await probe.status();
+						const reported =
+							typeof status.hub_id === "string" &&
+							BOARD_ID_PATTERN.test(status.hub_id)
+								? status.hub_id
+								: undefined;
+						if (!reported)
+							return {
+								item,
+								kind: "error" as const,
+								error: "Server did not report hub_id",
+							};
+						return { item, kind: "probed" as const, reported };
+					} catch (error) {
+						return {
+							item,
+							kind: "unreachable" as const,
+							error: error instanceof Error ? error.message : String(error),
+						};
+					}
+				}),
+			);
+			const savedHubIds = new Set(
+				hubs
+					.map((item) => item.hubId)
+					.filter((id): id is string => Boolean(id)),
+			);
+			const unsetCounts = new Map<string, number>();
+			for (const entry of probed) {
+				if (entry.kind !== "probed" || entry.item.hubId) continue;
+				unsetCounts.set(
+					entry.reported,
+					(unsetCounts.get(entry.reported) ?? 0) + 1,
+				);
+			}
+			const results = probed.map((entry) => {
+				if (entry.kind === "unreachable") {
+					return {
+						url: entry.item.url,
+						...(entry.item.hubId ? { hubId: entry.item.hubId } : {}),
+						status: "unreachable",
+						error: entry.error,
+					};
+				}
+				if (entry.kind === "error") {
+					return {
+						url: entry.item.url,
+						status: "error",
+						error: entry.error,
+					};
+				}
+				if (entry.item.hubId) {
+					if (entry.item.hubId !== entry.reported) {
+						return {
+							url: entry.item.url,
+							hubId: entry.item.hubId,
+							reportedHubId: entry.reported,
+							status: "mismatch",
+						};
+					}
+					return { url: entry.item.url, hubId: entry.item.hubId, status: "ok" };
+				}
+				if (
+					savedHubIds.has(entry.reported) ||
+					unsetCounts.get(entry.reported) !== 1
+				) {
+					return {
+						url: entry.item.url,
+						hubId: entry.reported,
+						status: "conflict",
+					};
+				}
+				try {
+					const updated = backfillCommsClientHubId(
+						entry.item.url,
+						entry.reported,
+					);
+					return {
+						url: entry.item.url,
+						hubId: entry.reported,
+						status: updated ? "updated" : "conflict",
+					};
+				} catch (error) {
+					return {
+						url: entry.item.url,
+						hubId: entry.reported,
+						status: "conflict",
+						error: error instanceof Error ? error.message : String(error),
+					};
+				}
+			});
+			console.log(JSON.stringify({ hubs: results }, null, 2));
+			if (
+				results.some(
+					(item) => item.status !== "ok" && item.status !== "updated",
+				)
+			)
+				process.exitCode = 1;
+			return;
+		}
+		if (second === "remove" && positionals.length === 3 && third) {
+			const removed = removeCommsClientHub(third);
+			console.log(JSON.stringify(removed, null, 2));
+			return;
+		}
+		throw new Error(
+			"Usage: agent-comms hub <list | add <URL> [--token TOKEN] [--board ID] [--author LABEL] [--default|--hubs-only] [--replace] [--offline] | sync | remove <URL|HUB_ID>>",
+		);
 	}
 
 	if (argument === "hook") {
@@ -163,18 +387,33 @@ async function main() {
 			summary,
 		};
 		const useLocal = Boolean(values.local || values.archive);
-		const remoteConnection = useLocal
+		const requestedTaskHub = process.env["AGENT_COMMS_HUB_ID"]?.trim();
+		const taskRemoteResolved = useLocal
 			? undefined
-			: resolveCommsClientConnection({
+			: (resolveCommsClientConnection({
 					...(values.url ? { url: values.url } : {}),
 					...(values.token ? { token: values.token } : {}),
 					...(values.board ? { boardId: values.board } : {}),
-				});
+				}) ??
+				(requestedTaskHub && !values.url
+					? await resolveCommsClientConnectionByHubIdWithBackfill(
+							requestedTaskHub,
+							{
+								...(values.board ? { boardId: values.board } : {}),
+							},
+						)
+					: undefined));
+		const remoteConnection =
+			taskRemoteResolved && values.token
+				? { ...taskRemoteResolved, token: values.token }
+				: taskRemoteResolved;
 		if (remoteConnection) {
 			const remote = new RemoteCommsClient(remoteConnection);
 			console.log(JSON.stringify(await remote.completeWorkerTask(payload)));
 			return;
 		}
+		if (!useLocal && process.env["AGENT_COMMS_HUB_ID"]?.trim())
+			throw new Error("No trusted route for the requested Agent Comms Hub");
 		const archivePath =
 			values.archive ?? resolveCommsArchiveEnv() ?? defaultBoardArchivePath();
 		const store = new BoardStore(archivePath, true);
@@ -247,8 +486,9 @@ async function main() {
 		...(values.board === undefined ? {} : { boardId: values.board }),
 		...(values.author === undefined ? {} : { author: values.author }),
 	};
+	const requestedHub = process.env["AGENT_COMMS_HUB_ID"]?.trim();
 	const explicitRemoteUrl =
-		values.url ?? (process.env["AGENT_COMMS_URL"]?.trim() || undefined);
+		values.url ?? (process.env["AGENT_COMMS_URL"]?.trim() || requestedHub);
 	const effectiveArchive =
 		values.archive ??
 		(!explicitRemoteUrl ? resolveCommsArchiveEnv() : undefined);
@@ -261,10 +501,40 @@ async function main() {
 		values.board ?? (process.env["AGENT_COMMS_BOARD_ID"] || undefined);
 	const effectiveAuthor =
 		values.author ?? (process.env["AGENT_COMMS_AUTHOR"]?.trim() || undefined);
-	const remoteConnection =
+	const resolvedRemote =
 		!effectiveArchive && !effectiveNotes && !values.local
-			? resolveCommsClientConnection(remoteOverrides)
+			? (resolveCommsClientConnection(remoteOverrides) ??
+				(requestedHub && values.url === undefined
+					? await resolveCommsClientConnectionByHubIdWithBackfill(
+							requestedHub,
+							{
+								...(values.board === undefined
+									? {}
+									: { boardId: values.board }),
+								...(values.author === undefined
+									? {}
+									: { author: values.author }),
+							},
+						)
+					: undefined))
 			: undefined;
+	const remoteConnection =
+		resolvedRemote && values.token !== undefined
+			? { ...resolvedRemote, token: values.token }
+			: resolvedRemote;
+	if (requestedHub && !values.local && !values.archive && !remoteConnection)
+		throw new Error("No trusted route for the requested Agent Comms Hub");
+	const createRemoteClient = () =>
+		remoteConnection
+			? new RemoteCommsClient(remoteConnection, values.session, {
+					explicitBoardId: values.board !== undefined,
+				})
+			: RemoteCommsClient.fromEnvironment({
+					...remoteOverrides,
+					...(values.session === undefined
+						? {}
+						: { sessionRef: values.session }),
+				});
 
 	if (argument === "settings") {
 		if (
@@ -340,10 +610,7 @@ async function main() {
 		const rawInput = second === "-" ? await readJsonInput(Infinity) : second!;
 		const request: unknown = JSON.parse(rawInput);
 		if (!effectiveArchive && !effectiveNotes) {
-			const remote = RemoteCommsClient.fromEnvironment({
-				...remoteOverrides,
-				...(values.session === undefined ? {} : { sessionRef: values.session }),
-			});
+			const remote = createRemoteClient();
 			console.log(serializeNotesToolResult(await remote.callNotes(request)));
 			return;
 		}
@@ -383,10 +650,7 @@ async function main() {
 						...(notify ? { notify } : {}),
 					};
 		if (!effectiveArchive) {
-			const remote = RemoteCommsClient.fromEnvironment({
-				...remoteOverrides,
-				...(values.session === undefined ? {} : { sessionRef: values.session }),
-			});
+			const remote = createRemoteClient();
 			console.log(
 				serializeBoardResult(
 					await remote.call(request, values["invocation-id"]),
@@ -428,10 +692,7 @@ async function main() {
 	}
 
 	if (!effectiveArchive) {
-		const remote = RemoteCommsClient.fromEnvironment({
-			...remoteOverrides,
-			...(values.session === undefined ? {} : { sessionRef: values.session }),
-		});
+		const remote = createRemoteClient();
 		if (argument === "mcp") {
 			if (values["invocation-id"] !== undefined)
 				throw new Error(

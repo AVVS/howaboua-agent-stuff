@@ -12,11 +12,13 @@ import {
 	HUB_WORKER_BACKENDS,
 	HUB_WORKER_HARNESSES,
 	HUB_WORKER_STATES,
+	HubIdMismatchError,
 	type HubWorkerBackend,
 	type HubWorkerFilter,
 	type HubWorkerHarness,
 	type HubWorkerState,
 	isLoopbackHost,
+	SessionProofVerificationError,
 } from "@howaboua/agent-comms-core";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { createCommsClient, listBoardSummaryModels } from "./api.ts";
@@ -165,13 +167,20 @@ export async function startCommsHttpServer(config: CommsServerConfig) {
 		config.notesPath,
 	);
 	const pool = new CommsStorePool(archivePath, notesPath);
+	if (existsSync(archivePath) && !pool.getArchiveReader().hubId())
+		pool.getBoardWriter();
 	const runner = new ServerClosureRunner(archivePath);
 	const abortAll = new AbortController();
 	const hubEvents = new HubEventBroadcaster(archivePath, pool, abortAll.signal);
 
 	function clientFor(
 		boardId: string | undefined,
-		options?: { author?: string; sessionRef?: string; model?: string },
+		options?: {
+			author?: string;
+			sessionRef?: string;
+			model?: string;
+			allowExternalSessionRouting?: boolean;
+		},
 	) {
 		return createCommsClient({
 			archivePath,
@@ -179,11 +188,20 @@ export async function startCommsHttpServer(config: CommsServerConfig) {
 			...(boardId === undefined ? {} : { boardId }),
 			...(options?.author ? { author: options.author } : {}),
 			...(options?.sessionRef ? { sessionRef: options.sessionRef } : {}),
+			...(options?.allowExternalSessionRouting
+				? { allowExternalSessionRouting: true }
+				: {}),
 			...(options?.model ? { summary: { model: options.model } } : {}),
 			useSavedSettings: true,
 			stores: pool,
 			onClosureQueued: (queuedBoard) => runner.kick(queuedBoard),
 		});
+	}
+
+	function assertExpectedHubId(expectedHubId: string): void {
+		if (!existsSync(archivePath))
+			throw new HttpError(409, "Hub archive does not exist");
+		pool.getBoardReader().assertHubId(expectedHubId);
 	}
 
 	const server = createServer((req, res) => {
@@ -202,7 +220,11 @@ export async function startCommsHttpServer(config: CommsServerConfig) {
 			const status =
 				error instanceof ViewerApiError || error instanceof HttpError
 					? error.status
-					: 400;
+					: error instanceof HubIdMismatchError
+						? 409
+						: error instanceof SessionProofVerificationError
+							? 403
+							: 400;
 			writeJson(res, status, {
 				error: error instanceof Error ? error.message : String(error),
 			});
@@ -223,6 +245,10 @@ export async function startCommsHttpServer(config: CommsServerConfig) {
 		tryGetArchiveReader: () => pool.tryGetArchiveReader(),
 		getBoardWriter: () => pool.getBoardWriter(),
 		getNotesReader: () => pool.getNotesReader(),
+		assertHubId: (expected) => {
+			assertExpectedHubId(expected);
+			return expected;
+		},
 	};
 
 	function requestSignal(res: ServerResponse, timeoutMs?: number): AbortSignal {
@@ -256,17 +282,19 @@ export async function startCommsHttpServer(config: CommsServerConfig) {
 				writeJson(res, 401, { error: "Unauthorized" });
 				return;
 			}
+			const expectedHubId = req.headers["x-comms-hub-id"];
+			if (typeof expectedHubId === "string") assertExpectedHubId(expectedHubId);
 		}
 
 		if (url.pathname === "/mcp") {
 			const headerBoard =
 				req.headers["x-comms-board"] ?? req.headers["x-board-id"];
-			const boardId =
+			const explicitBoardId =
 				url.searchParams.get("board") ??
 				(typeof headerBoard === "string" && headerBoard
 					? headerBoard
-					: undefined) ??
-				config.defaultBoardId;
+					: undefined);
+			const boardId = explicitBoardId ?? config.defaultBoardId;
 			const authorHeader =
 				req.headers["x-comms-author"] ?? req.headers["x-board-author"];
 			const author =
@@ -284,6 +312,9 @@ export async function startCommsHttpServer(config: CommsServerConfig) {
 			const client = clientFor(boardId, {
 				...(author ? { author } : {}),
 				...(sessionRef ? { sessionRef } : {}),
+				...(explicitBoardId === undefined
+					? { allowExternalSessionRouting: true }
+					: {}),
 			});
 			const mcpServer = createCommsMcpServer(client, {
 				enableApp:
@@ -358,6 +389,8 @@ export async function startCommsHttpServer(config: CommsServerConfig) {
 
 		if (req.method === "POST" && url.pathname === "/api/notes/call") {
 			const payload = parseObject(await readJsonBody(req, Infinity));
+			const expectedHubId = optionalString(payload["hub_id"], "hub_id");
+			if (expectedHubId !== undefined) assertExpectedHubId(expectedHubId);
 			const author = optionalString(payload["author"], "author");
 			const sessionRef =
 				optionalString(payload["session"], "session") ??
@@ -380,20 +413,27 @@ export async function startCommsHttpServer(config: CommsServerConfig) {
 
 		if (req.method === "POST" && url.pathname === "/api/session-delivery") {
 			const payload = parseObject(await readJsonBody(req));
+			const expectedHubId = optionalString(payload["hub_id"], "hub_id");
 			const boardId =
 				optionalString(payload["board_id"], "board_id") ??
 				config.defaultBoardId;
 			if (!boardId)
 				throw new HttpError(400, "board_id is required for session delivery");
 			const includeNotes = payload["include_notes"] === true;
+			const isReadOnly =
+				payload["verify_proof"] !== undefined ||
+				payload["direct_only"] === true;
+			const isDeregister = payload["deregister"] === true;
+			if (expectedHubId !== undefined) assertExpectedHubId(expectedHubId);
 			const { board_id: _ignored, ...request } = payload;
-			const delivery = executeBoardSessionDelivery(
-				pool.getBoardWriter(boardId),
-				boardId,
-				request,
-			);
+			const store = isReadOnly
+				? pool.getBoardReader()
+				: pool.getBoardWriter(boardId);
+			const delivery = executeBoardSessionDelivery(store, boardId, request);
 			if (
 				includeNotes &&
+				!isReadOnly &&
+				!isDeregister &&
 				"session_ref" in delivery &&
 				typeof delivery.session_ref === "string"
 			) {

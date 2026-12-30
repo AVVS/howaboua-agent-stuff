@@ -12,6 +12,7 @@ import {
 	NotesStore,
 	resolveCommsArchiveEnv,
 	resolveCommsClientConnection,
+	resolveCommsClientConnectionByHubIdWithBackfill,
 	SESSION_REF,
 	type StopPeekHubWorkerResult,
 	truncateHubReply,
@@ -120,12 +121,28 @@ interface HookAction {
 	deregister?: boolean;
 	bindWorkerId?: string;
 	bindToken?: string;
+	hubId?: string;
+	boardId?: string;
+	proof?: string;
 	stop?: {
 		transcriptPath?: string;
 		terminationReason?: string;
 		continuationActive?: boolean;
 		lastAssistantMessage?: string;
 	};
+}
+
+const ENV_ID_RE = /^[a-zA-Z0-9_.-]{1,128}$/;
+const PROOF_RE = /^[0-9a-f]{32,128}$/i;
+
+function hubIdFromEnv(): string | undefined {
+	const raw = process.env["AGENT_COMMS_HUB_ID"]?.trim();
+	return raw && ENV_ID_RE.test(raw) ? raw : undefined;
+}
+
+function proofFromEnv(): string | undefined {
+	const raw = process.env["AGENT_COMMS_PROOF"]?.trim();
+	return raw && PROOF_RE.test(raw) ? raw : undefined;
 }
 
 function parseClaudeHook(event: unknown): HookAction | undefined {
@@ -171,12 +188,17 @@ function parseClaudeHook(event: unknown): HookAction | undefined {
 		hookEventName === "SessionEnd"
 	)
 		return undefined;
+	const hubId = hubIdFromEnv();
+	// Only write hook proof on SessionStart so later hooks never overwrite with stale env.
+	const proof = hookEventName === "SessionStart" ? proofFromEnv() : undefined;
 	return {
 		host: "claude",
 		harness: "claude",
 		hookEventName,
 		sessionId: hubBoardSessionId("claude", event.session_id),
 		rawSessionId: event.session_id,
+		...(hubId ? { hubId } : {}),
+		...(proof ? { proof } : {}),
 		...(hookEventName === "Stop"
 			? {
 					stop: {
@@ -265,10 +287,21 @@ const HERDR_COORDINATION_TAG_RE = /<herdr_coordination\b([^>]*)>/gi;
 const WORKER_ID_ATTR_RE =
 	/\bworker_id="([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/i;
 const BIND_TOKEN_ATTR_RE = /\bbind_token="([0-9a-f]{32,128})"/i;
+const HUB_ID_ATTR_RE = /\bhub_id="([a-zA-Z0-9_.-]{1,128})"/i;
+const BOARD_ID_ATTR_RE = /\bboard_id="([a-zA-Z0-9_.-]{1,128})"/i;
+const PROOF_ATTR_RE = /\bproof="([0-9a-f]{32,128})"/i;
+
+interface AgyBindCredentials {
+	workerId: string;
+	bindToken?: string;
+	hubId?: string;
+	boardId?: string;
+	proof?: string;
+}
 
 function extractAgyBindCredentials(
 	record: Record<string, unknown>,
-): { workerId: string; bindToken?: string } | undefined {
+): AgyBindCredentials | undefined {
 	const input = record["lastUserInput"];
 	if (typeof input !== "string" || !input) return undefined;
 	// Strip profile prompts and arbitrary task bodies so quoted tags never hijack binding.
@@ -276,15 +309,21 @@ function extractAgyBindCredentials(
 	const taskStart = withoutProfile.search(/<herdr_agent_task\b/i);
 	const stripped =
 		taskStart === -1 ? withoutProfile : withoutProfile.slice(0, taskStart);
-	let found: { workerId: string; bindToken?: string } | undefined;
+	let found: AgyBindCredentials | undefined;
 	for (const match of stripped.matchAll(HERDR_COORDINATION_TAG_RE)) {
 		const attrs = match[1] ?? "";
 		const idMatch = WORKER_ID_ATTR_RE.exec(attrs);
 		if (!idMatch?.[1]) continue;
 		const tokenMatch = BIND_TOKEN_ATTR_RE.exec(attrs);
+		const hubMatch = HUB_ID_ATTR_RE.exec(attrs);
+		const boardMatch = BOARD_ID_ATTR_RE.exec(attrs);
+		const proofMatch = PROOF_ATTR_RE.exec(attrs);
 		found = {
 			workerId: idMatch[1].toLowerCase(),
 			...(tokenMatch?.[1] ? { bindToken: tokenMatch[1].toLowerCase() } : {}),
+			...(hubMatch?.[1] ? { hubId: hubMatch[1] } : {}),
+			...(boardMatch?.[1] ? { boardId: boardMatch[1] } : {}),
+			...(proofMatch?.[1] ? { proof: proofMatch[1].toLowerCase() } : {}),
 		};
 	}
 	return found;
@@ -325,6 +364,9 @@ function parseAntigravityHook(event: unknown): HookAction | undefined {
 		...(isSubagent ? { isSubagent: true } : {}),
 		...(bindCreds ? { bindWorkerId: bindCreds.workerId } : {}),
 		...(bindCreds?.bindToken ? { bindToken: bindCreds.bindToken } : {}),
+		...(bindCreds?.hubId ? { hubId: bindCreds.hubId } : {}),
+		...(bindCreds?.boardId ? { boardId: bindCreds.boardId } : {}),
+		...(bindCreds?.proof ? { proof: bindCreds.proof } : {}),
 		...(hookEventName === "Stop"
 			? {
 					stop: {
@@ -445,20 +487,62 @@ function workerIdFromEnv(): string | undefined {
 interface HookBackend {
 	remote?: RemoteCommsClient;
 	archivePath?: string;
+	hubId?: string;
 	boardId?: string;
 }
 
-function resolveHookBackend(): HookBackend | undefined {
+async function resolveHookBackend(
+	action: HookAction,
+): Promise<HookBackend | undefined> {
+	if (action.hubId) {
+		// Target-local lookup by hubId never falls back to default client.json, URL, or archive.
+		const connection =
+			resolveCommsClientConnection({ hubId: action.hubId }) ??
+			(await resolveCommsClientConnectionByHubIdWithBackfill(action.hubId, {
+				timeoutMs: 2_500,
+			}));
+		if (!connection) return undefined;
+		// AGY loses <herdr_coordination hub_id> after the first PreInvocation; fail closed
+		// before binding/proof unless stock subsequent hooks resolve the same trusted Hub.
+		if (
+			action.harness === "agy" &&
+			action.hookEventName === "PreInvocation" &&
+			action.bindWorkerId !== undefined
+		) {
+			const defaultConnection = resolveCommsClientConnection();
+			if (
+				!defaultConnection ||
+				defaultConnection.url !== connection.url ||
+				(defaultConnection.hubId !== undefined &&
+					defaultConnection.hubId !== action.hubId)
+			) {
+				throw new Error(
+					`Stock subsequent AGY hooks must resolve trusted hub ${action.hubId} (default route mismatch or missing).`,
+				);
+			}
+		}
+		return {
+			remote: new RemoteCommsClient(connection),
+			hubId: action.hubId,
+			...((action.boardId ?? connection.boardId)
+				? { boardId: action.boardId ?? connection.boardId }
+				: {}),
+		};
+	}
 	const connection = resolveCommsClientConnection();
 	if (connection) {
 		return {
 			remote: new RemoteCommsClient(connection),
-			...(connection.boardId ? { boardId: connection.boardId } : {}),
+			...(connection.hubId ? { hubId: connection.hubId } : {}),
+			...((action.boardId ?? connection.boardId)
+				? { boardId: action.boardId ?? connection.boardId }
+				: {}),
 		};
 	}
 	const archivePath = resolveCommsArchiveEnv();
 	if (!archivePath) return undefined;
-	const boardId = process.env["AGENT_COMMS_BOARD_ID"] || undefined;
+	const boardId =
+		action.boardId ?? (process.env["AGENT_COMMS_BOARD_ID"] || undefined);
 	return {
 		archivePath,
 		...(boardId ? { boardId } : {}),
@@ -633,43 +717,70 @@ async function callSessionDelivery(
 	const deliveryBody = {
 		host: action.host,
 		session_id: action.sessionId,
+		...(backend.hubId ? { hub_id: backend.hubId } : {}),
 		...(action.deregister
 			? { deregister: true }
-			: { claim: true, ...(includeNotes ? { include_notes: true } : {}) }),
+			: {
+					claim: true,
+					...(includeNotes ? { include_notes: true } : {}),
+					...(action.proof ? { proof: action.proof } : {}),
+				}),
 	};
+	let result: unknown;
 	if (backend.remote) {
-		return await backend.remote.sessionDelivery(
+		result = await backend.remote.sessionDelivery(
 			{ ...(boardId ? { board_id: boardId } : {}), ...deliveryBody },
 			signal,
 		);
+	} else {
+		if (!backend.archivePath || !boardId) return undefined;
+		const localResult = boardSessionDelivery(
+			backend.archivePath,
+			boardId,
+			deliveryBody,
+		);
+		if (
+			!includeNotes ||
+			action.deregister ||
+			!("session_ref" in localResult) ||
+			typeof localResult.session_ref !== "string"
+		) {
+			result = localResult;
+		} else {
+			const notesArchive =
+				process.env["AGENT_COMMS_NOTES"]?.trim() ||
+				join(dirname(backend.archivePath), "notes.sqlite");
+			const store = new NotesStore(notesArchive, false);
+			try {
+				result = {
+					...localResult,
+					recent_notes: store
+						.recentNotes(localResult.session_ref, 5)
+						.map((note) => note.path),
+				};
+			} finally {
+				store.close();
+			}
+		}
 	}
-	if (!backend.archivePath || !boardId) return undefined;
-	const result = boardSessionDelivery(
-		backend.archivePath,
-		boardId,
-		deliveryBody,
-	);
-	if (
-		!includeNotes ||
-		action.deregister ||
-		!("session_ref" in result) ||
-		typeof result.session_ref !== "string"
-	)
-		return result;
-	const notesArchive =
-		process.env["AGENT_COMMS_NOTES"]?.trim() ||
-		join(dirname(backend.archivePath), "notes.sqlite");
-	const store = new NotesStore(notesArchive, false);
-	try {
-		return {
-			...result,
-			recent_notes: store
-				.recentNotes(result.session_ref, 5)
-				.map((note) => note.path),
-		};
-	} finally {
-		store.close();
+	if (result && typeof result === "object" && !Array.isArray(result)) {
+		const record = result as Record<string, unknown>;
+		if (backend.hubId && record["hub_id"] !== backend.hubId) {
+			throw new Error(
+				"Agent Comms Hub ID mismatch in session delivery response",
+			);
+		}
+		if (
+			boardId &&
+			(action.proof || record["board_id"] !== undefined) &&
+			record["board_id"] !== boardId
+		) {
+			throw new Error(
+				"Agent Comms Board ID mismatch in session delivery response",
+			);
+		}
 	}
+	return result;
 }
 
 function escapeXmlAttr(value: string): string {
@@ -764,8 +875,18 @@ export async function runCommsHook(host: HookHost): Promise<void> {
 	}
 
 	try {
-		const backend = resolveHookBackend();
+		const backend = await resolveHookBackend(action);
 		if (!backend) {
+			if (action.hubId) {
+				const message = `Agent Comms: no target-local route configured for hub ${action.hubId}.`;
+				if (host === "antigravity") {
+					console.error(message);
+					console.log(JSON.stringify({}));
+				} else {
+					console.log(JSON.stringify({ systemMessage: message }));
+				}
+				return;
+			}
 			if (host === "antigravity") console.log(JSON.stringify({}));
 			return;
 		}
@@ -802,7 +923,15 @@ export async function runCommsHook(host: HookHost): Promise<void> {
 		const claimed = action.deregister
 			? undefined
 			: await claimHubWorkerInbox(backend, action, hookSignal);
-		const boardId = workerBoardId ?? claimed?.board_id ?? backend.boardId;
+		const boundWorkerBoardId = workerBoardId ?? claimed?.board_id;
+		if (
+			action.boardId &&
+			boundWorkerBoardId &&
+			boundWorkerBoardId !== action.boardId
+		) {
+			throw new Error("Agent Comms worker board mismatch");
+		}
+		const boardId = boundWorkerBoardId ?? action.boardId ?? backend.boardId;
 
 		let delivery: DeliveryPage | undefined;
 		if (boardId || backend.remote) {
@@ -822,8 +951,8 @@ export async function runCommsHook(host: HookHost): Promise<void> {
 				}
 			} catch (error) {
 				// Board-independent direct workers must still receive worker inbox updates
-				// even when no default board is configured on the server.
-				if (!claimed?.found) throw error;
+				// even when no default board is configured on the server; never swallow proof errors.
+				if (action.proof || !claimed?.found) throw error;
 			}
 		}
 
@@ -849,7 +978,11 @@ export async function runCommsHook(host: HookHost): Promise<void> {
 			JSON.stringify({
 				hookSpecificOutput: {
 					hookEventName: action.hookEventName,
-					additionalContext: context,
+					additionalContext:
+						context.length > 10_000
+							? "If this is a preview, read the complete saved hook output before starting the task.\n" +
+								context
+							: context,
 				},
 			}),
 		);

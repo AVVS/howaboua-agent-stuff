@@ -15,13 +15,22 @@ export type ResolvedHarness = {
 );
 
 export interface RemoteHubConfig {
-	url: string;
+	url?: string;
+	hubId?: string;
 	boardId?: string;
+	proof?: string;
 	allowLoopback?: boolean;
 }
 
 export type LocalHubEnvConfig =
-	| { mode: "http"; url: string; boardId?: string; allowLoopback?: boolean }
+	| {
+			mode: "http";
+			url?: string;
+			hubId?: string;
+			boardId?: string;
+			proof?: string;
+			allowLoopback?: boolean;
+	  }
 	| { mode: "local"; archivePath: string };
 
 function isLoopbackHostname(hostname: string): boolean {
@@ -82,7 +91,7 @@ export function validateHubUrl(rawUrl: string, allowLoopback: boolean): string {
 		throw new Error(
 			"Remote external workers cannot reach a loopback Agent Comms Hub URL (" +
 				parsed.origin +
-				"). Configure a non-loopback Hub URL reachable from the remote host, or map this host in remoteHubUrls in pi-shepherdr.json when using a tunnel.",
+				"). Configure a non-loopback Hub URL reachable from the remote host, or configure a matching hubId route in the target host's client.json when using a tunnel.",
 		);
 	}
 	const pathname = parsed.pathname.replace(/\/+$/, "");
@@ -93,16 +102,36 @@ export function validateRemoteHubConfig(
 	config: RemoteHubConfig | undefined,
 ): RemoteHubConfig {
 	const allowLoopback = config?.allowLoopback === true;
-	const url = validateHubUrl(config?.url ?? "", allowLoopback);
+	const hubId = config?.hubId?.trim() || undefined;
+	const boardId = config?.boardId?.trim() || undefined;
+	const proof = config?.proof?.trim() || undefined;
+	const rawUrl = config?.url?.trim() ?? "";
+	if (!rawUrl) {
+		if (!hubId) {
+			throw new Error(
+				"Remote external workers require an Agent Comms Hub ID (matching a hubId route in the target host's client.json).",
+			);
+		}
+		return {
+			hubId,
+			...(boardId ? { boardId } : {}),
+			...(proof ? { proof } : {}),
+			...(allowLoopback ? { allowLoopback: true } : {}),
+		};
+	}
+	const url = validateHubUrl(rawUrl, allowLoopback);
 	return {
 		url,
-		...(config?.boardId?.trim() ? { boardId: config.boardId.trim() } : {}),
+		...(hubId ? { hubId } : {}),
+		...(boardId ? { boardId } : {}),
+		...(proof ? { proof } : {}),
 		...(allowLoopback ? { allowLoopback: true } : {}),
 	};
 }
 
 function buildWorkerHubEnv(
 	hub: LocalHubEnvConfig,
+	harness: ExternalHarnessKind,
 	allowLoopback: boolean,
 ): Record<string, string | null> {
 	if (hub.mode === "local") {
@@ -111,12 +140,37 @@ function buildWorkerHubEnv(
 			AGENT_COMMS_URL: null,
 			AGENT_COMMS_TOKEN: null,
 			AGENT_COMMS_WORKER_ID: null,
+			AGENT_COMMS_HUB_ID: null,
+			AGENT_COMMS_PROOF: null,
 			AGENT_COMMS_BOARD_ID: "",
 		};
 	}
-	const normalizedUrl = validateHubUrl(hub.url, allowLoopback);
+	// Shared `agy server` daemons inherit one env across all TUIs; AGY receives
+	// per-worker routing and proof in <herdr_coordination> instead.
+	if (harness === "agy") {
+		return {
+			AGENT_COMMS_URL: null,
+			AGENT_COMMS_TOKEN: null,
+			AGENT_COMMS_WORKER_ID: null,
+			AGENT_COMMS_HUB_ID: null,
+			AGENT_COMMS_PROOF: null,
+			AGENT_COMMS_BOARD_ID: "",
+			AGENT_COMMS_ARCHIVE: null,
+		};
+	}
+	const normalizedUrl = hub.url?.trim()
+		? validateHubUrl(hub.url, allowLoopback)
+		: null;
+	const hubId = hub.hubId?.trim() || null;
+	if (!normalizedUrl && !hubId) {
+		throw new Error(
+			"HTTP worker environment requires either a Hub URL or a Hub ID.",
+		);
+	}
 	return {
 		AGENT_COMMS_URL: normalizedUrl,
+		AGENT_COMMS_HUB_ID: hubId,
+		AGENT_COMMS_PROOF: hub.proof?.trim() || null,
 		// Clear any ambient env token so credentials come strictly from matching host client.json.
 		AGENT_COMMS_TOKEN: null,
 		AGENT_COMMS_WORKER_ID: null,
@@ -142,6 +196,7 @@ export function resolveRemoteHarness(
 	const validatedHub = validateRemoteHubConfig(hub);
 	const env = buildWorkerHubEnv(
 		{ mode: "http", ...validatedHub },
+		profile.harness,
 		validatedHub.allowLoopback === true,
 	);
 	const { model: id, thinking: level } = profile;
@@ -223,7 +278,7 @@ export async function resolveHarness(
 	claudeSessionId?: string,
 ): Promise<ResolvedHarness> {
 	if (profile.harness === "pi") throw new Error("Expected an external profile");
-	const env = buildWorkerHubEnv(hub, true);
+	const env = buildWorkerHubEnv(hub, profile.harness, true);
 	const { model: id, thinking: level } = profile;
 	if (profile.harness === "agy") {
 		const named = resolveAgyModel(id, level);

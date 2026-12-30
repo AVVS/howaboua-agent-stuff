@@ -8,22 +8,22 @@ import { fileURLToPath } from "node:url";
 import {
 	AUTHOR_LABEL_PATTERN,
 	BOARD_ID_PATTERN,
-	type CommsClientConfig,
 	type CommsServerConfig,
 	DEFAULT_COMMS_PORT,
 	defaultBoardArchivePath,
 	defaultNotesArchivePath,
 	ensureArchiveBoard,
 	isLoopbackHost,
+	listCommsClientHubs,
 	normalizeServerUrl,
 	openBoardArchive,
 	readCommsClientFileConfig,
 	readCommsServerConfig,
 	readOptionalJsonFile,
 	resolveSummaryModel,
+	upsertCommsClientHub,
 	writeAtomicJsonFile,
 	writeBoardSettings,
-	writeCommsClientFileConfig,
 	writeCommsServerConfig,
 } from "@howaboua/agent-comms-core";
 import { listBoardSummaryModels } from "./api.ts";
@@ -475,7 +475,7 @@ async function setupServer(
 
 async function configurePiClient(
 	rl: ReturnType<typeof createInterface>,
-	connection: CommsClientConfig,
+	isDefault: boolean,
 ): Promise<void> {
 	if (!isPiAgentCommsInstalled()) {
 		if (
@@ -498,16 +498,19 @@ async function configurePiClient(
 	} else {
 		console.log("Detected existing @howaboua/pi-agent-comms installation.");
 	}
+	if (!isDefault) {
+		console.log(
+			"Left Pi default Board settings unchanged (saved secondary Hub route in client.json).",
+		);
+		return;
+	}
 	const commsPath = join(piAgentDir(), "pi-agent-comms.json");
 	const doc = readJsonObject(commsPath);
 	const board = isRecord(doc["board"]) ? { ...doc["board"] } : {};
 	board["mode"] = "server";
 	board["enabledGlobally"] = true;
-	board["server"] = {
-		url: connection.url,
-		...(connection.token ? { token: connection.token } : {}),
-		...(connection.boardId ? { boardId: connection.boardId } : {}),
-	};
+	// client.json is the canonical source of truth for Hub URL, token, hubId and boardId.
+	delete board["server"];
 	doc["board"] = board;
 	const notes = isRecord(doc["notes"]) ? { ...doc["notes"] } : {};
 	notes["storage"] = "server";
@@ -562,14 +565,18 @@ async function setupClient(
 	const token = tokenRaw || undefined;
 
 	const probe = new RemoteCommsClient({ url, ...(token ? { token } : {}) });
+	let hubId =
+		(urlMatchesExistingTopLevel ? existing?.hubId : undefined) ??
+		matchedHub?.hubId;
 	let boardId =
 		(urlMatchesExistingTopLevel
 			? (existing?.boardId ?? matchedHub?.boardId)
 			: matchedHub?.boardId) ??
 		(urlMatchesServerDefaults ? serverDefaults?.defaultBoardId : undefined);
 	try {
-		await probe.health();
-		const boards = await probe.listBoards();
+		const { boards, hub_id } = await probe.status();
+		if (typeof hub_id === "string" && BOARD_ID_PATTERN.test(hub_id))
+			hubId = hub_id;
 		if (boards.length) {
 			console.log(`Available boards: ${boards.map((b) => b.id).join(", ")}`);
 			boardId = await promptLine(
@@ -587,6 +594,7 @@ async function setupClient(
 			);
 			const created = await probe.createBoard(createId);
 			boardId = created.board_id;
+			hubId ??= (await probe.status()).hub_id ?? undefined;
 			console.log(`Created board "${boardId}".`);
 		}
 	} catch (error) {
@@ -612,27 +620,51 @@ async function setupClient(
 			"Author label must be 1-64 letters, digits, underscores or hyphens",
 		);
 
-	const preservedHubs = existing?.hubs
-		? Object.fromEntries(
-				Object.entries(existing.hubs).filter(([hubUrl]) => hubUrl !== url),
-			)
-		: undefined;
-	writeCommsClientFileConfig({
-		url,
-		...(token ? { token } : {}),
-		...(boardId ? { boardId } : {}),
-		...(authorRaw ? { author: authorRaw } : {}),
-		...(preservedHubs && Object.keys(preservedHubs).length > 0
-			? { hubs: preservedHubs }
-			: {}),
-	});
-	const saved: CommsClientConfig = {
-		url,
-		...(token ? { token } : {}),
-		...(boardId ? { boardId } : {}),
-		...(authorRaw ? { author: authorRaw } : {}),
-	};
-	console.log("Saved client configuration.");
+	let replaceHubIdConflict = false;
+	let replacedDefault = false;
+	if (hubId) {
+		const conflict = listCommsClientHubs().find(
+			(item) => item.hubId === hubId && item.url !== url,
+		);
+		if (conflict) {
+			const replace = await promptYesNo(
+				rl,
+				`Hub ${hubId} is already configured at ${conflict.url}. Replace that route with ${url}`,
+				true,
+			);
+			if (!replace)
+				throw new Error(
+					`Hub ${hubId} is already configured at ${conflict.url}; remove or update that route first`,
+				);
+			replaceHubIdConflict = true;
+			replacedDefault = conflict.default;
+		}
+	}
+	const defaultAsPrimary =
+		!existing?.url || existing.url === url || replacedDefault;
+	const setDefault = await promptYesNo(
+		rl,
+		"Set as default Hub on this machine (No saves as a secondary/hubs-only route)",
+		defaultAsPrimary,
+	);
+	const upserted = upsertCommsClientHub(
+		{
+			url,
+			...(hubId ? { hubId } : {}),
+			...(token ? { token } : {}),
+			...(boardId ? { boardId } : {}),
+			...(authorRaw ? { author: authorRaw } : {}),
+		},
+		{
+			setDefault,
+			...(replaceHubIdConflict ? { replaceHubIdConflict: true } : {}),
+		},
+	);
+	console.log(
+		upserted.isDefault
+			? "Saved default Hub configuration."
+			: "Saved secondary Hub route.",
+	);
 
 	const selected = await promptLine(
 		rl,
@@ -699,7 +731,7 @@ async function setupClient(
 		console.log(`Configured Antigravity plugin (${pluginDir}).`);
 	}
 
-	if (targets.has("pi")) await configurePiClient(rl, saved);
+	if (targets.has("pi")) await configurePiClient(rl, upserted.isDefault);
 
 	console.log(
 		"\nDone. Note: optional OpenTUI viewer (`@howaboua/comms-viewer`) needs Bun >=1.4.0 or Node >=26.4.0; the server Web UI works in any browser.",

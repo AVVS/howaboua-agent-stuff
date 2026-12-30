@@ -13,12 +13,18 @@ import {
 } from "@howaboua/agent-comms-core";
 
 export type HubTarget =
-	| { mode: "http"; url: string; token?: string; boardId?: string }
+	| {
+			mode: "http";
+			url: string;
+			hubId?: string;
+			token?: string;
+			boardId?: string;
+	  }
 	| { mode: "local"; archivePath: string };
 
 export function hubTargetKey(target: HubTarget): string {
 	return target.mode === "http"
-		? "http:" + target.url
+		? "http:" + target.url + (target.hubId ? "#" + target.hubId : "")
 		: "local:" + target.archivePath;
 }
 
@@ -144,6 +150,14 @@ export interface HubBackendClient {
 		controllerSessionId?: string,
 		signal?: AbortSignal,
 	): Promise<HubWorkerTaskView | undefined>;
+	status?(signal?: AbortSignal): Promise<{
+		hub_id?: string | null;
+		defaultBoardId: string | null;
+	}>;
+	sessionDelivery?(
+		payload: Record<string, unknown>,
+		signal?: AbortSignal,
+	): Promise<Record<string, unknown>>;
 	readBoardThread?(
 		threadId: string,
 		cursor?: string,
@@ -185,6 +199,8 @@ class HttpHubClient implements HubBackendClient {
 		init: { method?: string; body?: unknown; signal?: AbortSignal } = {},
 	): Promise<T> {
 		const headers: Record<string, string> = {};
+		if (this.target.hubId && path.startsWith("/api/"))
+			headers["X-Comms-Hub-Id"] = this.target.hubId;
 		if (this.target.token)
 			headers["Authorization"] = "Bearer " + this.target.token;
 		if (init.body !== undefined) headers["Content-Type"] = "application/json";
@@ -346,6 +362,25 @@ class HttpHubClient implements HubBackendClient {
 		);
 		return res.task ?? undefined;
 	}
+	status(signal?: AbortSignal) {
+		return this.requestJson<{
+			hub_id?: string | null;
+			defaultBoardId: string | null;
+		}>("/api/status", {
+			...(signal ? { signal } : {}),
+		});
+	}
+	sessionDelivery(payload: Record<string, unknown>, signal?: AbortSignal) {
+		return this.requestJson<Record<string, unknown>>("/api/session-delivery", {
+			method: "POST",
+			body: {
+				...(this.target.hubId ? { hub_id: this.target.hubId } : {}),
+				...(this.target.boardId ? { board_id: this.target.boardId } : {}),
+				...payload,
+			},
+			...(signal ? { signal } : {}),
+		});
+	}
 	async readBoardThread(
 		threadId: string,
 		cursor?: string,
@@ -354,6 +389,7 @@ class HttpHubClient implements HubBackendClient {
 		return this.requestJson<Record<string, unknown>>("/api/call", {
 			method: "POST",
 			body: {
+				...(this.target.hubId ? { hub_id: this.target.hubId } : {}),
 				...(this.target.boardId ? { board_id: this.target.boardId } : {}),
 				request: {
 					action: "read",
@@ -458,6 +494,7 @@ class HttpHubClient implements HubBackendClient {
 				if (options.boardId) query.set("board_id", options.boardId);
 				const suffix = query.toString() ? "?" + query.toString() : "";
 				const headers: Record<string, string> = { Accept: "text/event-stream" };
+				if (this.target.hubId) headers["X-Comms-Hub-Id"] = this.target.hubId;
 				if (this.target.token)
 					headers["Authorization"] = "Bearer " + this.target.token;
 				if (lastEventSeq !== undefined)

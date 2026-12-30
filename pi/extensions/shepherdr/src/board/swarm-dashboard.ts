@@ -61,7 +61,6 @@ export function registerSwarmDashboard(
 	fleet: AgentFleet,
 	swarm: BoardRuntime["swarm"],
 	externalBridge?: () => ExternalSwarmBridge | undefined,
-	onServerEnded?: () => void,
 ) {
 	let run: Run | undefined;
 	let overlay: ReturnType<typeof openSwarmBoard> | undefined;
@@ -238,7 +237,7 @@ export function registerSwarmDashboard(
 			ctx: ExtensionContext,
 			thread: string,
 			input: string,
-			boardMode: "on" | "server" = "on",
+			boardKind: "native" | "hub" = "native",
 		) {
 			const identity = coreIdentity(ctx);
 			const file = ctx.sessionManager.getSessionFile();
@@ -340,13 +339,15 @@ export function registerSwarmDashboard(
 							}
 						}
 						if (threadStatus === "completed" || threadStatus === "abandoned") {
-							run.ended = true;
-							run.members[0].status = "done";
-							delete run.question;
-							unsubscribe?.();
-							unsubscribe = undefined;
-							onServerEnded?.();
-							ctx.ui.setStatus("agents-swarm", undefined);
+							swarm.stop();
+							if (run) {
+								run.ended = true;
+								run.members[0].status = "done";
+								delete run.question;
+								unsubscribe?.();
+								unsubscribe = undefined;
+								ctx.ui.setStatus("agents-swarm", undefined);
+							}
 						}
 						render();
 					} while (
@@ -362,14 +363,15 @@ export function registerSwarmDashboard(
 				}
 			};
 			const offServerBoard =
-				boardMode === "server"
+				boardKind === "hub"
 					? bridge?.onBoardInvalidation?.(() => {
 							void refreshServerThread();
 						})
 					: undefined;
 			const offBoard = swarm.subscribe((event) => {
 				if (!run || event.thread !== run.thread) return;
-				if (event.post) {
+				if (event.post && !seenPostIds.has(event.post.id)) {
+					seenPostIds.add(event.post.id);
 					run.posts.push(event.post);
 					if (run.posts.length > 80) {
 						run.posts.shift();

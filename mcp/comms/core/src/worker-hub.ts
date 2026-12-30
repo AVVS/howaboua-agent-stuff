@@ -556,7 +556,7 @@ function parseSender(raw: string): Record<string, string> {
 	return out;
 }
 
-/** Pure Stop continuation policy: only AGY Stop hooks continue in-process, at most once on normal termination. */
+/** Pure Stop continuation policy: only AGY Stop hooks continue in-process for actual inbox updates, at most once on normal termination. Board-only updates defer to controller swarm eligibility. */
 export function shouldContinueOnStop(params: {
 	harness?: HubWorkerHarness;
 	continuationActive?: boolean;
@@ -572,16 +572,10 @@ export function shouldContinueOnStop(params: {
 		NON_CONTINUABLE_STOP_REASONS.has(params.terminationReason)
 	)
 		return { shouldContinue: false };
-	const total = params.pendingInboxCount + params.pendingBoardCount;
-	if (total <= 0) return { shouldContinue: false };
-	const parts: string[] = [];
-	if (params.pendingInboxCount > 0)
-		parts.push(`${params.pendingInboxCount} worker update(s)`);
-	if (params.pendingBoardCount > 0)
-		parts.push(`${params.pendingBoardCount} unread board update(s)`);
+	if (params.pendingInboxCount <= 0) return { shouldContinue: false };
 	return {
 		shouldContinue: true,
-		reason: `Pending Agent Comms updates: ${parts.join(" and ")}.`,
+		reason: `Pending Agent Comms updates: ${params.pendingInboxCount} worker update(s).`,
 	};
 }
 
@@ -678,9 +672,10 @@ export class WorkerHubStore {
 	private pendingBoardCount(row: RawWorkerRow): number {
 		if (!row.board_id || !row.board_session_ref) return 0;
 		try {
-			return (
-				this.sessions.read(row.board_id, row.board_session_ref)?.results
-					.length ?? 0
+			return this.sessions.pendingCount(
+				row.board_id,
+				row.board_session_ref,
+				true,
 			);
 		} catch {
 			return 0;
@@ -1496,11 +1491,7 @@ export class WorkerHubStore {
 		if (!row)
 			return { found: false, pending_inbox_count: 0, pending_board_count: 0 };
 		const pendingInbox = this.pendingInboxCount(row.worker_id);
-		const pendingBoard =
-			row.board_id && row.board_session_ref
-				? (this.sessions.read(row.board_id, row.board_session_ref)?.results
-						.length ?? 0)
-				: 0;
+		const pendingBoard = this.pendingBoardCount(row);
 		return {
 			found: true,
 			worker_id: row.worker_id,
@@ -1586,11 +1577,7 @@ export class WorkerHubStore {
 
 		// Non-consuming peek: never claims inbox or board entries, and never settles tasks.
 		const pendingInboxCount = this.pendingInboxCount(row.worker_id);
-		const pendingBoardCount =
-			row.board_id && row.board_session_ref
-				? (this.sessions.read(row.board_id, row.board_session_ref)?.results
-						.length ?? 0)
-				: 0;
+		const pendingBoardCount = this.pendingBoardCount(row);
 		const decision = shouldContinueOnStop({
 			harness: row.harness,
 			...(req.continuation_active !== undefined

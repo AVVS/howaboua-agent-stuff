@@ -10,6 +10,7 @@ import {
 	type WorkerStatus,
 } from "../worker-api.js";
 import { activityTask } from "./activity.js";
+import { nativeAgentName } from "./agent-identity.js";
 import { dispatchAgentWork, reserveAgentName } from "./agents-work.js";
 import { requirePiPeer } from "./backend.js";
 import type { AgentBoard } from "./board/host.js";
@@ -248,7 +249,21 @@ export function registerWorkerService(
 								const relationshipResult = await relationship?.accept(
 									started.agent,
 								);
-								const boardResult = await boardBinding?.accept(started.agent);
+								const startedFile = sessionPath(started.agent);
+								if (
+									worker &&
+									(!startedFile || startedFile !== worker.sessionPath)
+								)
+									throw new Error("Worker did not restore its saved session");
+								const boardResult =
+									worker && startedFile
+										? await board.join(ctx, runtime, startedFile, {
+												mode: "resume",
+												targetSessionId: (
+													await nativeAgentName(runtime.client, started.agent)
+												).replace(/^\//, ""),
+											})
+										: await boardBinding?.accept(started.agent);
 								const sharingResult = await sharing?.accept(started.agent);
 								for (const warning of [
 									relationshipResult?.warning,
