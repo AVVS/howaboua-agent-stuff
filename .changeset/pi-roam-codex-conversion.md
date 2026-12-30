@@ -16,7 +16,7 @@
 
 - When you run a notebook script, the agent gets the request at its next step instead of after the current turn.
 - Transcript readers can see which file `view_media` opened, even when a cell calculated the path. Thanks @PurpleMyst for reporting this.
-- Cell help shows how to address a subagent with `to`, supply an image and look up Ask without opening an Inbox question.
+- Cell help shows when a fresh context requires a chat title, how to address a subagent with `to`, supply an image and look up Ask without opening an Inbox question.
 - Tool summaries show the action names for reading another agent’s answers, generating images and checking an MCP server’s status.
 - Agents are prompted to look up unfamiliar actions and arguments instead of guessing, and to check workspace kinds before filtering. Looking up an unknown action lists the available actions.
 - Before writing a cell, agents now see that `eval` and `new Function` are unavailable.
