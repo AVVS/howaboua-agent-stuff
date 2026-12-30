@@ -4,7 +4,7 @@
 
 **FEATURES**
 
-- Turn on **Save new dreams as Roam documents** to read, edit or delete dreams in Vault. Anyone with access to the chat can read them. **Import past dreams** copies text files without removing the originals.
+- Turn on **Save new dreams as Roam documents** to read, edit or delete dreams in Vault. Anyone with access to the chat can read them.
 - In a DM, the verified owner can ask Disca to post a plain message to a specific allowed server channel or public thread without a second confirmation.
 
 - With Feed installed, Disca can respond to mentions, replies and quotes.
