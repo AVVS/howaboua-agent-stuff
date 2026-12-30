@@ -23,7 +23,8 @@ Prefer a stable deferred contract (`{}` returns current arguments and tool-speci
 For tools with deferred discovery, silently discard known presentation hints when the chosen action does not use them. Normalize at the input boundary and keep execution types strict. Reject arguments whose omission could change the target, action, scope, safety, or intended result. Do not blanket-ignore unknown fields.
 
 - Give one tool one coherent job; extend an existing tool rather than adding overlapping alternatives.
-- Expose only decisions the caller must make—keep providers, models, internal modes, formatting, and host policy inside the implementation.
+- Use the plain name (`writing`, not `roam:writing`). Resolve duplicates by the host’s precedence rules. Qualify only names that still need disambiguation.
+- Would the agent choose or act differently without this detail? If not, omit it. That includes storage paths, providers, models, IDs, scopes, setting names and internal modes.
 - Require only the minimum valid input; add an optional field only when omission has a deterministic meaning. Prefer conventional names (`cmd`, `path`, `query`, `cwd`, `message`) and small closed enums.
 - Never invent a field solely to splice ordinary intent into an existing prompt; attach concise guidance to the prompt field instead. If a field needs a paragraph, remove it, rename it, or rethink the boundary.
 
