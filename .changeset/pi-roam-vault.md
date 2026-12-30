@@ -2,10 +2,11 @@
 "@howaboua/pi-roam-vault": minor
 ---
 
-**First release.** Vault lets you browse, link and search the Roam documents you can read.
+**First release.** Vault lets you browse, link and search your Roam documents, canvases, widgets, images and audio.
 
-- Open Vault from Home or the Coding sidebar to see all your notes. In a project, chat or bot, the side pane focuses on nearby notes and links to other places.
-- Open individual documents under **Shared notes** without needing access to the chat or project they live in.
+- Open Vault from Home or the Coding sidebar to see your items together. In a project, chat or bot, the side pane focuses on nearby notes and links to other places.
+- Open items in their original viewer straight from the explorer or graph. Look under **Shared with me** for items shared without their chat or project.
+- Search by name, kind or place. Quick switcher also searches text on canvases. Link to an item with `[[its name]]`. Existing document names and aliases take priority.
 - Explore the graph by project, chat or bot. Linked groups draw closer together. Zoom in or point to a note to see more titles without crowding the overview.
 - Find notes by tag, open a daily note or use the quick switcher (`Ctrl/Cmd+K`).
 - Follow `[[wikilinks]]`, find broken links and turn a mention into a link. The sidebar updates as other notes link to yours. In narrow panes, your note gets the full reading area until you open the sidebar.
