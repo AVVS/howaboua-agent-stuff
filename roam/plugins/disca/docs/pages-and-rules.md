@@ -14,7 +14,9 @@ With **Dreams** on, each nap can add one dated Markdown document to this session
 
 To stop creating dreams, open **Name, time zone, naps and dreams**, turn off **Dreams** and save. Existing documents and old files stay where they are.
 
-## What stays private on disk
+## Discord storage
+
+For a new connection without a working folder, `<home>` is the session’s private storage on the Roam host. Connections made with a local working folder keep their state there. Reconnecting uses the original location.
 
 - `<home>/.disca/discord.sqlite` (bookmarks, handles, delivery receipts, queue)
 - `<home>/.disca/live-assets/` (cached Discord attachments and link index)

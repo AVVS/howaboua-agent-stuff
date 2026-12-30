@@ -20,7 +20,7 @@ You need Pi Roam 1.12 or later, a model that can use tools, and a Discord server
 pi-roam plugin install npm:@howaboua/pi-roam-disca
 ```
 
-**1. Give it a home.** Make a new project in Roam with an empty folder on the machine Roam runs on. Make the project private: anyone who can open the session can read its direct messages. Start a session there and pick the model it should live on.
+**1. Give it a home.** Start a private session in Roam and pick a model. You don’t need a working folder. Anyone who can open the session can read the bot’s direct messages.
 
 **2. Ask it.** Send this:
 
@@ -54,7 +54,7 @@ Now say its name in the channel. From here on it's awake whenever Roam runs, als
 
 **Threads.** The agent opens a thread when a side topic takes over, and answers in threads people open. Each has its own train of thought: it starts from the main conversation, then goes its own way, with the same notes and searchable history. After 20 quiet minutes it writes down what mattered, the main conversation gets a short note and the thread starts fresh next time. The note doesn’t wake it. Under **Threads** you can change the wait and the limit, or make threads plain rooms of the main conversation. **Threads and dreams run on** gives them a cheaper model or less reasoning.
 
-**Naps.** After an hour and three quarters without anybody talking, it writes a private journal and shows as napping. If two hours have passed when someone writes, it wakes in a fresh window and reads the journal first. While it naps it can save a dream as a Roam document. Anyone with access to the session can read the dream. The journal stays private. You can turn both off, or run a command of your own after each nap.
+**Naps.** After an hour and three quarters without anybody talking, it writes a private journal and shows as napping. If two hours have passed when someone writes, it wakes in a fresh window and reads the journal first. While it naps it can save a dream as a Roam document. Anyone with access to the session can read the dream. The journal stays private. You can turn both off. Running a shell command after a nap requires a working folder on the Roam machine.
 
 **In Roam.** You can talk to it in its session. What you say there and what it answers stay there. The settings page shows whether it's connected and has **Stop listening**, **Reconnect** and anything that waits for you.
 
@@ -81,7 +81,7 @@ The owner is the Discord user ID in the settings, checked by the plugin and not 
 - **It has the tools its session has.** That includes the shell and files if you gave it those. People in the channel can ask it to do things, and it decides. The rules it starts with help but they aren't a lock. Use a small trusted server, a folder with nothing precious in it and Roam's own permissions. A sandboxed machine is better.
 - Its Discord tools refuse to post the token, private paths, hidden files and anything outside its folder.
 - **Each reply is a model turn**, and so are each nap and dream. Start with a small model and low reasoning. It can raise its reasoning for one turn with `think_it_over` on models that allow that.
-- Files people post are kept in `.disca/` for 90 days, together with the record of what was sent. The folder ignores itself in Git.
+- Without a working folder, Roam keeps Discord delivery records and cached attachments in private session storage. If you started with a working folder, keep its `.disca/` directory in place. Disca needs it to resume the queue without repeating deliveries.
 
 ## Move an existing bot
 
@@ -114,4 +114,4 @@ Open **Settings → Agent tools → Disca** in the agent's session. **Now** says
 
 After an outage or a restart it reads what it missed and answers once per channel. Reactions from while it was away are lost.
 
-To take it off Discord, turn off **Connect to Discord**. Its files, notes and conversations stay. Removing the plugin leaves its folder as it is, including `.disca/`.
+To take it off Discord, turn off **Connect to Discord**. Its files, notes and conversations stay. Removing the plugin does not delete a working folder’s `.disca/` directory.
