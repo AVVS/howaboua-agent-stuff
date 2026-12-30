@@ -4,6 +4,7 @@
 
 **FEATURES**
 
+- Agents can inspect a Roam Image Thing directly with `view_media`, without exporting it to a file.
 - Plugins can import `PccShellChecks` and `PccToolPresentation` from `@howaboua/pi-roam-codex-conversion/contract` instead of recreating the registry tokens. Thanks @PurpleMyst.
 - With Agent Comms, successful messages sent from cells can count towards recent contacts when the recipient’s session ID is already visible in the cell or its output.
 - Another agent can send `/persistent <task>` to use Persistent for one turn, even in a reply. Your chat's Persistent setting stays as you left it.

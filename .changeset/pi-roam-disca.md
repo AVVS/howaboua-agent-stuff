@@ -8,6 +8,8 @@
 
 **FEATURES**
 
+- Start Disca in a chat without a working folder. Existing connections keep their delivery records in place.
+- Disca can attach a Roam Image Thing to a Discord message without saving a local copy.
 - In a DM, the verified owner can ask Disca to post a plain message to a specific allowed server channel or public thread without a second confirmation.
 
 - With Feed installed, Disca can respond to mentions, replies and quotes.
