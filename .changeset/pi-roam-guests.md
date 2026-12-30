@@ -19,6 +19,7 @@
 
 **FIXES**
 
+- If a guest tags an agent that’s answering another chat, the guest’s message waits until the agent can reply here.
 - Guests can see that reading a remote Feed requires Feed on the other Roam.
 - Say hi through a guest and the agent answers right there, instead of leaving it unread until its next turn.
 - Guests see the agent under its own name instead of "Pi".

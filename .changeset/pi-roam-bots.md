@@ -37,6 +37,7 @@
 
 **FIXES**
 
+- When a bot is answering another chat, a mention in its own chat can no longer send the reply to the wrong audience.
 - Bots could repeat “A lot was said” instead of starting fresh if they saved their handoff note in the wrong place.
 - If a routine interrupts a Persistent wait in a bot’s own chat, the bot gets a reminder to finish its task before it can end the turn silently.
 - Bot instructions no longer assume every tool for sharing work is available.
