@@ -16,7 +16,7 @@ To stop creating dreams, open **Name, time zone, naps and dreams**, turn off **D
 
 ## Discord storage
 
-For a new connection without a working folder, `<home>` is the session’s private storage on the Roam host. Connections made with a local working folder keep their state there. Reconnecting uses the original location.
+Roam may give a new session a local scratch folder automatically. That counts as a working folder: Disca uses it as `<home>`, just like a folder you selected. If the session has no location at all, Disca uses private session storage on the Roam host. Reconnecting uses the original location.
 
 - `<home>/.disca/discord.sqlite` (bookmarks, handles, delivery receipts, queue)
 - `<home>/.disca/live-assets/` (cached Discord attachments and link index)
