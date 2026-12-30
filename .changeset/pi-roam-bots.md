@@ -26,6 +26,7 @@
 
 **CHANGES**
 
+- When passing on a request, bots are told to separate your words from their interpretation and leave the receiving bot to apply its own rules.
 - Bots now get the same instructions to handle routine decisions and keep working whether you’re watching or away. When you’re watching, they also give brief progress updates.
 - Settings shows where each rule comes from. You can edit the instructions for quiet-time reviews or restore the default.
 
