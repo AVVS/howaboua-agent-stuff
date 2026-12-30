@@ -1,3 +1,4 @@
 - Comms and Reactions share one AnswerFoot replacement. Check each alone and both together after changing the answer action.
 - Until Roam provides MessageFoot, EmojiReply portals a single emoji to the preceding person’s row. Skip only empty entries and a run keyed to that row. Leave the answer visible if the target is missing.
 - Recheck passive delivery on a Durable upgrade. In 1.12 an idle input entry precedes its submission ID. A queued submission precedes its input entry. Only the idle path may consume pending selections.
+- Personal definitions belong to the signed-in person. Only the selected snapshot crosses into the worker. Check immediate icon and label against the active chat at click time. Keep reading older selection IDs and preserve per-catalogue layouts when opting in.

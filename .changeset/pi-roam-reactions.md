@@ -4,7 +4,7 @@
 
 **FEATURES**
 
-- In **Preferences → Reactions**, reorder or hide reactions and choose your own keyboard shortcuts. Your choices follow you across chats with the same reactions.
+- In **Preferences → Reactions**, create a personal list or copy a chat’s picker. Your reactions and shortcuts follow you across projects. Immediate reactions still require a matching action in the chat.
 
 **CHANGES**
 
