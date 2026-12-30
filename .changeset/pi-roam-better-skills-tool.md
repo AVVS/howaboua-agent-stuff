@@ -8,13 +8,13 @@
 
 **FEATURES**
 
-- Create, categorise and edit skills in **Your preferences → Better Skills**. Choose one chat, a project or **Global**.
+- Create, categorise and edit skills in **Your preferences → Better Skills**. Choose one chat, a project or **Global**. Add references for the agent to read on demand.
+
 - Agents can read several skills together, including documents and files with the same name: `read roam:pocket-notes file:pocket-notes`.
 - Better Skills lists skills offered by connected MCP servers (while keeping MCP’s approval prompt on load) and exposes passive `status` inspection.
 
 **CHANGES**
 
-- Reading a skill automatically includes its accessible references. Agents can still read a single reference on its own.
 - Checking for new skills each turn takes fewer calls to the conversation’s machine.
 - Moved the folder layout and migration guide out of Settings into Roam’s built-in docs.
 
