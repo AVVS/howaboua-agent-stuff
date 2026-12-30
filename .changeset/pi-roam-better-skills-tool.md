@@ -17,6 +17,7 @@
 
 - Skills made for Claude Code, Codex, Gemini, Cursor and OpenCode count too, in projects and in your home folder. `~/.agents/skills` is no longer left out.
 - Roam’s own **Skills** settings now decide whether skills from projects and your home folder count, custom folders included.
+- The **Skills on demand** switch is gone. To stop using Better Skills, turn it off in Plugins, or choose **Disable here** for one place.
 - Folders you set yourself keep working. New installations have no folder settings.
 
 **FIXES**
