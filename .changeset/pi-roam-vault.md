@@ -11,4 +11,4 @@
 - Find notes by tag, open a daily note or use the quick switcher (`Ctrl/Cmd+K`).
 - Follow `[[wikilinks]]`, find broken links and turn a mention into a link. The sidebar updates as other notes link to yours. In narrow panes, your note gets the full reading area until you open the sidebar.
 - Edit and comment in Roam’s document view. Vault hides YAML frontmatter while you read. Open Properties to edit it in place.
-- Agents can search the graph, check links and find unlinked mentions within their access.
+- Agents can see topic counts and reuse existing topics, tags and links when writing notes. They can search the graph, check links and find unlinked mentions within their access.
