@@ -274,6 +274,27 @@ sharedSources.set(
 	new Map([["shared/codex-audio", ""]]),
 );
 
+// Their settings fold into one row. UI Tweaks gives it its name.
+for (const name of [
+	"bots",
+	"codex-provider",
+	"guardian",
+	"live-voice",
+	"mcp",
+	"reactions",
+	"suggestions",
+	"ui-tweaks",
+]) {
+	const plugin = "roam/plugins/" + name;
+	sharedSources.set(
+		plugin,
+		new Map([
+			...(sharedSources.get(plugin) ?? []),
+			["shared/roam-settings-group", "roam-settings-group"],
+		]),
+	);
+}
+
 export function sharedTarget(dir) {
 	// Live Voice's src/shared contains authored Pi adapters, never staging output.
 	if (dir === "pi/extensions/live-voice") return "src/voice-core";

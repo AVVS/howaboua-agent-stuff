@@ -10,4 +10,5 @@
 - Copy or quote whole replies, your own messages and code blocks. Right-click a link to copy its address or text, or open it in a new tab.
 - Change models and adjust transcript detail right in the menu.
 - Right-click the chat background for session and pane actions. Where there are no actions, no menu opens. Shift + right-click still opens the browser menu.
+- Settings for Live Voice, Reactions, Guardian, Suggestions, MCP, Bots and Codex fold into one **Howaboua** row, in Settings and in the sidebar.
 - The Back arrow returns you to the chat or page you came from, even after a reload.
