@@ -49,6 +49,7 @@
 		"@howaboua/pi-roam-guests": "0.1.0",
 		"@howaboua/pi-roam-live-voice": "0.2.0",
 		"@howaboua/pi-roam-mcp": "0.2.0",
+		"@howaboua/pi-roam-profile": null,
 		"@howaboua/pi-roam-reactions": "0.1.0",
 		"@howaboua/pi-roam-routines": "0.1.0",
 		"@howaboua/pi-roam-subdir-agents": "0.1.0",
