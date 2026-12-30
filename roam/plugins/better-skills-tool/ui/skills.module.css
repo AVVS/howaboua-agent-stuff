@@ -42,6 +42,33 @@
 	flex: 0 1 auto;
 	color: var(--semantic-color-text-secondary);
 }
+.fold {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	border: 0;
+	padding: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+.fold:disabled {
+	cursor: default;
+}
+.fold > svg {
+	flex: none;
+}
+.fold[aria-expanded="true"] > svg {
+	rotate: 90deg;
+}
+.count {
+	font-weight: normal;
+}
+.rows[hidden] {
+	display: none;
+}
 .group {
 	border-radius: var(--semantic-dimension-radius-medium);
 	outline: 2px solid transparent;

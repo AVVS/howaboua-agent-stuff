@@ -8,6 +8,7 @@ import {
 import {
 	CheckIcon,
 	DownloadIcon,
+	ChevronRightIcon,
 	ErrorLine,
 	RefreshIcon,
 	useAction,
@@ -100,6 +101,8 @@ function DiskGroup({
 }) {
 	const { t } = useMessages(messages);
 	const heading = useId();
+	const rows = useId();
+	const [unfolded, setUnfolded] = useState<boolean>();
 	const action = useAction();
 	const hold = useHeld(DiskSkills, at, READ);
 	// Somebody who may not use the machine has no disk skills to see.
@@ -112,11 +115,26 @@ function DiskGroup({
 	);
 	const problems = search ? [] : broken;
 	if (state === "ready" && !skills.length && !problems.length) return null;
+	// A search shows what it found, and a broken skill wants to be seen.
+	const open = !!search || (unfolded ?? broken.length > 0);
 	return (
 		<section aria-labelledby={heading} className={styles["group"]}>
 			<div className={styles["groupHead"]}>
 				<Heading id={heading} className={styles["groupTitle"]} level={3}>
-					{title}
+					<button
+						type="button"
+						className={styles["fold"]}
+						aria-expanded={open}
+						aria-controls={rows}
+						disabled={!!search}
+						onClick={() => setUnfolded(!open)}
+					>
+						<ChevronRightIcon />
+						{title}
+						{state === "ready" ? (
+							<span className={styles["count"]}>{skills.length}</span>
+						) : null}
+					</button>
 				</Heading>
 				<IconButton
 					hierarchy="tertiary"
@@ -133,7 +151,7 @@ function DiskGroup({
 			{state === "looking" ? (
 				<Text className={styles["muted"]}>{t("looking")}</Text>
 			) : null}
-			<ul className={styles["rows"]}>
+			<ul className={styles["rows"]} id={rows} hidden={!open}>
 				{problems.map(({ path, problem }) => (
 					<li className={styles["row"]} key={path + problem}>
 						<div className={styles["skill"]}>
