@@ -2,12 +2,11 @@
 
 Replaces eager full-catalog skill prompts with an on-demand `skills` tool (`howaboua__skills__settings__skills`) so prompt prefixes stay small and cache-friendly, while surfacing newly added filesystem skills chronologically.
 
-## Native `pi.prompt` Alignment
+## File sources
 
-When Roam's built-in `Skills` (`pi.prompt.skills`) Thing is held in a session, its switches act as an upper-bound gate:
+Roam’s **Home folder skills** and **Project skills** switches take precedence over custom directories. Without readable Roam Skills settings, file discovery and project skill documents are off. Global and chat documents still follow their own access rules.
 
-- **Project skills**: effective project discovery is `includeProjectSkills && native.project`. Untrusted workspaces that turn off native project skills automatically block repo-level discovery.
-- **User skills**: when `native.user` is off and `globalRoot` is empty, default user directories (`~/.config/pi/skills`, `~/.pi/agent/skills`, `~/.agents/skills`) are skipped.
+Fresh settings use Roam’s standard directories. Existing installations keep saved exclusions and legacy fallbacks until reset. **Reset to Roam defaults** clears custom sources and exclusions, stops searching `~/.pi/agent/skills` and follows Roam’s ancestor search outside Git.
 
 ## Agent Tools
 
@@ -16,7 +15,9 @@ When Roam's built-in `Skills` (`pi.prompt.skills`) Thing is held in a session, i
 
 ## Skills in Roam
 
-Name a Markdown document `Skill: Pocket Notes` in a chat, its project or **This Pi**. Give the agent read access. No working folder is needed. The **Project skills** switch applies to project documents too.
+Use **Your preferences → Better Skills** to create and categorise skills. For example, `list writing` lists skills in the writing category.
+
+To create one directly, name a Markdown document `Skill: Pocket Notes` in a chat, its project or **This Pi**. Give the agent read access. No working folder is needed. The **Project skills** switch applies to project documents too.
 
 `list roam` shows accessible skills and where they live. `read roam:pocket-notes` prefers the chat, then the project, then This Pi. To select a different copy, use the selector ending in `@id` from the list.
 
