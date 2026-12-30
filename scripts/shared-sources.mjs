@@ -51,6 +51,7 @@ const recordingPlugins = new Set([
 ]);
 
 const mediaPlugins = new Set([
+	"codex-audiogen",
 	"browser",
 	"codex-conversion",
 	"google-interactions-provider-beta",
@@ -313,11 +314,7 @@ const bridgeOnlyWorkspaces = new Set([
 	"roam/plugins/routines",
 ]);
 
-const imageReaderOnlyWorkspaces = new Set([
-	"roam/plugins/browser",
-	"roam/plugins/bots",
-	"roam/plugins/codex-conversion",
-	"roam/plugins/google-interactions-provider-beta",
+const audioReaderWorkspaces = new Set([
 	"roam/plugins/disca",
 	"roam/plugins/feed",
 ]);
@@ -367,11 +364,16 @@ export function stageSharedPath(workspace, path, source = "") {
 	) {
 		return path === "bridge.ts";
 	}
-	if (
-		source === "shared/roam-media" &&
-		imageReaderOnlyWorkspaces.has(workspace)
-	) {
-		return path === "images.ts";
+	if (source === "shared/roam-media") {
+		if (workspace === "roam/plugins/codex-audiogen")
+			return path === "audio-kind.ts";
+		if (path === "audio-kind.ts" || path === "audio.ts")
+			return audioReaderWorkspaces.has(workspace);
+		if (path === "image-viewer.tsx")
+			return (
+				workspace === "roam/plugins/grok-tools" ||
+				workspace === "roam/plugins/codex-imagegen"
+			);
 	}
 	// ChatGPT Sites stages guides to native `docs/` and bundled `shared/docs.json` in sync-shared.mjs.
 	if (
