@@ -326,10 +326,14 @@ export class DiscordOutput {
 		if (request.title)
 			request.title = await resolveMessageMentions(request.title, mention);
 		request.files = await Promise.all(
-			request.files.map(async (file) => ({
-				...file,
-				path: await this.resolveAttachment(file.path),
-			})),
+			request.files.map(async (file) =>
+				"path" in file
+					? {
+							...file,
+							path: await this.resolveAttachment(file.path),
+						}
+					: file,
+			),
 		);
 		checkOrigin?.();
 		return await this.receipts.deliver(

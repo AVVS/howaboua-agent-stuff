@@ -50,7 +50,13 @@ const recordingPlugins = new Set([
 	"live-voice",
 ]);
 
-const mediaPlugins = new Set(["browser", "codex-imagegen", "grok-tools"]);
+const mediaPlugins = new Set([
+	"browser",
+	"codex-conversion",
+	"google-interactions-provider-beta",
+	"codex-imagegen",
+	"grok-tools",
+]);
 
 export const sharedSources = new Map();
 for (const name of paired) {
@@ -185,6 +191,7 @@ sharedSources.set(
 sharedSources.set(
 	"roam/plugins/disca",
 	new Map([
+		["shared/roam-media", "roam-media"],
 		["shared/agent-comms-core", "agent-comms-core"],
 		["shared/roam-voice", "roam-voice"],
 		["shared/roam-feed-actors", "roam-feed-actors"],
@@ -196,6 +203,7 @@ sharedSources.set(
 sharedSources.set(
 	"roam/plugins/feed",
 	new Map([
+		["shared/roam-media", "roam-media"],
 		["shared/roam-feed-actors", "roam-feed-actors"],
 		["shared/roam-cards", "roam-cards"],
 		["shared/roam-voice", "roam-voice"],
@@ -308,6 +316,10 @@ const bridgeOnlyWorkspaces = new Set([
 const imageReaderOnlyWorkspaces = new Set([
 	"roam/plugins/browser",
 	"roam/plugins/bots",
+	"roam/plugins/codex-conversion",
+	"roam/plugins/google-interactions-provider-beta",
+	"roam/plugins/disca",
+	"roam/plugins/feed",
 ]);
 
 const residentFilesByWorkspace = new Map([
