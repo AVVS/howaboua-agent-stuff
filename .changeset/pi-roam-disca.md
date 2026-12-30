@@ -27,7 +27,7 @@
 - Disca settings show the bot, queue and recovery controls first. Expand a section to change rooms, routines, rules, limits or the Discord connection.
 
 - Discord replies now show which message each person answered without repeating the same parent in a batch.
-- Disca no longer lists dream files when a Discord message wakes it.
+- When Disca wakes, it gets the title and document link for each new dream once. It can read the dream and bring it up when it fits the conversation.
 
 **FIXES**
 
