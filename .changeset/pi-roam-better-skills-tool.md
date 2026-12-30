@@ -4,7 +4,7 @@
 
 **FEATURES**
 
-- Name a document in this chat `Skill: Pocket Notes` and give the agent read access. It can read several skills together, including documents and files with the same name: `read roam:pocket-notes file:pocket-notes`.
+- Name a document `Skill: Pocket Notes` in a chat, a project or **This Pi** and give the agent read access. Add supporting documents beside it for the agent to read on demand. It can read several skills together, including documents and files with the same name: `read roam:pocket-notes file:pocket-notes`.
 - Better Skills now honours Pi Roam’s native **Skills** (`user` and `project`) switches, lists skills offered by connected MCP servers (while keeping MCP’s approval prompt on load) and exposes passive `status` inspection.
 
 **CHANGES**
