@@ -20,6 +20,8 @@ You need Pi Roam 1.12 or later, a model that can use tools, and a Discord server
 pi-roam plugin install npm:@howaboua/pi-roam-disca
 ```
 
+**Upgrading an existing bot?** Keep its original working folder selected for the first connection after the update. Older versions didn’t record which folder held the bot’s delivery history.
+
 **1. Give it a home.** Start a private session in Roam and pick a model. You don’t need a working folder. Anyone who can open the session can read the bot’s direct messages.
 
 **2. Ask it.** Send this:
