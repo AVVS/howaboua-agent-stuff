@@ -2,6 +2,7 @@ import {
 	type BindHubWorkerResult,
 	BOARD_ACTIONS,
 	type BoardAction,
+	BOARD_ID_PATTERN,
 	type BoardSettings,
 	type BoardSummary,
 	type ClaimHubWorkerInboxResult,
@@ -175,11 +176,17 @@ export class RemoteCommsClient implements McpCommsTarget {
 
 	private async requestJson<T>(
 		path: string,
-		init: { method?: string; body?: unknown; signal?: AbortSignal } = {},
+		init: {
+			method?: string;
+			body?: unknown;
+			signal?: AbortSignal;
+			hubIdOverride?: string;
+		} = {},
 	): Promise<T> {
 		const headers: Record<string, string> = {};
-		if (this.hubId && path.startsWith("/api/"))
-			headers["X-Comms-Hub-Id"] = this.hubId;
+		const effectiveHubId = init.hubIdOverride ?? this.hubId;
+		if (effectiveHubId && path.startsWith("/api/"))
+			headers["X-Comms-Hub-Id"] = effectiveHubId;
 		if (this.token) headers["Authorization"] = `Bearer ${this.token}`;
 		if (init.body !== undefined) headers["Content-Type"] = "application/json";
 		const response = await fetch(`${this.url}${path}`, {
@@ -585,10 +592,38 @@ export class RemoteCommsClient implements McpCommsTarget {
 			task_token: string;
 			status: "done" | "blocked";
 			summary: string;
+			hub_id?: string;
 		},
 		signal?: AbortSignal,
 	) {
-		return this.completeWorkerTask(payload, signal);
+		const requestedHubId = payload.hub_id?.trim() || undefined;
+		if (requestedHubId) {
+			if (!BOARD_ID_PATTERN.test(requestedHubId))
+				throw new Error("Invalid hub_id");
+			if (this.hubId && requestedHubId !== this.hubId) {
+				throw new Error(
+					`Task completion hub_id ${requestedHubId} does not match pinned Hub ${this.hubId}.`,
+				);
+			}
+		}
+		const wirePayload = {
+			task_id: payload.task_id,
+			task_token: payload.task_token,
+			status: payload.status,
+			summary: payload.summary,
+		};
+		if (requestedHubId && !this.hubId) {
+			return this.requestJson<CompleteHubWorkerTaskResult>(
+				"/api/hub/tasks/complete",
+				{
+					method: "POST",
+					body: wirePayload,
+					hubIdOverride: requestedHubId,
+					signal: signal ?? AbortSignal.timeout(10_000),
+				},
+			);
+		}
+		return this.completeWorkerTask(wirePayload, signal);
 	}
 
 	getWorkerTask(

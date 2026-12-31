@@ -4,6 +4,7 @@ import { createInterface } from "node:readline";
 import {
 	BoardStore,
 	boardSessionDelivery,
+	boardSessionRef,
 	type ClaimHubWorkerInboxResult,
 	type HubInboxItem,
 	type HubWorkerHarness,
@@ -17,6 +18,12 @@ import {
 	type StopPeekHubWorkerResult,
 	truncateHubReply,
 } from "@howaboua/agent-comms-core";
+import {
+	AgyBindingsError,
+	type AgyBindingMutation,
+	readAgyConversationBinding,
+	recordAgyBindings,
+} from "./agy-bindings.ts";
 import { RemoteCommsClient } from "./http-client.ts";
 
 export type HookHost = "claude" | "codex" | "antigravity";
@@ -117,6 +124,7 @@ interface HookAction {
 	hookEventName?: string;
 	sessionId: string;
 	rawSessionId: string;
+	rootSessionId?: string;
 	isSubagent?: boolean;
 	deregister?: boolean;
 	bindWorkerId?: string;
@@ -361,6 +369,7 @@ function parseAntigravityHook(event: unknown): HookAction | undefined {
 		...(hookEventName ? { hookEventName } : {}),
 		sessionId: conversationId,
 		rawSessionId: conversationId,
+		...(rootConversationId ? { rootSessionId: rootConversationId } : {}),
 		...(isSubagent ? { isSubagent: true } : {}),
 		...(bindCreds ? { bindWorkerId: bindCreds.workerId } : {}),
 		...(bindCreds?.bindToken ? { bindToken: bindCreds.bindToken } : {}),
@@ -489,43 +498,51 @@ interface HookBackend {
 	archivePath?: string;
 	hubId?: string;
 	boardId?: string;
+	boundConversation?: boolean;
+	cachedSessionRef?: string;
+	missingHubId?: string;
 }
 
 async function resolveHookBackend(
 	action: HookAction,
 ): Promise<HookBackend | undefined> {
-	if (action.hubId) {
+	const agyBindingKey =
+		action.harness === "agy"
+			? action.isSubagent && action.rootSessionId
+				? action.rootSessionId
+				: action.rawSessionId
+			: undefined;
+	const existingBinding = agyBindingKey
+		? readAgyConversationBinding(agyBindingKey)
+		: undefined;
+	if (
+		existingBinding &&
+		action.hubId &&
+		existingBinding.hubId !== action.hubId
+	) {
+		throw new Error(
+			`AGY conversation is already bound to hub ${existingBinding.hubId}; refusing rebind to ${action.hubId}.`,
+		);
+	}
+	const targetHubId = action.hubId ?? existingBinding?.hubId;
+	const targetBoardId = action.boardId ?? existingBinding?.boardId;
+	if (targetHubId) {
 		// Target-local lookup by hubId never falls back to default client.json, URL, or archive.
 		const connection =
-			resolveCommsClientConnection({ hubId: action.hubId }) ??
-			(await resolveCommsClientConnectionByHubIdWithBackfill(action.hubId, {
+			resolveCommsClientConnection({ hubId: targetHubId }) ??
+			(await resolveCommsClientConnectionByHubIdWithBackfill(targetHubId, {
 				timeoutMs: 2_500,
 			}));
-		if (!connection) return undefined;
-		// AGY loses <herdr_coordination hub_id> after the first PreInvocation; fail closed
-		// before binding/proof unless stock subsequent hooks resolve the same trusted Hub.
-		if (
-			action.harness === "agy" &&
-			action.hookEventName === "PreInvocation" &&
-			action.bindWorkerId !== undefined
-		) {
-			const defaultConnection = resolveCommsClientConnection();
-			if (
-				!defaultConnection ||
-				defaultConnection.url !== connection.url ||
-				(defaultConnection.hubId !== undefined &&
-					defaultConnection.hubId !== action.hubId)
-			) {
-				throw new Error(
-					`Stock subsequent AGY hooks must resolve trusted hub ${action.hubId} (default route mismatch or missing).`,
-				);
-			}
-		}
+		if (!connection) return { missingHubId: targetHubId };
 		return {
 			remote: new RemoteCommsClient(connection),
-			hubId: action.hubId,
-			...((action.boardId ?? connection.boardId)
-				? { boardId: action.boardId ?? connection.boardId }
+			hubId: targetHubId,
+			...((targetBoardId ?? connection.boardId)
+				? { boardId: targetBoardId ?? connection.boardId }
+				: {}),
+			...(existingBinding ? { boundConversation: true } : {}),
+			...(!action.isSubagent && existingBinding?.sessionRef
+				? { cachedSessionRef: existingBinding.sessionRef }
 				: {}),
 		};
 	}
@@ -562,12 +579,18 @@ function withLocalStore<T>(
 	}
 }
 
+interface BindHookResult {
+	bound: boolean;
+	boardId?: string;
+	sessionRef?: string;
+}
+
 async function bindHubWorkerIfApplicable(
 	backend: HookBackend,
 	action: HookAction,
 	signal: AbortSignal,
-): Promise<string | undefined> {
-	if (action.isSubagent) return undefined;
+): Promise<BindHookResult> {
+	if (action.isSubagent) return { bound: false };
 	// Never trust env worker ID for AGY: shared `agy server` daemons inherit one env across all TUIs.
 	const workerId =
 		action.harness === "agy" ? action.bindWorkerId : workerIdFromEnv();
@@ -582,25 +605,44 @@ async function bindHubWorkerIfApplicable(
 	if (backend.remote) {
 		try {
 			const res = await backend.remote.bindWorker(payload, signal);
-			return res.worker?.board_id;
+			return {
+				bound: res.found && Boolean(res.worker),
+				...(res.worker?.board_id ? { boardId: res.worker.board_id } : {}),
+				...(res.worker?.board_session_ref
+					? { sessionRef: res.worker.board_session_ref }
+					: {}),
+			};
 		} catch {
-			return undefined;
+			return { bound: false };
 		}
 	}
 	if (!backend.archivePath || !existsSync(backend.archivePath))
-		return undefined;
+		return { bound: false };
 	try {
 		const probe = withLocalStore(backend.archivePath, false, (store) =>
 			store.peekHubWorkerBind(payload),
 		);
-		if (!probe.found) return undefined;
-		if (!probe.needsWrite) return probe.worker?.board_id;
+		if (!probe.found) return { bound: false };
+		if (!probe.needsWrite)
+			return {
+				bound: Boolean(probe.worker),
+				...(probe.worker?.board_id ? { boardId: probe.worker.board_id } : {}),
+				...(probe.worker?.board_session_ref
+					? { sessionRef: probe.worker.board_session_ref }
+					: {}),
+			};
 		const res = withLocalStore(backend.archivePath, true, (store) =>
 			store.bindHubWorker(payload),
 		);
-		return res.worker?.board_id;
+		return {
+			bound: res.found && Boolean(res.worker),
+			...(res.worker?.board_id ? { boardId: res.worker.board_id } : {}),
+			...(res.worker?.board_session_ref
+				? { sessionRef: res.worker.board_session_ref }
+				: {}),
+		};
 	} catch {
-		return undefined;
+		return { bound: false };
 	}
 }
 
@@ -798,9 +840,15 @@ function escapeXmlText(value: string): string {
 		.replaceAll(">", "&gt;");
 }
 
-const RESERVED_INBOX_ATTRS = new Set(["kind", "seq", "task_id", "task_token"]);
+const RESERVED_INBOX_ATTRS = new Set([
+	"kind",
+	"seq",
+	"task_id",
+	"task_token",
+	"hub_id",
+]);
 
-function formatInboxItem(item: HubInboxItem): string {
+function formatInboxItem(item: HubInboxItem, hubId?: string): string {
 	const attrs: string[] = [
 		`kind="${escapeXmlAttr(item.kind)}"`,
 		`seq="${item.seq}"`,
@@ -812,12 +860,15 @@ function formatInboxItem(item: HubInboxItem): string {
 	if (item.task_id) attrs.push(`task_id="${escapeXmlAttr(item.task_id)}"`);
 	if (item.task_token)
 		attrs.push(`task_token="${escapeXmlAttr(item.task_token)}"`);
+	if (item.kind === "task" && hubId)
+		attrs.push(`hub_id="${escapeXmlAttr(hubId)}"`);
 	return `<agent_comms_update ${attrs.join(" ")}>\n${escapeXmlText(item.body)}\n</agent_comms_update>`;
 }
 
 function formatHookContext(
 	delivery: DeliveryPage | undefined,
 	claimed: ClaimHubWorkerInboxResult | undefined,
+	hubId?: string,
 ): string | undefined {
 	const sections: string[] = [];
 	if (delivery) {
@@ -830,7 +881,7 @@ function formatHookContext(
 		} = delivery;
 		if (announcement_pending)
 			sections.push(
-				`Comms session: "${sessionRef}". Pass {"session":"${sessionRef}"} on first board or notes call.`,
+				`Comms session: "${sessionRef}". Pass {"session":"${sessionRef}"} on board and notes calls.`,
 			);
 		if (recent_notes?.length)
 			sections.push(`Saved notes: ${recent_notes.join(", ")}`);
@@ -842,7 +893,8 @@ function formatHookContext(
 		}
 	}
 	if (claimed?.found && claimed.items.length > 0) {
-		for (const item of claimed.items) sections.push(formatInboxItem(item));
+		for (const item of claimed.items)
+			sections.push(formatInboxItem(item, hubId));
 		if (claimed.has_more)
 			sections.push("Additional worker updates are queued in Agent Comms.");
 	}
@@ -874,11 +926,13 @@ export async function runCommsHook(host: HookHost): Promise<void> {
 		return;
 	}
 
+	const hookDeadline = Date.now() + 4_500;
 	try {
 		const backend = await resolveHookBackend(action);
-		if (!backend) {
-			if (action.hubId) {
-				const message = `Agent Comms: no target-local route configured for hub ${action.hubId}.`;
+		if (!backend || backend.missingHubId) {
+			const missingHubId = backend?.missingHubId ?? action.hubId;
+			if (missingHubId) {
+				const message = `Agent Comms: no target-local route configured for hub ${missingHubId}.`;
 				if (host === "antigravity") {
 					console.error(message);
 					console.log(JSON.stringify({}));
@@ -890,7 +944,18 @@ export async function runCommsHook(host: HookHost): Promise<void> {
 			if (host === "antigravity") console.log(JSON.stringify({}));
 			return;
 		}
-		const hookSignal = AbortSignal.timeout(4_000);
+		const hookSignal = AbortSignal.timeout(
+			Math.max(500, Math.min(4_000, hookDeadline - Date.now())),
+		);
+		const matchesDefaultHub = (hubId: string | undefined): boolean => {
+			if (!hubId) return false;
+			const def = resolveCommsClientConnection();
+			if (!def) return false;
+			return (
+				def.hubId === hubId ||
+				(backend.remote !== undefined && def.url === backend.remote.url)
+			);
+		};
 		if (action.hookEventName === "Stop") {
 			const peek = await stopPeekHubWorker(backend, action, hookSignal);
 			if (host === "antigravity" && peek?.found && peek.should_continue) {
@@ -906,24 +971,70 @@ export async function runCommsHook(host: HookHost): Promise<void> {
 			return;
 		}
 
-		let workerBoardId: string | undefined;
+		let bindResult: BindHookResult = { bound: false };
 		if (
 			action.hookEventName === "SessionStart" ||
 			(action.harness === "agy" &&
 				action.hookEventName === "PreInvocation" &&
 				action.bindWorkerId !== undefined)
 		) {
-			workerBoardId = await bindHubWorkerIfApplicable(
-				backend,
-				action,
-				hookSignal,
-			);
+			bindResult = await bindHubWorkerIfApplicable(backend, action, hookSignal);
+			if (
+				action.harness === "agy" &&
+				!action.isSubagent &&
+				action.bindWorkerId !== undefined &&
+				action.hubId &&
+				!bindResult.bound
+			) {
+				throw new Error(
+					`AGY worker bind failed on hub ${backend.hubId ?? action.hubId}.`,
+				);
+			}
+			if (
+				action.boardId &&
+				bindResult.bound &&
+				bindResult.boardId !== action.boardId
+			) {
+				throw new Error("Agent Comms worker board mismatch");
+			}
+			if (
+				action.harness === "agy" &&
+				!action.isSubagent &&
+				backend.hubId &&
+				bindResult.bound
+			) {
+				const effectiveBindBoard =
+					bindResult.boardId ?? action.boardId ?? backend.boardId;
+				// Commit conversation ownership before claiming inbox items so a racing
+				// cross-hub rebind fails closed prior to consuming any one-time tokens.
+				try {
+					recordAgyBindings({
+						conversation: {
+							id: action.rawSessionId,
+							hubId: backend.hubId,
+							...(effectiveBindBoard ? { boardId: effectiveBindBoard } : {}),
+							...(bindResult.sessionRef
+								? { sessionRef: bindResult.sessionRef }
+								: {}),
+						},
+					});
+				} catch (error) {
+					const defaultMatchesReadOnly =
+						error instanceof AgyBindingsError &&
+						error.kind === "readonly" &&
+						matchesDefaultHub(backend.hubId);
+					if (!defaultMatchesReadOnly) throw error;
+					console.error(
+						`Agent Comms: failed to persist AGY route cache: ${error.message}`,
+					);
+				}
+			}
 		}
 
 		const claimed = action.deregister
 			? undefined
 			: await claimHubWorkerInbox(backend, action, hookSignal);
-		const boundWorkerBoardId = workerBoardId ?? claimed?.board_id;
+		const boundWorkerBoardId = bindResult.boardId ?? claimed?.board_id;
 		if (
 			action.boardId &&
 			boundWorkerBoardId &&
@@ -932,6 +1043,52 @@ export async function runCommsHook(host: HookHost): Promise<void> {
 			throw new Error("Agent Comms worker board mismatch");
 		}
 		const boardId = boundWorkerBoardId ?? action.boardId ?? backend.boardId;
+
+		let prePersistedSessionRef: string | undefined =
+			!action.isSubagent && bindResult.bound && bindResult.sessionRef
+				? bindResult.sessionRef
+				: backend.cachedSessionRef;
+		// Persist deterministic subagent session route BEFORE callSessionDelivery claims
+		// the one-time announcement so the child never loses its announcement on cache failure.
+		if (
+			action.harness === "agy" &&
+			action.isSubagent &&
+			!action.deregister &&
+			backend.hubId &&
+			backend.boundConversation &&
+			boardId
+		) {
+			const predictedRef = boardSessionRef(
+				boardId,
+				action.host,
+				action.sessionId,
+			);
+			const preRemainingMs = hookDeadline - Date.now();
+			if (preRemainingMs >= 150) {
+				try {
+					recordAgyBindings(
+						{
+							session: {
+								ref: predictedRef,
+								hubId: backend.hubId,
+								boardId,
+							},
+						},
+						{ busyTimeoutMs: Math.min(500, preRemainingMs - 50) },
+					);
+					prePersistedSessionRef = predictedRef;
+				} catch (error) {
+					if (!matchesDefaultHub(backend.hubId)) throw error;
+					console.error(
+						`Agent Comms: failed to persist AGY subagent route cache: ${error instanceof Error ? error.message : String(error)}`,
+					);
+				}
+			} else if (!matchesDefaultHub(backend.hubId)) {
+				throw new Error(
+					"Skipped AGY subagent session claim due to hook time budget.",
+				);
+			}
+		}
 
 		let delivery: DeliveryPage | undefined;
 		if (boardId || backend.remote) {
@@ -956,12 +1113,88 @@ export async function runCommsHook(host: HookHost): Promise<void> {
 			}
 		}
 
+		// Coalesce post-claim AGY cache updates into one best-effort bounded transaction
+		// so a cache write/lock failure never drops already-claimed inbox items or task_tokens.
+		if (
+			action.harness === "agy" &&
+			backend.hubId &&
+			(bindResult.bound || backend.boundConversation)
+		) {
+			const postMutation: AgyBindingMutation = {};
+			if (action.isSubagent) {
+				if (
+					delivery?.session_ref &&
+					delivery.session_ref !== prePersistedSessionRef
+				) {
+					postMutation.session = {
+						ref: delivery.session_ref,
+						hubId: backend.hubId,
+						...(boardId ? { boardId } : {}),
+					};
+				}
+			} else {
+				const sessionRef = delivery?.session_ref ?? claimed?.board_session_ref;
+				if (sessionRef) {
+					postMutation.conversation = {
+						id: action.rawSessionId,
+						hubId: backend.hubId,
+						...(boardId ? { boardId } : {}),
+						sessionRef,
+					};
+				}
+				const claimedTasks = (claimed?.found ? claimed.items : [])
+					.filter((item): item is HubInboxItem & { task_id: string } =>
+						Boolean(item.task_id),
+					)
+					.map((item) => ({ id: item.task_id, hubId: backend.hubId! }));
+				if (claimedTasks.length > 0) postMutation.tasks = claimedTasks;
+			}
+			const hasPostMutation = Boolean(
+				postMutation.conversation ||
+				postMutation.session ||
+				postMutation.tasks?.length,
+			);
+			let persisted = !hasPostMutation;
+			if (hasPostMutation) {
+				const remainingMs = hookDeadline - Date.now();
+				if (remainingMs >= 100) {
+					try {
+						recordAgyBindings(postMutation, {
+							busyTimeoutMs: Math.min(500, remainingMs - 50),
+						});
+						persisted = true;
+					} catch (error) {
+						console.error(
+							`Agent Comms: failed to persist AGY route cache: ${error instanceof Error ? error.message : String(error)}`,
+						);
+					}
+				} else {
+					console.error(
+						"Agent Comms: skipped AGY route cache persistence due to hook time budget.",
+					);
+				}
+			}
+			// Never announce an uncached session on a non-default Hub, since MCP
+			// would otherwise route its calls (especially notes) to the default Hub.
+			const sessionAlreadyCached =
+				delivery?.session_ref !== undefined &&
+				delivery.session_ref === prePersistedSessionRef;
+			if (
+				!persisted &&
+				delivery?.session_ref &&
+				!sessionAlreadyCached &&
+				!matchesDefaultHub(backend.hubId)
+			) {
+				delivery = undefined;
+			}
+		}
+
 		if (action.deregister) {
 			if (host === "antigravity") console.log(JSON.stringify({}));
 			return;
 		}
 
-		const context = formatHookContext(delivery, claimed);
+		const context = formatHookContext(delivery, claimed, backend.hubId);
 		if (!context) {
 			if (host === "antigravity") console.log(JSON.stringify({}));
 			return;

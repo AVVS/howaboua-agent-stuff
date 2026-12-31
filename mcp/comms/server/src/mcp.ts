@@ -42,6 +42,7 @@ const VERSION: string = (() => {
 export interface McpCommsTarget {
 	actions: readonly BoardAction[];
 	pinnedSession?: boolean;
+	canRememberSession?(sessionRef: string): boolean;
 	call(
 		request: unknown,
 		invocationId?: unknown,
@@ -61,6 +62,7 @@ export interface McpCommsTarget {
 			task_token: string;
 			status: "done" | "blocked";
 			summary: string;
+			hub_id?: string;
 		},
 		signal?: AbortSignal,
 	): Promise<CompleteHubWorkerTaskResult>;
@@ -211,7 +213,7 @@ export function createCommsMcpServer(
 						{
 							name: "task_complete",
 							description:
-								'Explicitly settle an assigned Hub worker task using the task_id and task_token from <agent_comms_update kind="task">. Stop never settles delegated tasks.',
+								'Explicitly settle an assigned Hub worker task using the task_id, task_token, and (if present) hub_id from <agent_comms_update kind="task">. Stop never settles delegated tasks.',
 							inputSchema: {
 								type: "object",
 								additionalProperties: false,
@@ -221,6 +223,7 @@ export function createCommsMcpServer(
 									task_token: { type: "string", minLength: 1 },
 									status: { type: "string", enum: ["done", "blocked"] },
 									summary: { type: "string", minLength: 1 },
+									hub_id: { type: "string", minLength: 1 },
 								},
 							},
 							annotations: {
@@ -412,6 +415,7 @@ export function createCommsMcpServer(
 					const taskToken = args["task_token"];
 					const status = args["status"];
 					const summary = args["summary"];
+					const hubId = args["hub_id"];
 					if (
 						typeof taskId !== "string" ||
 						!taskId.trim() ||
@@ -419,7 +423,9 @@ export function createCommsMcpServer(
 						!taskToken.trim() ||
 						(status !== "done" && status !== "blocked") ||
 						typeof summary !== "string" ||
-						!summary.trim()
+						!summary.trim() ||
+						(hubId !== undefined &&
+							(typeof hubId !== "string" || !hubId.trim()))
 					)
 						throw new Error(
 							"task_id, task_token, status (done|blocked), and non-empty summary are required",
@@ -430,6 +436,9 @@ export function createCommsMcpServer(
 							task_token: taskToken.trim(),
 							status,
 							summary,
+							...(typeof hubId === "string" && hubId.trim()
+								? { hub_id: hubId.trim() }
+								: {}),
 						},
 						signal,
 					);
@@ -463,6 +472,12 @@ export function createCommsMcpServer(
 						: typeof args["session_ref"] === "string"
 							? args["session_ref"]
 							: undefined;
+				if (
+					rememberedSession !== undefined &&
+					!(target.canRememberSession?.(rememberedSession) ?? true)
+				) {
+					rememberedSession = undefined;
+				}
 				const request =
 					options.rememberSession &&
 					!target.pinnedSession &&
@@ -480,7 +495,8 @@ export function createCommsMcpServer(
 					if (
 						options.rememberSession &&
 						rawSession !== undefined &&
-						SESSION_REF.test(rawSession)
+						SESSION_REF.test(rawSession) &&
+						(target.canRememberSession?.(rawSession) ?? true)
 					)
 						rememberedSession = rawSession;
 					return {
@@ -510,7 +526,8 @@ export function createCommsMcpServer(
 				if (
 					options.rememberSession &&
 					rawSession !== undefined &&
-					SESSION_REF.test(rawSession)
+					SESSION_REF.test(rawSession) &&
+					(target.canRememberSession?.(rawSession) ?? true)
 				)
 					rememberedSession = rawSession;
 				return {
@@ -555,11 +572,11 @@ export async function startCommsMcp(
 
 export async function startStdioMcpTarget(
 	target: McpCommsTarget,
-	options: { enableApp?: boolean } = {},
+	options: { enableApp?: boolean; rememberSession?: boolean } = {},
 	onClose?: () => void,
 ) {
 	const server = createCommsMcpServer(target, {
-		rememberSession: true,
+		rememberSession: options.rememberSession ?? true,
 		...(options.enableApp ? { enableApp: true } : {}),
 	});
 	const stop = () => {

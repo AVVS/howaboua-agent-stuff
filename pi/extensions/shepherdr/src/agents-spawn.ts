@@ -4,7 +4,7 @@ import type {
 	ExtensionAPI,
 	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { prepareAgyPrompt } from "./agy-ready.js";
+import { detectExternalStartupBlocker, prepareAgyPrompt } from "./agy-ready.js";
 import { resolveHarness, resolveRemoteHarness } from "./harness.js";
 import {
 	readExternalProcessIdentity,
@@ -408,7 +408,12 @@ export async function spawnAgent(
 				const submit = await prepareAgyPrompt(
 					runtime.client,
 					started,
-					harness.model,
+					{
+						model: harness.model,
+						effort: harness.effort,
+						cwd,
+						hostLabel: runtime.label ?? runtime.machine,
+					},
 					linked,
 					signal,
 				).catch(async (error: unknown) => {
@@ -594,6 +599,20 @@ export async function spawnAgent(
 							...(registeredBoardRef
 								? { initialSessionRef: registeredBoardRef }
 								: {}),
+							checkStartupBlocker: async (checkSignal) => {
+								const { text } = await runtime.client.readTerminal(
+									started.id,
+									0,
+									checkSignal,
+									started.cleanup?.sessionId,
+								);
+								return detectExternalStartupBlocker(
+									externalHarness,
+									text,
+									runtime.label ?? runtime.machine,
+									cwd,
+								);
+							},
 						},
 						signal,
 					)

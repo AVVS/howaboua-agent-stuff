@@ -10,7 +10,7 @@ export type ExternalHarnessKind = Exclude<HarnessKind, "pi">;
 export type ResolvedHarness = {
 	env?: Record<string, string | null>;
 } & (
-	| { kind: "agy"; command: string[]; model: string }
+	| { kind: "agy"; command: string[]; model: string; effort: string }
 	| { kind: "claude"; command: string[]; sessionId: string }
 );
 
@@ -202,14 +202,22 @@ export function resolveRemoteHarness(
 	const { model: id, thinking: level } = profile;
 	const explicitCwd = remoteCwd && remoteCwd !== "~" ? remoteCwd : undefined;
 	if (profile.harness === "agy") {
-		const named = resolveAgyModel(id, level);
+		const resolved = resolveAgyModel(id, level);
 		const command = [
 			"agy",
 			"--model",
-			named,
+			resolved.model,
+			"--effort",
+			resolved.effort,
 			...(explicitCwd ? ["--add-dir", explicitCwd] : []),
 		];
-		return { kind: "agy", command, model: named, env };
+		return {
+			kind: "agy",
+			command,
+			model: resolved.model,
+			effort: resolved.effort,
+			env,
+		};
 	}
 	validateExternalHarnessTarget("claude", id, level);
 	const sessionId = claudeSessionId ?? crypto.randomUUID();
@@ -232,11 +240,15 @@ export function resolveRemoteHarness(
 
 const THINKING = new Set(["low", "medium", "high", "xhigh"]);
 const AGY_MODEL_PATTERN =
-	/^gemini-(4-(neon|hydrogen)|helium)-(low|medium|high|xhigh)$|^gemini-4-carbon-(low|medium|high)$/;
+	/^(?:[a-z0-9][a-z0-9._-]{0,63}\/)?(gemini-(?:4-(?:neon|hydrogen|carbon)|helium))$/;
 const AGY_EFFORT_SUFFIX = /-(low|medium|high|xhigh)$/;
 
-function resolveAgyModel(model: string, thinking: string): string {
-	const suffix = model.match(AGY_EFFORT_SUFFIX)?.[1];
+function resolveAgyModel(
+	model: string,
+	thinking: string,
+): { model: string; effort: string } {
+	const trimmed = model.trim();
+	const suffix = trimmed.match(AGY_EFFORT_SUFFIX)?.[1];
 	if (suffix && suffix !== thinking) {
 		throw new Error(
 			"Conflicting Antigravity effort: " +
@@ -247,11 +259,21 @@ function resolveAgyModel(model: string, thinking: string): string {
 				thinking,
 		);
 	}
-	const named = suffix ? model : model + "-" + thinking;
-	if (!AGY_MODEL_PATTERN.test(named)) {
-		throw new Error("Unsupported Antigravity model or effort: " + named);
+	if (!THINKING.has(thinking)) {
+		throw new Error("Unsupported Antigravity effort: " + thinking);
 	}
-	return named;
+	const base = suffix ? trimmed.slice(0, -(suffix.length + 1)) : trimmed;
+	const match = AGY_MODEL_PATTERN.exec(base);
+	if (!match) {
+		throw new Error("Unsupported Antigravity model: " + model);
+	}
+	const bareModel = match[1];
+	if (bareModel === "gemini-4-carbon" && thinking === "xhigh") {
+		throw new Error(
+			"Unsupported Antigravity model or effort: " + base + "-" + thinking,
+		);
+	}
+	return { model: base, effort: thinking };
 }
 
 export function validateExternalHarnessTarget(
@@ -281,15 +303,23 @@ export async function resolveHarness(
 	const env = buildWorkerHubEnv(hub, profile.harness, true);
 	const { model: id, thinking: level } = profile;
 	if (profile.harness === "agy") {
-		const named = resolveAgyModel(id, level);
+		const resolved = resolveAgyModel(id, level);
 		const command = [
 			await commandOnPath("agy", cwd),
 			"--model",
-			named,
+			resolved.model,
+			"--effort",
+			resolved.effort,
 			"--add-dir",
 			cwd,
 		];
-		return { kind: "agy", command, model: named, env };
+		return {
+			kind: "agy",
+			command,
+			model: resolved.model,
+			effort: resolved.effort,
+			env,
+		};
 	}
 	validateExternalHarnessTarget("claude", id, level);
 	const sessionId = claudeSessionId ?? crypto.randomUUID();

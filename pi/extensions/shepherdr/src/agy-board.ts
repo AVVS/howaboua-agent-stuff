@@ -62,9 +62,9 @@ function assignmentInstructions(
 ) {
 	const taskCompleteLines = [
 		harness === "claude"
-			? 'For delegated tasks (<agent_comms_update kind="task" task_id="..." task_token="...">), settle explicitly with mcp__agent_comms__task_complete(task_id, task_token, status, summary).'
-			: 'For delegated tasks (<agent_comms_update kind="task" task_id="..." task_token="...">), settle explicitly with call_mcp_tool ServerName "agent-comms_agent_comms" ToolName "task_complete" (task_id, task_token, status, summary).',
-		"If the MCP tool is unavailable, use CLI: agent-comms task complete --task <task_id> --task-token <task_token> --status done --summary <text> (use blocked if blocked, or --stdin). Stop does NOT settle delegated tasks.",
+			? 'For delegated tasks (<agent_comms_update kind="task" task_id="..." task_token="..." hub_id="...">), settle explicitly with mcp__agent_comms__task_complete(task_id, task_token, status, summary, hub_id?).'
+			: 'For delegated tasks (<agent_comms_update kind="task" task_id="..." task_token="..." hub_id="...">), settle explicitly with call_mcp_tool ServerName "agent-comms_agent_comms" ToolName "task_complete" (task_id, task_token, status, summary, hub_id?).',
+		"If the MCP tool is unavailable, use CLI: agent-comms task complete --task <task_id> --task-token <task_token> [--hub-id <hub_id>] --status done --summary <text> (use blocked if blocked, or --stdin). Stop does NOT settle delegated tasks.",
 	];
 	if (thread === undefined) {
 		return [

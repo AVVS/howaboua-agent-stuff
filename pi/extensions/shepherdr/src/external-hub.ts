@@ -273,13 +273,13 @@ function formatDelegatedTaskPrompt(
 		"[task " + taskId + "]",
 		taskText,
 		"",
-		"When finished or blocked, report explicitly using the task_id and task_token attributes on this <agent_comms_update> (Stop does NOT settle this task):",
+		"When finished or blocked, report explicitly using the task_id, task_token, and (if present) hub_id attributes on this <agent_comms_update> (Stop does NOT settle this task):",
 		harness === "claude"
-			? "Use mcp__agent_comms__task_complete(task_id, task_token, status, summary)."
-			: 'Use call_mcp_tool with ServerName "agent-comms_agent_comms" and ToolName "task_complete" (task_id, task_token, status, summary).',
+			? "Use mcp__agent_comms__task_complete(task_id, task_token, status, summary, hub_id?)."
+			: 'Use call_mcp_tool with ServerName "agent-comms_agent_comms" and ToolName "task_complete" (task_id, task_token, status, summary, hub_id?).',
 		"If MCP is unavailable, use CLI: agent-comms task complete --task " +
 			taskId +
-			" --task-token <task_token> --status done --summary <text> (substitute blocked if blocked, or use --stdin).",
+			" --task-token <task_token> [--hub-id <hub_id>] --status done --summary <text> (substitute blocked if blocked, or use --stdin).",
 	].join("\n");
 }
 
@@ -1658,6 +1658,9 @@ export class ExternalHubController {
 			mcpProof: string;
 			initialSessionRef?: string;
 			timeoutMs?: number;
+			checkStartupBlocker?: (
+				signal: AbortSignal,
+			) => Promise<string | undefined>;
 		},
 		signal?: AbortSignal,
 	): Promise<{ hubId: string; boardId: string; boardSessionRef: string }> {
@@ -1679,6 +1682,7 @@ export class ExternalHubController {
 				: this.workerSessionRefs.get(params.workerId);
 		let hookVerified = false;
 		let mcpVerified = false;
+		let nextBlockerCheckAt = Date.now() + 1_500;
 
 		const waitForBindOrDelay = (ms: number) =>
 			new Promise<void>((resolve, reject) => {
@@ -1794,6 +1798,20 @@ export class ExternalHubController {
 				} catch {
 					if (signal?.aborted) throw signal.reason;
 				}
+			}
+			if (
+				params.checkStartupBlocker &&
+				(!boardSessionRef || !hookVerified) &&
+				Date.now() >= nextBlockerCheckAt
+			) {
+				nextBlockerCheckAt = Date.now() + 2_000;
+				let blocker: string | undefined;
+				try {
+					blocker = await params.checkStartupBlocker(attemptSignal);
+				} catch {
+					if (signal?.aborted) throw signal.reason;
+				}
+				if (blocker) throw new Error(blocker);
 			}
 			if (boardSessionRef && hookVerified && mcpVerified) {
 				this.recordBoundSessionRef(params.workerId, boardSessionRef);

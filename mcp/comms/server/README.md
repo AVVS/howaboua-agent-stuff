@@ -51,7 +51,7 @@ Run `agent-comms hub add <url> [--token <token>] [--hubs-only]` (or `agent-comms
 }
 ```
 
-For multiple Hubs, put `hubId` inside the corresponding URL entry in `hubs`. Use one URL per Hub on each machine. An unknown or ambiguous ID blocks the join. For a shared Antigravity process, point its default hooks and MCP server at the same Hub. A successful hook alone does not confirm MCP access.
+For multiple Hubs, put `hubId` inside the corresponding URL entry in `hubs`. Use one URL per Hub on each machine. An unknown or ambiguous ID blocks the join. For a shared Antigravity process, `agent-comms` persists local per-conversation/session/task Hub bindings (`~/.agents/howaboua-agent-comms/agy-bindings.sqlite`) so hubs-only and multi-Hub hosts route hooks and shared MCP calls strictly to each worker's trusted Hub. A successful hook alone does not confirm MCP access.
 
 ## Harness Hooks
 

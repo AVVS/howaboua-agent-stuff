@@ -535,14 +535,29 @@ export function createCommsClient(options: CommsClientOptions) {
 				task_token: string;
 				status: "done" | "blocked";
 				summary: string;
+				hub_id?: string;
 			},
 			signal?: AbortSignal,
 		): Promise<CompleteHubWorkerTaskResult> => {
 			signal?.throwIfAborted();
-			if (stores) return stores.getBoardWriter().completeHubWorkerTask(payload);
+			const requestedHubId = payload.hub_id?.trim() || undefined;
+			if (requestedHubId && !BOARD_ID_PATTERN.test(requestedHubId))
+				throw new Error("Invalid hub_id");
+			const wirePayload = {
+				task_id: payload.task_id,
+				task_token: payload.task_token,
+				status: payload.status,
+				summary: payload.summary,
+			};
+			if (stores) {
+				const writer = stores.getBoardWriter();
+				if (requestedHubId) writer.assertHubId(requestedHubId);
+				return writer.completeHubWorkerTask(wirePayload);
+			}
 			const store = new BoardStore(path, true);
 			try {
-				return store.completeHubWorkerTask(payload);
+				if (requestedHubId) store.assertHubId(requestedHubId);
+				return store.completeHubWorkerTask(wirePayload);
 			} finally {
 				store.close();
 			}

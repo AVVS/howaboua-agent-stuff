@@ -26,6 +26,7 @@ import {
 	upsertCommsClientHub,
 	writeBoardSettings,
 } from "@howaboua/agent-comms-core";
+import { readAgyTaskBinding } from "./agy-bindings.ts";
 import {
 	BOARD_SUMMARY_REASONING,
 	type CommsClientOptions,
@@ -34,6 +35,7 @@ import {
 } from "./api.ts";
 import { resolveCommsArchivePaths } from "./archive-paths.ts";
 import { RemoteCommsClient } from "./http-client.ts";
+import { createMultiHubMcpTarget } from "./multi-hub-mcp.ts";
 
 const usage = `Usage:
   agent-comms setup
@@ -43,7 +45,7 @@ const usage = `Usage:
   agent-comms hub remove <URL|HUB_ID>
   agent-comms serve [--archive PATH] [--notes PATH] [--host HOST] [--port PORT] [--token TOKEN] [--board ID]
   agent-comms hook <claude|codex|antigravity>
-  agent-comms task complete --task <UUID> --task-token <TOKEN> --status <done|blocked> (--summary <TEXT> | --message <TEXT> | --stdin)
+  agent-comms task complete --task <UUID> --task-token <TOKEN> [--hub-id <ID>] --status <done|blocked> (--summary <TEXT> | --message <TEXT> | --stdin)
   agent-comms [--url URL] [--token TOKEN] [--board ID] [--author LABEL|--session REF] ['<JSON action>'|-]
   agent-comms post <channel> <text|-> [--notify <agent>] [--author LABEL] [--board ID] [--invocation-id ID]
   agent-comms reply <thread-id> <text|-> [--notify <agent>] [--author LABEL] [--board ID] [--invocation-id ID]
@@ -104,6 +106,7 @@ async function main() {
 			app: { type: "boolean" },
 			task: { type: "string" },
 			"task-token": { type: "string" },
+			"hub-id": { type: "string" },
 			status: { type: "string" },
 			summary: { type: "string" },
 			message: { type: "string" },
@@ -363,7 +366,7 @@ async function main() {
 	if (argument === "task") {
 		if (second !== "complete" || positionals.length !== 2)
 			throw new Error(
-				"Usage: agent-comms task complete --task <UUID> --task-token <TOKEN> --status <done|blocked> (--summary <TEXT> | --message <TEXT> | --stdin)",
+				"Usage: agent-comms task complete --task <UUID> --task-token <TOKEN> [--hub-id <ID>] --status <done|blocked> (--summary <TEXT> | --message <TEXT> | --stdin)",
 			);
 		const taskId = values.task?.trim();
 		const taskToken = values["task-token"]?.trim();
@@ -378,7 +381,7 @@ async function main() {
 			!summary
 		)
 			throw new Error(
-				"Usage: agent-comms task complete --task <UUID> --task-token <TOKEN> --status <done|blocked> (--summary <TEXT> | --message <TEXT> | --stdin)",
+				"Usage: agent-comms task complete --task <UUID> --task-token <TOKEN> [--hub-id <ID>] --status <done|blocked> (--summary <TEXT> | --message <TEXT> | --stdin)",
 			);
 		const payload = {
 			task_id: taskId,
@@ -387,11 +390,37 @@ async function main() {
 			summary,
 		};
 		const useLocal = Boolean(values.local || values.archive);
-		const requestedTaskHub = process.env["AGENT_COMMS_HUB_ID"]?.trim();
+		const explicitTaskHub = values["hub-id"]?.trim() || undefined;
+		if (explicitTaskHub && !BOARD_ID_PATTERN.test(explicitTaskHub))
+			throw new Error("Invalid --hub-id");
+		const envTaskHub = process.env["AGENT_COMMS_HUB_ID"]?.trim() || undefined;
+		if (envTaskHub && !BOARD_ID_PATTERN.test(envTaskHub))
+			throw new Error("Invalid AGENT_COMMS_HUB_ID");
+		const specifiedTaskHub = explicitTaskHub ?? envTaskHub;
+		let cachedTaskHub: string | undefined;
+		if (!useLocal) {
+			if (specifiedTaskHub) {
+				try {
+					cachedTaskHub = readAgyTaskBinding(taskId)?.hubId;
+				} catch (error) {
+					console.error(
+						`Agent Comms: unable to cross-check AGY route cache: ${error instanceof Error ? error.message : String(error)}`,
+					);
+				}
+			} else {
+				cachedTaskHub = readAgyTaskBinding(taskId)?.hubId;
+			}
+		}
+		if (specifiedTaskHub && cachedTaskHub && specifiedTaskHub !== cachedTaskHub)
+			throw new Error(
+				`Task ${taskId} is bound to hub ${cachedTaskHub}, which conflicts with requested hub ${specifiedTaskHub}.`,
+			);
+		const requestedTaskHub = specifiedTaskHub ?? cachedTaskHub;
 		const taskRemoteResolved = useLocal
 			? undefined
 			: (resolveCommsClientConnection({
 					...(values.url ? { url: values.url } : {}),
+					...(requestedTaskHub ? { hubId: requestedTaskHub } : {}),
 					...(values.token ? { token: values.token } : {}),
 					...(values.board ? { boardId: values.board } : {}),
 				}) ??
@@ -403,21 +432,33 @@ async function main() {
 							},
 						)
 					: undefined));
-		const remoteConnection =
-			taskRemoteResolved && values.token
-				? { ...taskRemoteResolved, token: values.token }
-				: taskRemoteResolved;
+		const remoteConnection = taskRemoteResolved
+			? {
+					...taskRemoteResolved,
+					...(values.token ? { token: values.token } : {}),
+					...(requestedTaskHub ? { hubId: requestedTaskHub } : {}),
+				}
+			: undefined;
 		if (remoteConnection) {
 			const remote = new RemoteCommsClient(remoteConnection);
 			console.log(JSON.stringify(await remote.completeWorkerTask(payload)));
 			return;
 		}
-		if (!useLocal && process.env["AGENT_COMMS_HUB_ID"]?.trim())
+		if (!useLocal && requestedTaskHub)
 			throw new Error("No trusted route for the requested Agent Comms Hub");
+		if (
+			!useLocal &&
+			!resolveCommsArchiveEnv() &&
+			listCommsClientHubs().length > 0
+		)
+			throw new Error(
+				"No default Agent Comms Hub configured and task is not bound to a known Hub.",
+			);
 		const archivePath =
 			values.archive ?? resolveCommsArchiveEnv() ?? defaultBoardArchivePath();
 		const store = new BoardStore(archivePath, true);
 		try {
+			if (explicitTaskHub) store.assertHubId(explicitTaskHub);
 			console.log(JSON.stringify(store.completeHubWorkerTask(payload)));
 		} finally {
 			store.close();
@@ -480,13 +521,18 @@ async function main() {
 		return;
 	}
 
+	const explicitCliHub = values["hub-id"]?.trim() || undefined;
+	if (explicitCliHub && !BOARD_ID_PATTERN.test(explicitCliHub))
+		throw new Error("Invalid --hub-id");
+	const requestedHub =
+		explicitCliHub ?? (process.env["AGENT_COMMS_HUB_ID"]?.trim() || undefined);
 	const remoteOverrides = {
 		...(values.url === undefined ? {} : { url: values.url }),
+		...(requestedHub === undefined ? {} : { hubId: requestedHub }),
 		...(values.token === undefined ? {} : { token: values.token }),
 		...(values.board === undefined ? {} : { boardId: values.board }),
 		...(values.author === undefined ? {} : { author: values.author }),
 	};
-	const requestedHub = process.env["AGENT_COMMS_HUB_ID"]?.trim();
 	const explicitRemoteUrl =
 		values.url ?? (process.env["AGENT_COMMS_URL"]?.trim() || requestedHub);
 	const effectiveArchive =
@@ -692,16 +738,41 @@ async function main() {
 	}
 
 	if (!effectiveArchive) {
-		const remote = createRemoteClient();
 		if (argument === "mcp") {
 			if (values["invocation-id"] !== undefined)
 				throw new Error(
 					"Send invocation_id with the MCP action, not as a server option",
 				);
 			const { startStdioMcpTarget } = await import("./mcp.ts");
+			const explicitScope = Boolean(
+				values.url ||
+				values.token ||
+				process.env["AGENT_COMMS_URL"]?.trim() ||
+				requestedHub ||
+				values.session ||
+				values.notes ||
+				values.local,
+			);
+			const configuredHubs = listCommsClientHubs();
+			if (!explicitScope && (remoteConnection || configuredHubs.length > 0)) {
+				const multiTarget = createMultiHubMcpTarget({
+					...(remoteConnection ? { defaultConnection: remoteConnection } : {}),
+					...(values.board !== undefined
+						? { explicitBoardId: values.board }
+						: {}),
+				});
+				await startStdioMcpTarget(multiTarget, {
+					enableApp: Boolean(values.app),
+					rememberSession:
+						Boolean(remoteConnection) && configuredHubs.length <= 1,
+				});
+				return;
+			}
+			const remote = createRemoteClient();
 			await startStdioMcpTarget(remote, { enableApp: Boolean(values.app) });
 			return;
 		}
+		const remote = createRemoteClient();
 		const request: unknown = JSON.parse(
 			argument === "-" ? await readJsonInput() : argument,
 		);
