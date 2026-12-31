@@ -19,7 +19,7 @@
 - Make a bot from the **New** menu or in a project with one click. It gets its own chat, which opens right away. You no longer have to start a chat first.
 - Bots have animated pictures. In the sidebar you see whether one is working, waiting for you, done or stuck. For existing bots, choose **Let it draw an animated picture** in the bot's settings. A pet from ChatGPT or Codex works too.
 - In its own chat, a bot with an animated picture also stands there larger. Drag it wherever you like, such as right above the message box. It stays there when you resize the window.
-- Select the number on a bot’s picture to open the threads it started that are working now. Only threads you can access count.
+- Select the number on a bot’s picture to open its active threads, including existing threads it sent work to. Only threads you can access count.
 - The sidebar lists all your bots under **Bots**, with pictures beside their names. In a project, bots come first and their pictures take the place of the time and spinner.
 - A bot session can also run Disca on the same chat: Discord turns stay out of Roam chat-following and Jobs, and Disca’s naps take over quiet rest when enabled.
 - Bots can set their picture directly from an Image Thing ID or Browser screenshot handle without saving a temporary `.png` file first.
