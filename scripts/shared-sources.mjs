@@ -181,6 +181,10 @@ sharedSources.set(
 	]),
 );
 sharedSources.set(
+	"roam/plugins/streaming-toolkit",
+	new Map([["shared/roam-floating", "roam-floating"]]),
+);
+sharedSources.set(
 	"roam/plugins/bots",
 	new Map([
 		["shared/roam-home", "roam-home"],

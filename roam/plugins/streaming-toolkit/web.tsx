@@ -10,7 +10,7 @@ import type { SessionPartProps } from "@earendil-works/pi-roam/v1/web/transcript
 import { useEffect, useState } from "react";
 import { socialEmoji, SocialTaps } from "./contract.ts";
 import { streamingToolkitPlugin } from "./plugin.ts";
-import { PollStrip, registerPolls, pollMessages } from "./poll-ui.tsx";
+import { PollPanel, registerPolls, pollMessages } from "./poll-ui.tsx";
 import styles from "./social.module.css";
 
 type Target = { node: Element; entry: string };
@@ -112,10 +112,11 @@ function ChatAudience(pane: Pane) {
 	return (
 		<>
 			<Taps {...pane} />
-			{createPortal(
-				<PollStrip session={pane.session} conversation={pane.conversation} />,
-				pane.root,
-			)}
+			<PollPanel
+				root={pane.root}
+				session={pane.session}
+				conversation={pane.conversation}
+			/>
 		</>
 	);
 }
