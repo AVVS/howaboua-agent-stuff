@@ -5,6 +5,7 @@
 **FEATURES**
 
 - In **Preferences → Reactions**, create a personal list or copy a chat’s picker. Your reactions and shortcuts follow you across projects. Immediate reactions still require a matching action in the chat.
+- Search for emoji or type shortcodes like `:robot:` in the **Icon** field for personal or shared reactions.
 
 **CHANGES**
 
