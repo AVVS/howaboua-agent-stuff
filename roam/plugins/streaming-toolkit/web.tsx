@@ -10,6 +10,7 @@ import type { SessionPartProps } from "@earendil-works/pi-roam/v1/web/transcript
 import { useEffect, useState } from "react";
 import { socialEmoji, SocialTaps } from "./contract.ts";
 import { streamingToolkitPlugin } from "./plugin.ts";
+import { PollStrip, registerPolls, pollMessages } from "./poll-ui.tsx";
 import styles from "./social.module.css";
 
 type Target = { node: Element; entry: string };
@@ -100,11 +101,23 @@ function SocialHold() {
 		return () => changes.disconnect();
 	}, []);
 	return visible.map((pane, index) => (
-		<Taps
+		<ChatAudience
 			key={pane.session + ":" + pane.conversation + ":" + index}
 			{...pane}
 		/>
 	));
+}
+
+function ChatAudience(pane: Pane) {
+	return (
+		<>
+			<Taps {...pane} />
+			{createPortal(
+				<PollStrip session={pane.session} conversation={pane.conversation} />,
+				pane.root,
+			)}
+		</>
+	);
 }
 
 function Taps({ session, conversation, targets: rows, root }: Pane) {
@@ -172,6 +185,10 @@ const messages = streamingToolkitPlugin.messages({
 	en: { temporary: (emoji: string) => emoji + " · Temporary reaction" },
 });
 export default defineFacet((_host, self) => {
-	self.contribute(Translations, messages.translations);
+	self.contribute(Translations, [
+		...messages.translations,
+		...pollMessages.translations,
+	]);
 	pageHold(self, SocialHold);
+	registerPolls(self);
 });
