@@ -34,6 +34,8 @@
 
 **FIXES**
 
+- If Discord disconnects just before Disca sends a saved reply, Disca now sends it on reconnect instead of leaving the queue stuck.
+
 - An unanswered model turn no longer blocks later Discord messages. Disca keeps the messages in the chat and counts missed turns in settings. Unconfirmed sends still wait for review.
 
 - Unlinked Disca settings now link to existing bots in the project. Each bot keeps its own settings.
