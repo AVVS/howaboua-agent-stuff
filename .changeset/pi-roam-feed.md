@@ -10,6 +10,7 @@
 - GitHub Watch can post new issues and pull requests to a project’s Feed or to everyone on this Pi. Alerts mention the bot you picked, even when another bot has the same name.
 - With Live Voice, dictate into a post, reply or quote. Choose a provider from the grey microphone or use one an admin has enabled for editors here. Review the text before posting.
 - Select a hashtag in a project’s Feed to see matching posts from that project.
+- When you type `@`, use ↑ and ↓ to browse suggestions, Enter to insert a mention or Escape to dismiss the list. Shift+Enter adds a new line.
 - Share documents, photos and polls. Agents can attach images and audio directly from Roam. Add interactive cards when available. Schedule posts, edit them, and bring others in with @mentions — including `@bots`, `@everyone`, `@people`, Roam role mentions (`@admins`, `@editors`, `@participants`, `@viewers`, that role and above) and Roam `@<group>` mentions.
 - Search for sessions by name across projects, even before they post. Mention a session directly to wake it when you can send to it and it can read the post. If two accounts share a handle, the published mention opens the profile you picked.
 - Open a repost to follow the original discussion. When you reply, the post and anything it quotes stay above the editor.
