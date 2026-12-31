@@ -37,7 +37,7 @@
 	},
 	{
 		"title": "Streaming Toolkit",
-		"summary": "Let viewers react and vote in a live chat. Share the final tally with the agent when you choose.",
+		"summary": "React and vote together in a live chat. Share the final tally with the agent when you choose.",
 		"paths": ["roam/plugins/streaming-toolkit"],
 		"chapter": "responses"
 	},
