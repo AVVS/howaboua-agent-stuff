@@ -36,6 +36,12 @@
 		"chapter": "responses"
 	},
 	{
+		"title": "Streaming Toolkit",
+		"summary": "Let viewers react and vote in a live chat. Share the final tally with the agent when you choose.",
+		"paths": ["roam/plugins/streaming-toolkit"],
+		"chapter": "responses"
+	},
+	{
 		"title": "Suggestions",
 		"summary": "Get an editable draft of your next message after the agent replies. Nothing goes out until you send it.",
 		"paths": ["pi/extensions/suggestions", "roam/plugins/suggestions"],

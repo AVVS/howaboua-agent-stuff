@@ -1,4 +1,4 @@
-# Try out a plan with Cards and Reactions
+# Try out a plan with Cards, reactions and polls
 
 Find out how many people you can invite to a games night for £100. A card lets you change the guest count and see the cost straight away. A reaction tells Pi what you think of a particular reply, even if the conversation has moved on.
 
@@ -50,6 +50,12 @@ A small arrow means Pi gets the reaction right away. By default, **Verify** and 
 To change the timing, open **Settings → Reactions**, select the reaction, change **Send right away** and choose **Save changes**.
 
 ![OK and Reconsider wait for the next message. Push and Verify go right away.](images/roam-reactions.webp)
+
+## Ask viewers to vote
+
+With [Streaming Toolkit](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/dev/roam/plugins/streaming-toolkit) installed, choose **Create poll** beside the message field. Ask which meal to make, enter the options and choose how long voting stays open.
+
+Signed-in viewers can change their vote or react with emoji without starting an agent turn. When voting closes, choose **Send results to agent** and confirm if you want the tally in the chat. Otherwise the results disappear after an hour or when you replace the poll.
 
 ## React in terminal Pi
 
