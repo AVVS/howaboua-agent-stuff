@@ -1195,6 +1195,20 @@
         "@earendil-works/pi-roam": "^1.12.0",
       },
     },
+    "roam/plugins/streaming-toolkit": {
+      "name": "@howaboua/pi-roam-streaming-toolkit",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@earendil-works/pi-roam": "1.12.0",
+        "@types/node": "26.6.12",
+        "@types/react": "19.2.14",
+        "react": "19.3.0",
+        "tsrs": "7.1.0",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-roam": "^1.12.0",
+      },
+    },
     "roam/plugins/subdir-agents": {
       "name": "@howaboua/pi-roam-subdir-agents",
       "version": "0.1.0",
@@ -1655,6 +1669,8 @@
     "@howaboua/pi-roam-reactions": ["@howaboua/pi-roam-reactions@workspace:roam/plugins/reactions"],
 
     "@howaboua/pi-roam-routines": ["@howaboua/pi-roam-routines@workspace:roam/plugins/routines"],
+
+    "@howaboua/pi-roam-streaming-toolkit": ["@howaboua/pi-roam-streaming-toolkit@workspace:roam/plugins/streaming-toolkit"],
 
     "@howaboua/pi-roam-subdir-agents": ["@howaboua/pi-roam-subdir-agents@workspace:roam/plugins/subdir-agents"],
 
