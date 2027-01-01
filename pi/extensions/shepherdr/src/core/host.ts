@@ -8,6 +8,7 @@ import { coreIdentity, publishCoreSession } from "./registration.js";
 import { registerCoreStatus } from "./status.js";
 
 export const coreTerminalHost: TerminalHost = {
+	kind: "core",
 	requiredMessage: CORE_REQUIRED,
 	isAvailable(): boolean {
 		return Boolean(

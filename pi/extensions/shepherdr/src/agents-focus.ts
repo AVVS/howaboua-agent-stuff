@@ -44,7 +44,7 @@ export async function focusAgent(
 		source: {
 			...(await local.client.machineIdentity()),
 			agent: `/${ctx.sessionManager.getSessionId()}`,
-			backend: "core",
+			backend: fleet.host.kind,
 			terminal: source.terminal_id,
 			sessionFile,
 		},

@@ -112,6 +112,7 @@ export type TerminalClient = TerminalBackend &
 	ContextRelayTransport;
 
 export interface TerminalHost {
+	readonly kind: "core" | "rex";
 	readonly requiredMessage: string;
 	isAvailable(): boolean;
 	tuiTerminalId(ctx: ExtensionContext): string | undefined;
@@ -145,7 +146,7 @@ export async function resolvePiAgent(
 	const agent = await backend.getAgent(target);
 	if (agent.agent !== "pi")
 		throw new Error(
-			`No supported agent session at ${target}. For any other agent, use ${backend.operatorPrefix} --skill.`,
+			`No supported agent session at ${target}. For any other agent, use ${backend.operatorPrefix === "rex" ? "rex --help" : "hc --skill"}.`,
 		);
 	return agent;
 }

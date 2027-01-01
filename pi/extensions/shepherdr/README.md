@@ -1,6 +1,6 @@
 # Pi Shepherdr
 
-One agent in charge, as many workers as you need, each in its own [Herdr](https://herdr.dev) terminal where you can watch, talk to them or take over.
+One agent in charge, as many workers as you need, each in its own terminal where you can watch, talk to them or take over.
 
 ## Install
 
@@ -8,7 +8,12 @@ One agent in charge, as many workers as you need, each in its own [Herdr](https:
 pi install npm:@howaboua/pi-shepherdr
 ```
 
-You need the latest Pi, Node.js 22.19 or newer and Herdr Core 0.1.18 or newer. Run Pi in a Core terminal, through `hc` or a connected Herdr app.
+You need the latest Pi and Node.js 22.19 or newer. Start Pi in one of these terminals:
+
+- [Herdr](https://herdr.dev) Core 0.1.18 or newer, through `hc` or a connected Herdr app, for local and remote workers.
+- Rex (API revision 31 or newer), with `rex` on your PATH, for local Pi workers. Ask for a new tab to keep a worker separate.
+
+Shepherdr uses one terminal system at a time. If you start Core inside Rex, Core takes precedence.
 
 ## Use
 
@@ -97,7 +102,7 @@ Run `/swarm <task>` in a saved session. Your agent divides the work, and its wor
 
 ## Other machines
 
-Open `/herdr` → **Connections** and add a machine by its SSH name. It needs Node.js, Herdr Core and Shepherdr too. After that, ask for a worker "on" that machine.
+In Core, open `/herdr` → **Connections** and add a machine by its SSH name. It needs Node.js, Herdr Core and Shepherdr too. After that, ask for a worker "on" that machine.
 
 If a machine drops, open **Status** and choose **Refresh and reconnect**. If it wants a login, run `hc machine login <name>`.
 

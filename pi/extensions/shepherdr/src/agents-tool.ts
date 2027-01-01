@@ -59,7 +59,9 @@ export function createAgentsTool(
 			const executionSignal = signal ?? new AbortController().signal;
 			const update = onUpdate ?? (() => undefined);
 			if (params.action === undefined && !params.commands) {
-				return toolResult(await describeAgentsActions(board.enabled(ctx)));
+				return toolResult(
+					await describeAgentsActions(fleet.host, board.enabled(ctx)),
+				);
 			}
 			if (params.commands && params.target === undefined)
 				return toolResult({ commands: commands.available("local") });
