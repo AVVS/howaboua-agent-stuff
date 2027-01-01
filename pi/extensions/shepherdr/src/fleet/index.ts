@@ -118,6 +118,7 @@ export class AgentFleet {
 			);
 		} catch (error) {
 			localClient.close();
+			if (this.host.kind === "rex") throw error;
 			const reason =
 				error instanceof Error &&
 				"code" in error &&
@@ -246,7 +247,7 @@ export class AgentFleet {
 	}
 	localMachine(): string {
 		if (!this.localCoreId)
-			throw new Error("Core is unavailable; reconnect before sharing context");
+			throw new Error("Reconnect to the local terminal before sharing context");
 		return this.localCoreId;
 	}
 	async prepareSelectedMachine(

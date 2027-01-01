@@ -12,6 +12,8 @@ import { registerModeController } from "./src/modes/command.js";
 import { createPeerCommands } from "./src/peer-commands.js";
 import { registerPeerInbox } from "./src/peer-inbox.js";
 import { installAgentProfiles } from "./src/profiles.js";
+import { isRexSelected } from "./src/rex/env.js";
+import { rexTerminalHost } from "./src/rex/host.js";
 import { registerSharedAgentContext } from "./src/shared-context-host.js";
 import { registerVoiceFocusReceiver } from "./src/voice-handoff.js";
 import { registerWorkerRole } from "./src/worker-role.js";
@@ -23,13 +25,14 @@ const CODE_MODE_MODULE = `${CODE_MODE_PACKAGE}/code-mode`;
 export default async function shepherdrExtension(
 	pi: ExtensionAPI,
 ): Promise<void> {
-	coreTerminalHost.registerStatus(pi);
+	const host = isRexSelected() ? rexTerminalHost : coreTerminalHost;
+	host.registerStatus(pi);
 	const workerRole = registerWorkerRole(pi);
 
 	await installAgentProfiles();
 	registerDeveloperDelivery(pi);
 	const peerCommands = createPeerCommands(pi);
-	const fleet = new AgentFleet(pi, coreTerminalHost);
+	const fleet = new AgentFleet(pi, host);
 	registerFocusArrivals(pi);
 	registerVoiceFocusReceiver(pi, (ctx, pane, request) =>
 		acceptFocus(pi, ctx, fleet, pane, request),

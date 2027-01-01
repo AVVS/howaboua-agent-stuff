@@ -43,13 +43,24 @@ function operatorCommand(operatorPrefix: string, command: string): string {
 	return `\`${operatorPrefix} ${command}\``;
 }
 
+function inspectCommand(
+	prefix: string,
+	paneId: string,
+	recent = false,
+): string {
+	return prefix === "rex"
+		? operatorCommand(prefix, `capture -b ${paneId} --trim`)
+		: operatorCommand(prefix, `read ${paneId}${recent ? " --lines 80" : ""}`);
+}
+
 function blockedOperatorHint(
 	agentToolName: string,
 	machine: string,
 	operatorPrefix: string,
 	paneId: string,
 ): string {
-	return `Inspect: ${operatorCommand(operatorPrefix, `read ${paneId}`)}. Respond via ${agentToolName} with machine=${JSON.stringify(machine)}. Interactive controls: ${operatorCommand(operatorPrefix, `keys ${paneId} <keys>`)}.`;
+	const keys = operatorPrefix === "rex" ? "send-key -b" : "keys";
+	return `Inspect: ${inspectCommand(operatorPrefix, paneId)}. Respond via ${agentToolName} with machine=${JSON.stringify(machine)}. Interactive controls: ${operatorCommand(operatorPrefix, `${keys} ${paneId} <keys>`)}.`;
 }
 
 function failedOperatorHint(
@@ -58,7 +69,7 @@ function failedOperatorHint(
 	operatorPrefix: string,
 	paneId: string,
 ): string {
-	return `Inspect: ${operatorCommand(operatorPrefix, `read ${paneId} --lines 80`)}. If a simple prompt could fix it, retry once via ${agentToolName} with machine=${JSON.stringify(machine)}. Already retried or setup looks broken: stop and tell the user.`;
+	return `Inspect: ${inspectCommand(operatorPrefix, paneId, true)}. If a simple prompt could fix it, retry once via ${agentToolName} with machine=${JSON.stringify(machine)}. Already retried or setup looks broken: stop and tell the user.`;
 }
 
 function agentEvent(options: AgentEventOptions): {

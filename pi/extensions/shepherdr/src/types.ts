@@ -26,7 +26,7 @@ interface MachineIdentity {
 export interface FocusRequest {
 	source: MachineIdentity & {
 		agent?: string;
-		backend?: "core";
+		backend?: "core" | "rex";
 		pane?: string;
 		terminal: string;
 		sessionFile: string;
